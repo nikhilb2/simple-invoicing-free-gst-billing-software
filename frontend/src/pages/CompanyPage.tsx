@@ -901,9 +901,17 @@ export default function CompanyPage() {
   }, []);
 
   useEffect(() => {
-    if (!loading && !noCompany && searchParams.get('focus') === 'address') {
-      addressInputRef.current?.focus();
-      addressInputRef.current?.scrollIntoView({ block: 'center' });
+    if (loading || noCompany) return;
+    const focusTarget = searchParams.get('focus');
+    const input =
+      focusTarget === 'address'
+        ? addressInputRef.current
+        : focusTarget === 'gstin'
+          ? gstInputRef.current
+          : null;
+    if (input) {
+      input.focus();
+      input.scrollIntoView({ block: 'center' });
     }
   }, [loading, noCompany, searchParams]);
 
