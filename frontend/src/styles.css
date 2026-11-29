@@ -9055,6 +9055,17 @@ a.ledger-chip:focus-visible {
   white-space: nowrap;
 }
 
+@media (max-width: 640px) {
+  .modal-panel > .preview-header--bar {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .preview-header--bar .nav-panel__title--split {
+    font-size: 1.05rem;
+  }
+}
+
 .preview-header--bar .invoice-number-copy__feedback {
   min-width: 0;
   white-space: nowrap;

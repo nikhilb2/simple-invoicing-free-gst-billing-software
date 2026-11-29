@@ -97,6 +97,8 @@ export default function DeliveryChallanPreview({ challan, menuActions = [], meta
           eyebrow="Delivery challan preview"
           titleId="challan-preview-title"
           title={title}
+          titleNumber={challan.challan_number}
+          phoneNoun="Challan"
           meta={meta}
           primary={{
             label: 'Download',
