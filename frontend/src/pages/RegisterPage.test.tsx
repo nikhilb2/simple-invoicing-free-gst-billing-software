@@ -1,6 +1,13 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const DEFAULT_CONFIG = {
+  password_signup_enabled: true,
+  password_reset_enabled: true,
+  providers: [{ id: 'google', name: 'Google' }],
+  isLoading: false,
+};
 
 const config = vi.hoisted(() => ({
   value: { password_signup_enabled: true, password_reset_enabled: true, providers: [{ id: 'google', name: 'Google' }], isLoading: false },
@@ -18,6 +25,34 @@ function render(entry = '/register') {
 }
 
 describe('RegisterPage', () => {
+  beforeEach(() => {
+    config.value = { ...DEFAULT_CONFIG };
+  });
+
+  it('shows Simple Invoicing, Free GST billing, and the free-forever line above Google sign-up', () => {
+    const html = render();
+    expect(html).toContain('Simple Invoicing');
+    expect(html).toContain('Free GST billing');
+    expect(html).toContain('No credit card · No time limit');
+    expect(html).not.toContain('Start invoicing');
+    expect(html).not.toContain('We will email you a link to choose your password, then you can set up your company.');
+    expect(html.indexOf('No credit card · No time limit')).toBeLessThan(html.indexOf('Continue with Google'));
+  });
+
+  it('shows the password email hint under Create account only when email sign-up is enabled', () => {
+    const withEmail = render();
+    expect(withEmail).toContain('We&#x27;ll email you a link to choose your password.');
+    expect(withEmail.indexOf('>Create account</button>')).toBeLessThan(
+      withEmail.indexOf('We&#x27;ll email you a link to choose your password.'),
+    );
+
+    config.value = { ...DEFAULT_CONFIG, password_signup_enabled: false };
+    const googleOnly = render();
+    expect(googleOnly).toContain('Simple Invoicing');
+    expect(googleOnly).toContain('Free GST billing');
+    expect(googleOnly).toContain('No credit card · No time limit');
+    expect(googleOnly).not.toContain('email you a link to choose your password');
+  });
   it('offers Sign in once, under the page text, and says Continue with Google', () => {
     const html = render();
     expect(html.match(/Already have an account\?/g)).toHaveLength(1);
