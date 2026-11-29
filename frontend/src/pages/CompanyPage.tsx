@@ -14,7 +14,7 @@ import { canStartTour, INVOICE_PATH } from '../features/firstInvoiceTour/tourSte
 import { useFY } from '../context/FYContext';
 import { PAPER_LABELS } from '../utils/paper';
 import type { CompanyProfile, CompanyProfileUpdate, InvoiceSeries, InvoiceSeriesUpdate, CompanyTermOut, PdfPaper } from '../types/api';
-import { clearSetupDraft, companyFormCurrency, isCompanyConfigured, isCompanyFormDirty, missingCompanyFields, pickSetupNamePrefill, readSetupDraft, writeSetupDraft, type MissingCompanyFields } from '../utils/companySetup';
+import { clearSetupDraft, companyFocusField, companyFormCurrency, isCompanyConfigured, isCompanyFormDirty, missingCompanyFields, pickSetupNamePrefill, readSetupDraft, writeSetupDraft, type MissingCompanyFields } from '../utils/companySetup';
 import { createSubmitGuard, isConnectionOrServerError, SAVE_FAILED_MESSAGE } from '../utils/saveFeedback';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { isCurrencyChange } from '../utils/currencyChange';
@@ -901,9 +901,17 @@ export default function CompanyPage() {
   }, []);
 
   useEffect(() => {
-    if (!loading && !noCompany && searchParams.get('focus') === 'address') {
-      addressInputRef.current?.focus();
-      addressInputRef.current?.scrollIntoView({ block: 'center' });
+    if (loading || noCompany) return;
+    const target = companyFocusField(searchParams.get('focus'));
+    const input =
+      target === 'address'
+        ? addressInputRef.current
+        : target === 'gstin'
+          ? gstInputRef.current
+          : null;
+    if (input) {
+      input.focus();
+      input.scrollIntoView({ block: 'center' });
     }
   }, [loading, noCompany, searchParams]);
 
