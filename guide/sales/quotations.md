@@ -18,6 +18,8 @@ A **quotation** or **proforma invoice** is an offer. Nothing here affects stock,
 
 Stock is not checked, so you can quote items you do not have yet.
 
+The bill discount works as on an [invoice](./invoices#bill-discount): it comes off the subtotal before GST. A quotation saved before this change keeps its discount after GST until you switch it.
+
 The PDF states that it is not a tax invoice and cannot be used to claim input tax credit, and that the GST shown is an estimate. The place of supply is not shown on these documents. Tax is split by comparing the two GSTINs, and the app warns you on conversion if the split changes.
 
 ## Follow it up

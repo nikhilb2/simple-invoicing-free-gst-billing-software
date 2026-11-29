@@ -58,13 +58,12 @@ Tick **Advanced options** to see these extra fields. The app remembers whether i
 | **Reference Notes** | A PO number or customer reference. |
 | **Shipping address same as billing address** | Untick to choose a saved address or enter a new one, which is saved to the ledger. |
 | **Apply round off** | Rounds the final total to the nearest rupee. |
-| **Invoice discount** | Taken off the grand total, as **%** or **Flat**. |
 
 ::: warning "No due date" still gives a due date
 Choosing **No due date** saves the invoice date as the due date. An unpaid invoice then shows as overdue from the next day. If you give credit, use **Set days from invoice date**, for example 30 days.
 :::
 
-Your browser remembers these for the next invoice: **Price already includes GST**, **Apply round off**, your due-date choice and days, and the discount type.
+Your browser remembers these for the next invoice: **Price already includes GST**, **Apply round off**, your due-date choice and days, and the bill discount type (**%** or **Flat**).
 
 ## How GST is split
 
@@ -90,8 +89,21 @@ For purchases, and for companies without a GSTIN, the app compares the two GSTIN
 1. **Without "Price already includes GST":** taxable value = price × quantity, and tax is added on top.
 2. **With "Price already includes GST":** price × quantity is the total, and the tax is worked out from it.
 3. **Line discounts** come off the taxable value, and tax is calculated on what remains.
-4. **Invoice discount** comes off the grand total. The tax breakup is not reduced, so check with your accountant if you use this on GST invoices.
+4. **Bill discount** (the discount for the whole invoice) comes off the subtotal, before GST. It is shared across the items by their value, and GST is worked out on the reduced amount.
 5. **Round off** is applied last.
+
+Example: one item of ₹300 at 18% GST, with ₹50 **Flat** off the bill. The taxable value is ₹250, CGST is ₹22.50 and SGST is ₹22.50, so the total is ₹295.00.
+
+### Bill discount
+
+The bill discount is not under **Advanced options**. In the totals under the items, click **+ Add discount**, choose **%** or **Flat**, and enter the value. The totals then show **Subtotal**, **Discount**, **Taxable value** and the GST lines.
+
+- A **Flat** discount can't be more than the subtotal. A **%** discount can't be more than 100%.
+- It applies to new invoices and quotations. The discount amount is not remembered for the next invoice, but the **%** or **Flat** choice is.
+
+**Invoices saved before this change** took the discount after GST. They keep it that way and their totals do not change. When you edit one, a note says so. To change it, click **Take the discount before GST instead** in the note. The note then shows how the total changes, and you can click **Keep it after GST** until you update. Once saved before GST, it can't go back.
+
+**Copies of an old invoice or quotation** (a duplicate, or a quotation converted to an invoice) take the discount before GST, and a note shows the old and new totals. If the old flat discount was more than the subtotal, the copy takes the subtotal, the most it can be before GST, and the note says so.
 
 ## Record a purchase
 

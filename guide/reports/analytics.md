@@ -30,7 +30,7 @@ Lists each product sold, and you can export it as CSV. The chart toggles between
 Two of the amounts differ on purpose:
 
 - **Sales Amount** excludes GST and is after all discounts.
-- **Total Revenue** includes GST and is before invoice-level discounts.
+- **Total Revenue** is Sales Amount plus GST, so it is also after discounts. On invoices that take the bill discount before GST, the GST is charged on the reduced amount.
 
 ## Product performance
 
