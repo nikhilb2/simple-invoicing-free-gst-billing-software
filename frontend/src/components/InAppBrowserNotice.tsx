@@ -29,7 +29,8 @@ export async function copyLink(
 
 /**
  * Google refuses sign-in inside Instagram/Facebook's embedded browsers, and the
- * button then just reloads the page. Says so above the Google button.
+ * button then just reloads the page. Replaces the provider buttons with a note
+ * pointing to the email form below or to Chrome / Safari.
  */
 export default function InAppBrowserNotice({
   emailAction,
@@ -47,10 +48,14 @@ export default function InAppBrowserNotice({
   const app = inAppBrowserApp(userAgent);
   const platform = inAppBrowserPlatform(userAgent);
   const where = app === 'other' ? 'this app' : app;
-  const menu =
-    platform === 'ios'
-      ? 'Tap ••• at the top right and choose “Open in external browser”'
-      : 'Tap ⋮ at the top right and choose “Open in Chrome”';
+  const isAndroid = platform === 'android';
+  const browsers = isAndroid ? 'Chrome' : 'Chrome or Safari';
+  const copyButtonLabel = isAndroid ? 'Copy link for Chrome' : 'Copy link for Chrome / Safari';
+  const copiedLabel = `Link copied. Paste it in ${browsers}.`;
+  const lead =
+    emailAction === 'sign up'
+      ? 'Sign up with your email below, it takes a minute.'
+      : 'Sign in with your email below.';
 
   const onCopy = () =>
     copyLink(href ?? window.location.href, copyTextToClipboard, () => {
@@ -61,10 +66,10 @@ export default function InAppBrowserNotice({
 
   return (
     <div className="marketplace-note marketplace-note--emphasis in-app-notice" data-testid="in-app-browser-notice">
-      <strong className="in-app-notice__title">Google sign-in doesn’t work inside {where}.</strong>
-      <span>{menu}, or {emailAction} with your email below.</span>
-      <button type="button" className="button button--ghost button--small in-app-notice__copy" onClick={onCopy}>
-        <span aria-live="polite">{copied ? 'Link copied' : 'Copy link'}</span>
+      <strong className="in-app-notice__title">Google sign-in doesn’t work inside {where}</strong>
+      <span>{lead} Or open this page in {browsers} to use Google.</span>
+      <button type="button" className="button button--ghost in-app-notice__copy" onClick={onCopy}>
+        <span aria-live="polite">{copied ? copiedLabel : copyButtonLabel}</span>
       </button>
     </div>
   );

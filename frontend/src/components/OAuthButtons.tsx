@@ -1,6 +1,7 @@
 import { Fragment } from 'react';
 import type { AuthProvider } from '../types/api';
 import { oauthLoginUrl } from '../utils/authFlow';
+import { isInAppBrowser } from '../utils/inAppBrowser';
 import InAppBrowserNotice from './InAppBrowserNotice';
 
 type OAuthButtonsProps = {
@@ -30,10 +31,13 @@ export default function OAuthButtons({ providers, next, label = 'Continue with',
     return null;
   }
 
+  const effectiveUserAgent = userAgent ?? (typeof navigator === 'undefined' ? '' : navigator.userAgent);
+  const inApp = isInAppBrowser(effectiveUserAgent);
+
   return (
     <div className="stack">
       <InAppBrowserNotice emailAction={emailAction} userAgent={userAgent} />
-      {providers.map((provider) => (
+      {!inApp && providers.map((provider) => (
         // A plain link: the browser must leave the SPA for the provider.
         <Fragment key={provider.id}>
         <a

@@ -3,6 +3,8 @@ import { renderToString } from 'react-dom/server';
 import OAuthButtons from './OAuthButtons';
 
 const google = { id: 'google', name: 'Google' };
+const IG_IOS =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/21F79 Instagram 358.0.0.30.89';
 
 describe('OAuthButtons', () => {
   it('renders nothing when no provider is enabled', () => {
@@ -42,5 +44,24 @@ describe('OAuthButtons', () => {
     const plain = renderToString(<OAuthButtons providers={[google]} next="/" />);
     expect(plain).toContain('or use your email');
     expect(plain).not.toContain('field-hint');
+  });
+
+  it('renders no provider link or Google hint in an in-app browser, while keeping the notice and divider', () => {
+    const html = renderToString(
+      <OAuthButtons
+        providers={[google]}
+        next="/invoices"
+        emailAction="sign up"
+        googleHint="Works for new and existing Google accounts."
+        divider="or sign up with your email"
+        userAgent={IG_IOS}
+      />,
+    ).replace(/<!-- -->/g, '');
+
+    expect(html).toContain('data-testid="in-app-browser-notice"');
+    expect(html).not.toContain('data-testid="oauth-google"');
+    expect(html).not.toContain('/auth/oauth/google/login');
+    expect(html).not.toContain('Works for new and existing Google accounts.');
+    expect(html).toContain('or sign up with your email');
   });
 });
