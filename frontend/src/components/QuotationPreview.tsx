@@ -107,6 +107,8 @@ export default function QuotationPreview({ quotation, menuActions = [], meta, on
           eyebrow={`${label} preview`}
           titleId="quotation-preview-title"
           title={title}
+          titleNumber={quotation.quotation_number}
+          phoneNoun={quotation.document_type === 'proforma' ? 'Proforma' : 'Quotation'}
           meta={meta}
           primary={canShare ? {
             label: 'Share',

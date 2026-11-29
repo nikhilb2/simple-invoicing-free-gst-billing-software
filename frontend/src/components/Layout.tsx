@@ -13,6 +13,7 @@ import FeedbackDialog from './FeedbackDialog';
 import FirstInvoiceTourCoach from './FirstInvoiceTourCoach';
 import GitHubStarButton from './GitHubStarButton';
 import InvoiceCancelDialog from './InvoiceCancelDialog';
+import PageErrorBoundary from './PageErrorBoundary';
 import ShortcutCheatSheet from './ShortcutCheatSheet';
 import ThemeToggle from './ThemeToggle';
 import { GUIDE_URL } from './SetupLayout';
@@ -128,7 +129,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           transition={{ duration: 0.28, ease: 'easeOut' }}
           className="page-frame"
         >
-          {children}
+          <PageErrorBoundary key={location.pathname}>{children}</PageErrorBoundary>
         </motion.main>
       </div>
       {cheatSheetOpen && <ShortcutCheatSheet onClose={closeCheatSheet} />}

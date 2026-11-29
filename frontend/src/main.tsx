@@ -6,6 +6,7 @@ import App from './App';
 import { queryClient } from './lib/queryClient';
 import { identifyUser, initAnalytics } from './lib/analytics';
 import { scrubUrlSecrets } from './lib/urlSecrets';
+import { installPreloadErrorHandler } from './lib/chunkReload';
 import { captureUtm } from './lib/utm';
 import { isNativeApp } from './lib/nativeBridge';
 import { useAuthStore } from './store/useAuthStore';
@@ -29,6 +30,10 @@ initAnalytics();
 // Keeps data-theme in step with the OS while the preference is "system". The
 // inline script in index.html has already set the first value.
 initThemeListener();
+
+// A page's file is gone after a deploy: reload once, or let the page error
+// boundary show a card. Before render, so no early failure is missed.
+installPreloadErrorHandler();
 
 // Inside the mobile app the web login never runs -- the app signs in natively
 // and hands us the tokens through localStorage -- so the identify that login()

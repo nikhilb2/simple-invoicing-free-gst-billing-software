@@ -3,6 +3,15 @@ import type { CompanyProfile } from '../types/api';
 
 export const COMPANY_SETUP_PATH = '/settings/company?setup=required';
 export const COMPANY_ADDRESS_PATH = '/settings/company?focus=address';
+export const COMPANY_GSTIN_PATH = '/settings/company?focus=gstin';
+
+export type CompanyFocusTarget = 'address' | 'gstin';
+
+/** Map the `?focus=` query parameter on Company Settings to a known field ref. */
+export function companyFocusField(focus: string | null | undefined): CompanyFocusTarget | null {
+  if (focus === 'address' || focus === 'gstin') return focus;
+  return null;
+}
 
 export function hasCompanyAddress(company: Pick<CompanyProfile, 'address'> | null | undefined): boolean {
   return Boolean(company?.address?.trim());

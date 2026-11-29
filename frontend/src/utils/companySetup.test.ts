@@ -1,6 +1,6 @@
 import { describe, expect, it, test } from 'vitest';
 import type { CompanyProfile } from '../types/api';
-import { clearSetupDraft, companyFormCurrency, hasCompanyAddress, isCompanyConfigured, missingCompanyFields, isCompanyFormDirty, isCompanySetupRequired, pickSetupNamePrefill, readSetupDraft, setupRouteAction, writeSetupDraft } from './companySetup';
+import { clearSetupDraft, COMPANY_GSTIN_PATH, companyFocusField, companyFormCurrency, hasCompanyAddress, isCompanyConfigured, missingCompanyFields, isCompanyFormDirty, isCompanySetupRequired, pickSetupNamePrefill, readSetupDraft, setupRouteAction, writeSetupDraft } from './companySetup';
 
 describe('company form currency', () => {
   test.each([null, undefined, ''])('defaults a missing currency (%s) to INR', (currency) => {
@@ -188,5 +188,22 @@ describe('setupRouteAction (the setup-only frame)', () => {
   it('leaves every page in the normal app once a company exists', () => {
     expect(setupRouteAction('frame', false)).toBe('app');
     expect(setupRouteAction('redirect', false)).toBe('app');
+  });
+});
+
+describe('companyFocusField', () => {
+  test.each([
+    ['gstin', 'gstin'],
+    ['address', 'address'],
+    [null, null],
+    [undefined, null],
+    ['', null],
+    ['unknown', null],
+  ])('maps ?focus=%s to %s', (focus, expected) => {
+    expect(companyFocusField(focus)).toBe(expected);
+  });
+
+  it('keeps COMPANY_GSTIN_PATH aligned with ?focus=gstin', () => {
+    expect(COMPANY_GSTIN_PATH).toBe('/settings/company?focus=gstin');
   });
 });

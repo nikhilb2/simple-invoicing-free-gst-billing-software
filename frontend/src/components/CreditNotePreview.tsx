@@ -147,6 +147,8 @@ export default function CreditNotePreview({
           eyebrow={`${nounAtStart} preview`}
           titleId="credit-note-preview-title"
           title={`${documentLabel} ${label}`}
+          titleNumber={label}
+          phoneNoun={nounAtStart}
           primary={canShare ? {
             label: 'Share',
             icon: <Share2 size={16} aria-hidden="true" />,

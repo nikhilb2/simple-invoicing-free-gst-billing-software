@@ -124,6 +124,8 @@ export default function PaymentReceiptPreview({
           eyebrow="Receipt preview"
           titleId="receipt-preview-title"
           title={`Receipt ${label}`}
+          titleNumber={label}
+          phoneNoun="Receipt"
           primary={{
             label: 'Share',
             icon: <Share2 size={16} aria-hidden="true" />,
