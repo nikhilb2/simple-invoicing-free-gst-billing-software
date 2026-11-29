@@ -622,6 +622,8 @@ export type QuotationConversionDraft = {
   /** How the quotation took its bill discount, and its total (#1154). */
   quotation_discount_mode?: DiscountMode;
   quotation_total_amount?: number;
+  /** The quotation's own bill discount; the invoice's is lower when it was above the subtotal. */
+  quotation_discount_value?: number | null;
 };
 
 export type DeliveryChallanStatus = 'open' | 'invoiced' | 'cancelled';

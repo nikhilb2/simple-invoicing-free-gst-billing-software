@@ -29,6 +29,7 @@ import type {
   QuotationSettableStatus,
 } from '../types/api';
 import formatCurrency, { formatDate } from '../utils/formatting';
+import { copiedDiscountSentence } from './invoices/composerTotalsText';
 import {
   QUOTATION_DOCUMENT_LABELS,
   QUOTATION_STATUS_FILTERS,
@@ -134,9 +135,14 @@ export default function QuotationsPage() {
 
   const duplicateMutation = useMutation({
     mutationFn: (quotation: Quotation) => duplicateQuotation(quotation.id),
-    onSuccess: async (created) => {
+    onSuccess: async (created, original) => {
       setPreviewing(null);
-      await applied(created, `Created ${created.quotation_number}. Review it before sending.`);
+      // The copy takes the discount before GST (#1154): an old flat one above the subtotal came down to it.
+      const currency = created.company_currency_code || 'INR';
+      const cut = Number(created.discount_value) < Number(original.discount_value)
+        ? ` ${copiedDiscountSentence(formatCurrency(Number(original.discount_value), currency), formatCurrency(Number(created.discount_value), currency))}`
+        : '';
+      await applied(created, `Created ${created.quotation_number}. Review it before sending.${cut}`);
     },
     onError: (err) => setError(getApiErrorMessage(err, 'Unable to duplicate')),
   });

@@ -152,6 +152,72 @@ class TestQuotationConversion:
         assert (copy["discount_mode"], copy["total_amount"]) == ("before_tax", 295)
 
 
+class TestCopiesOfAnOldFlatDiscountAboveTheSubtotal:
+    """An old after-GST document could take a flat discount up to its total with GST.
+
+    Here 330 off 300 + 54 GST = 24.00. Before GST the most it can be is the subtotal,
+    300, so every copy (a duplicate, a conversion) takes 300 and says so, instead of
+    being refused with "The discount is more than the subtotal".
+    """
+
+    FLAT_330 = {"discount_type": "net", "discount_value": 330}
+    NOTE = "The old bill's discount was ₹330.00. It's now ₹300.00, the most it can be before GST."
+
+    def _quotation(self, client, shop, discount):
+        return create_quotation_after_gst(client, {
+            "document_type": "quotation",
+            "ledger_id": shop["buyer"],
+            "items": [{"product_id": shop["hamper"], "quantity": 1, "unit_price": 300}],
+            **discount,
+        })
+
+    def test_duplicating_an_old_invoice_takes_the_subtotal(self, client, shop):
+        old = create_invoice_after_gst(client, _invoice_body(shop, **self.FLAT_330))
+        assert old["total_amount"] == 24
+
+        copy = ok(client.post(f"/api/invoices/{old['id']}/duplicate"))
+        assert copy["notes"] == [self.NOTE]
+        duplicate = ok(client.get(f"/api/invoices/{copy['id']}"))
+        assert (duplicate["discount_mode"], duplicate["discount_type"], duplicate["discount_value"]) == (
+            "before_tax", "net", 300,
+        )
+        assert _figures(duplicate) == (0, 0, 0, 0, 0)
+
+    def test_a_discount_within_the_subtotal_is_copied_as_it_is(self, client, shop):
+        old = create_invoice_after_gst(client, _invoice_body(shop, **FLAT_50))
+        copy = ok(client.post(f"/api/invoices/{old['id']}/duplicate"))
+        assert copy["notes"] == []
+        assert ok(client.get(f"/api/invoices/{copy['id']}"))["discount_value"] == 50
+
+    def test_a_percentage_is_copied_as_it_is(self, client, shop):
+        old = create_invoice_after_gst(client, _invoice_body(shop, discount_type="percentage", discount_value=10))
+        copy = ok(client.post(f"/api/invoices/{old['id']}/duplicate"))
+        assert copy["notes"] == []
+        duplicate = ok(client.get(f"/api/invoices/{copy['id']}"))
+        assert (duplicate["discount_type"], duplicate["discount_value"]) == ("percentage", 10)
+
+    def test_duplicating_an_old_quotation_takes_the_subtotal(self, client, shop):
+        old = self._quotation(client, shop, self.FLAT_330)
+        assert old["total_amount"] == 24
+        copy = ok(client.post(f"/api/quotations/{old['id']}/duplicate"))
+        assert (copy["discount_mode"], copy["discount_value"], copy["total_amount"]) == ("before_tax", 300, 0)
+
+    def test_converting_an_old_quotation_takes_the_subtotal_and_the_draft_says_so(self, client, shop):
+        old = self._quotation(client, shop, self.FLAT_330)
+        draft = ok(client.get(f"/api/quotations/{old['id']}/conversion-draft"))
+        assert (draft["invoice"]["discount_value"], draft["quotation_discount_value"]) == (300, 330)
+        assert {"code": "discount_capped", "message": self.NOTE} in draft["warnings"]
+
+        invoice = ok(client.post(f"/api/quotations/{old['id']}/convert", json=draft["invoice"]))
+        assert (invoice["discount_mode"], invoice["discount_value"], invoice["total_amount"]) == ("before_tax", 300, 0)
+
+    def test_a_draft_within_the_subtotal_has_no_such_warning(self, client, shop):
+        old = self._quotation(client, shop, FLAT_50)
+        draft = ok(client.get(f"/api/quotations/{old['id']}/conversion-draft"))
+        assert (draft["invoice"]["discount_value"], draft["quotation_discount_value"]) == (50, 50)
+        assert all(warning["code"] != "discount_capped" for warning in draft["warnings"])
+
+
 class TestReturnsAndReports:
     def _period(self):
         """The whole month the invoices are dated in: a return covers whole months."""

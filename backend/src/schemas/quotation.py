@@ -243,3 +243,7 @@ class QuotationConversionDraft(BaseModel):
     # different total, and the composer says so.
     quotation_discount_mode: str = "after_tax"
     quotation_total_amount: float = 0
+    # The quotation's own bill discount. The invoice's is lower when an after-GST flat
+    # discount was above the subtotal, the most it can be before GST, and a
+    # 'discount_capped' warning says so.
+    quotation_discount_value: float | None = None

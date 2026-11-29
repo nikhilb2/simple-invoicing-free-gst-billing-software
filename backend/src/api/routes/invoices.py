@@ -35,6 +35,7 @@ from src.api.deps import get_active_company, get_current_user
 from src.api.pagination import MAX_PAGE
 from src.api.search import contains_pattern
 from src.core.analytics import distinct_id_for, track
+from src.services.document_totals import copied_discount_note, copied_discount_value
 from src.services.financial_year import get_active_fy, get_fy_for_date, require_financial_year_for_date
 from src.services.gst_tax_service import india_today
 from src.services.invoice_payments import (
@@ -1044,6 +1045,8 @@ def duplicate_invoice(
     Copies line pricing, discounts, notes and shipping details; refreshes the
     ledger/company snapshots and assigns a new number and the calling user.
     Serial-tracked invoices must be copied from the UI to select new serials.
+    The copy takes the bill discount before GST (#1154), so an old flat discount
+    above the subtotal comes down to it, and ``notes`` says so.
     """
     original = (
         db.query(Invoice)
@@ -1069,6 +1072,13 @@ def duplicate_invoice(
             detail="Copy this invoice from the UI and pick serials for serial-tracked products",
         )
 
+    discount_value = copied_discount_value(original)
+    notes = []
+    if discount_value is not None and discount_value < float(original.discount_value):
+        notes.append(copied_discount_note(
+            float(original.discount_value), discount_value, active_company.currency_code,
+        ))
+
     try:
         active_fy = get_active_fy(db, company_id=active_company.id)
         payload = InvoiceCreate(
@@ -1081,7 +1091,7 @@ def duplicate_invoice(
             tax_inclusive=original.tax_inclusive,
             apply_round_off=original.apply_round_off,
             discount_type=original.discount_type,
-            discount_value=original.discount_value,
+            discount_value=discount_value,
             **copied_tcs_fields(db, original, india_today(), active_company),
             items=[
                 InvoiceItemCreate(
@@ -1112,7 +1122,7 @@ def duplicate_invoice(
         db.commit()
         db.refresh(new_invoice)
 
-        result = {"id": new_invoice.id, "invoice_number": new_invoice.invoice_number}
+        result = {"id": new_invoice.id, "invoice_number": new_invoice.invoice_number, "notes": notes}
     except ValidationError:
         db.rollback()
         raise HTTPException(

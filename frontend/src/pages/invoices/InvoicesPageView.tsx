@@ -30,7 +30,7 @@ import { editingInvoiceTitle } from './editingTitle';
 import { lineNeedsSerials, unserialedProductIds } from './serialLines';
 import TcsFields from './components/TcsFields';
 import ComposerTotals from './components/ComposerTotals';
-import { BILL_DISCOUNT_ID, billDiscountHint, copiedDocumentNote, oldDocumentNote } from './composerTotalsText';
+import { BILL_DISCOUNT_ID, billDiscountHint, copiedDiscountValue, copiedDocumentNote, oldDocumentNote } from './composerTotalsText';
 import { createQuotation, fetchConversionDraft, fetchQuotationById, updateQuotation } from '../../features/quotations/api';
 import { quotationQueryKeys } from '../../features/quotations/queryKeys';
 import { convertDeliveryChallan, fetchChallanConversionDraft } from '../../features/deliveryChallans/api';
@@ -84,6 +84,14 @@ import {
 } from './composerProblems';
 
 const LINE_FIELDS: LineField[] = ['product', 'quantity', 'price', 'discount'];
+
+/** A new invoice copied from a document that took its bill discount after GST (#1154). */
+type CopiedAfterGst = {
+  source: 'quotation' | 'invoice';
+  total: number;
+  /** Its flat discount was above the subtotal, so the copy's came down to the subtotal. */
+  cut: { was: number; now: number } | null;
+};
 
 function lineFieldId(field: LineField, itemId: number): string {
   if (field === 'product') return `invoice-product-${itemId}`;
@@ -163,8 +171,9 @@ export default function InvoicesPage() {
      user switches it (savedAfterGst is the note and its link). */
   const [discountMode, setDiscountMode] = useState<DiscountMode>('before_tax');
   const [savedAfterGst, setSavedAfterGst] = useState(false);
-  /** A new invoice copied from a document that took its discount after GST: the source and its total. */
-  const [copiedAfterGst, setCopiedAfterGst] = useState<{ source: 'quotation' | 'invoice'; total: number } | null>(null);
+  /** A new invoice copied from a document that took its discount after GST: the source, its total,
+      and its flat discount when that was above the subtotal and came down to it (cut). */
+  const [copiedAfterGst, setCopiedAfterGst] = useState<CopiedAfterGst | null>(null);
   /** "+ Add discount" was tapped, or the document has a discount: the amount box shows. */
   const [billDiscountOpen, setBillDiscountOpen] = useState(false);
   const billDiscountInputRef = useRef<HTMLInputElement | null>(null);
@@ -1013,7 +1022,11 @@ export default function InvoicesPage() {
    */
   function loadBillDiscount(
     document: { discount_type?: string | null; discount_value?: number | null; discount_mode?: DiscountMode },
-    { editing, copiedFrom }: { editing: boolean; copiedFrom?: { source: 'quotation' | 'invoice'; total: number } },
+    { editing, copiedFrom }: {
+      editing: boolean;
+      /** `discountWas`: the source's own discount, when `document` carries the copy's (lower) one. */
+      copiedFrom?: { source: 'quotation' | 'invoice'; total: number; discountWas?: number | null };
+    },
   ) {
     const hasDiscount = Number(document.discount_value) > 0;
     const afterGst = hasDiscount && (document.discount_mode ?? 'after_tax') === 'after_tax';
@@ -1022,7 +1035,13 @@ export default function InvoicesPage() {
     setBillDiscountOpen(hasDiscount);
     setDiscountMode(editing && afterGst ? 'after_tax' : 'before_tax');
     setSavedAfterGst(editing && afterGst);
-    setCopiedAfterGst(!editing && afterGst && copiedFrom ? copiedFrom : null);
+    if (editing || !afterGst || !copiedFrom) {
+      setCopiedAfterGst(null);
+      return;
+    }
+    const was = Number(copiedFrom.discountWas);
+    const now = Number(document.discount_value);
+    setCopiedAfterGst({ source: copiedFrom.source, total: copiedFrom.total, cut: was > now ? { was, now } : null });
   }
 
   function openBillDiscount() {
@@ -1092,7 +1111,10 @@ export default function InvoicesPage() {
     setTcsNotice('');
     loadBillDiscount(
       { ...invoice, discount_mode: draft.quotation_discount_mode ?? 'after_tax' },
-      { editing: false, copiedFrom: { source: 'quotation', total: draft.quotation_total_amount ?? 0 } },
+      {
+        editing: false,
+        copiedFrom: { source: 'quotation', total: draft.quotation_total_amount ?? 0, discountWas: draft.quotation_discount_value },
+      },
     );
     const dates = conversionDateDefaults(readInvoiceComposerPrefs());
     setInvoiceDate(dates.invoiceDate);
@@ -1302,7 +1324,11 @@ export default function InvoicesPage() {
     // A duplicate is a new invoice: it carries TCS only while the company has TCS on.
     setTcsHadSaved(false);
     setTcsNotice('');
-    loadBillDiscount(invoice, { editing: false, copiedFrom: { source: 'invoice', total: Number(invoice.total_amount) || 0 } });
+    // Before GST an old flat discount above the subtotal comes down to it, as the server's copy does.
+    loadBillDiscount(
+      { ...invoice, discount_value: copiedDiscountValue(invoice) },
+      { editing: false, copiedFrom: { source: 'invoice', total: Number(invoice.total_amount) || 0, discountWas: invoice.discount_value } },
+    );
     setSelectedLedgerId(String(invoice.ledger_id));
     setPlaceOfSupplyChoice(invoice.place_of_supply ? { ledgerId: String(invoice.ledger_id), code: invoice.place_of_supply } : null);
     setSavedPlaceOfSupply(invoice.place_of_supply ? { ledgerId: String(invoice.ledger_id), code: invoice.place_of_supply } : null);
@@ -1705,7 +1731,8 @@ export default function InvoicesPage() {
                   </button>
                 </div>
               ) : null}
-              {conversion.warnings.map((warning) => (
+              {/* A discount lowered to the subtotal is said in the copy note under the totals (#1154). */}
+              {conversion.warnings.filter((warning) => warning.code !== 'discount_capped').map((warning) => (
                 <p key={`${warning.code}-${warning.message}`} className="field-warning" data-warning={warning.code}>
                   ⚠️ {warning.message}
                 </p>
@@ -2471,7 +2498,11 @@ export default function InvoicesPage() {
                     setInvoiceDiscountType(type);
                     updateInvoiceComposerPrefs({ invoiceDiscountType: type });
                   },
-                  onValueChange: setInvoiceDiscountValue,
+                  onValueChange: (value) => {
+                    setInvoiceDiscountValue(value);
+                    // Typed over: the copy's discount is no longer the one the note names.
+                    setCopiedAfterGst((current) => (current?.cut ? { ...current, cut: null } : current));
+                  },
                   inputRef: billDiscountInputRef,
                 }}
                 taxableAmount={totals.taxableAmount}
@@ -2502,6 +2533,10 @@ export default function InvoicesPage() {
                     copiedAfterGst.source,
                     formatCurrency(copiedAfterGst.total, activeCurrencyCode),
                     formatCurrency(projectedTotalAmount, activeCurrencyCode),
+                    copiedAfterGst.cut ? {
+                      was: formatCurrency(copiedAfterGst.cut.was, activeCurrencyCode),
+                      now: formatCurrency(copiedAfterGst.cut.now, activeCurrencyCode),
+                    } : undefined,
                   ),
                 } : null}
               />

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ComposerTotals, { type ComposerTotalsProps } from './ComposerTotals';
-import { billDiscountHint, copiedDocumentNote, oldDocumentNote, signedCurrency } from '../composerTotalsText';
+import { billDiscountHint, copiedDiscountValue, copiedDocumentNote, oldDocumentNote, signedCurrency } from '../composerTotalsText';
 
 const noop = () => {};
 const discount = (over: Partial<ComposerTotalsProps['discount']> = {}): ComposerTotalsProps['discount'] => ({
@@ -94,6 +94,21 @@ describe('the texts of the totals block', () => {
       .toBe('The quotation took the discount after GST (total ₹304.00). This invoice takes it before GST, so its total is ₹295.00.');
     expect(copiedDocumentNote('invoice', '₹304.00', '₹295.00'))
       .toBe('The invoice you copied took the discount after GST (total ₹304.00). This invoice takes it before GST, so its total is ₹295.00.');
+  });
+
+  it('adds what happened to an old flat discount above the subtotal to the copy note', () => {
+    expect(copiedDocumentNote('invoice', '₹24.00', '₹0.00', { was: '₹330.00', now: '₹300.00' }))
+      .toBe('The invoice you copied took the discount after GST (total ₹24.00). This invoice takes it before GST, so its total is ₹0.00.'
+        + " The old bill's discount was ₹330.00. It's now ₹300.00, the most it can be before GST.");
+  });
+
+  it('brings a copied after-GST flat discount down to the subtotal, and nothing else', () => {
+    const old = { discount_type: 'net', discount_value: 330, discount_mode: 'after_tax' as const, taxable_amount: 300 };
+    expect(copiedDiscountValue(old)).toBe(300);
+    expect(copiedDiscountValue({ ...old, discount_value: 50 })).toBe(50);
+    expect(copiedDiscountValue({ ...old, discount_type: 'percentage', discount_value: 10 })).toBe(10);
+    expect(copiedDiscountValue({ ...old, discount_mode: 'before_tax' })).toBe(330);
+    expect(copiedDiscountValue({ ...old, discount_value: null })).toBeNull();
   });
 
   it('signs amounts with a real minus', () => {

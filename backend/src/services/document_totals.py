@@ -118,6 +118,33 @@ def bill_discount_amount(subtotal: Decimal, discount_type: str | None, discount_
     return _money(Decimal(str(discount_value)))
 
 
+def copied_discount_value(source) -> float | None:
+    """The bill discount a copy of ``source`` starts with: a duplicate or a conversion (#1154).
+
+    A copy is a new document, so it takes the discount before GST, where a flat amount
+    can be no more than the subtotal. A document saved with the discount after GST could
+    take a flat amount up to its total with GST, so its copy takes the subtotal instead:
+    the most it can be before GST. The subtotal is ``source.taxable_amount``, the lines'
+    taxable values added up, which an after-GST document never reduced by the discount.
+    Anything else is copied as it is.
+    """
+    if source.discount_value is None:
+        return None
+    value = float(source.discount_value)
+    if getattr(source, "discount_mode", None) != "after_tax" or source.discount_type != "net":
+        return value
+    subtotal = float(_money(Decimal(str(source.taxable_amount or 0))))
+    return min(value, subtotal)
+
+
+def copied_discount_note(was: float, now: float, currency_code: str | None) -> str:
+    """What a copy says when :func:`copied_discount_value` lowered the discount (#1154)."""
+    return (
+        f"The old bill's discount was {format_currency(was, currency_code)}. "
+        f"It's now {format_currency(now, currency_code)}, the most it can be before GST."
+    )
+
+
 def share_bill_discount(
     items: list,
     discount_type: str | None,
