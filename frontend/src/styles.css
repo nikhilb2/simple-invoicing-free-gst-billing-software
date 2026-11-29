@@ -9977,3 +9977,35 @@ a.ledger-chip:focus-visible {
 .quotations-first-run__link {
   min-height: 44px;
 }
+
+/* Shown by PageErrorBoundary when a page fails to load or render. Sits at the top of the page area. */
+.page-error-card {
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 22px;
+}
+
+.page-error-card .nav-panel__title {
+  margin: 0 0 8px;
+}
+
+.page-error-card .section-copy {
+  margin: 0 0 20px;
+  line-height: 1.5;
+}
+
+@media (max-width: 767px) {
+  .page-error-card {
+    margin: 0;
+  }
+
+  .page-error-card .button-row {
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .page-error-card .button {
+    width: 100%;
+    min-height: 44px;
+  }
+}
