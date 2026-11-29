@@ -215,10 +215,10 @@ def apportion_invoice_discount(
         return [Decimal("0.00") for _ in taxables]
 
     ex_gst_share = _money(min(discount, gross) * taxable_total / gross)
-    return _split_by_weight(ex_gst_share, taxables)
+    return split_by_weight(ex_gst_share, taxables)
 
 
-def _split_by_weight(amount: Decimal, weights: list[Decimal]) -> list[Decimal]:
+def split_by_weight(amount: Decimal, weights: list[Decimal]) -> list[Decimal]:
     """Split ``amount`` pro-rata by ``weights``, rounded to paise.
 
     The rounding residue lands on the largest weight (the first, on a tie), so
@@ -317,10 +317,10 @@ def discounted_line_amounts(invoice: Invoice, *, include_round_off: bool = False
     taxable_shares, tax_shares = zeros, zeros
     if discount:
         taxable_part = _money(min(discount, gross) * taxable_total / gross)
-        taxable_shares = _split_by_weight(taxable_part, taxables)
-        tax_shares = _split_by_weight(_money(min(discount, gross) - taxable_part), taxes)
+        taxable_shares = split_by_weight(taxable_part, taxables)
+        tax_shares = split_by_weight(_money(min(discount, gross) - taxable_part), taxes)
     # Round-off is not tax: it goes on the taxable values alone.
-    round_off_shares = _split_by_weight(round_off, taxables)
+    round_off_shares = split_by_weight(round_off, taxables)
     halves = bool(discount) and not invoice_is_interstate(invoice)
     lines: dict[int, DiscountedLine] = {}
     for item, taxable, tax, taxable_share, tax_share, round_off_share in zip(

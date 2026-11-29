@@ -25,7 +25,7 @@ describe('a bill discount before GST', () => {
     expect(result.billDiscountAmount).toBe(30);
     expect(result.taxableAmount).toBe(270);
     expect(gstHeads(result.taxAmount, false)).toEqual({ cgstAmount: 24.3, sgstAmount: 24.3, igstAmount: 0 });
-    // 318.60 rounds to 319.00 as every round off does today (the spec's example says 318.00).
+    // 318.60 rounds to 319.00 as every round off does today (₹319.00, as decided on #1154).
     expect(result.afterDiscountTotal).toBe(318.6);
     expect(result.roundOffAmount).toBe(0.4);
     expect(result.total).toBe(319);

@@ -22,11 +22,11 @@ from decimal import Decimal, ROUND_HALF_UP
 
 from fastapi import HTTPException
 
+from src.core.currency import format_currency
 from src.core.document_limits import MONEY_LIMIT
 from src.models.company import CompanyProfile
 from src.services.gst_tax_service import assign_item_tax_split, money as _money
-from src.services.invoice_discounts import _split_by_weight
-from src.services.pdf_templates.builders import _fmt_currency
+from src.services.invoice_discounts import split_by_weight
 from src.services.tcs import TcsCharge, tcs_amount_for, tcs_base
 
 
@@ -131,7 +131,7 @@ def share_bill_discount(
     ``items`` are the document's line rows with their taxable value, GST split and
     line total already set (after their own line discounts). The discount comes off
     the subtotal, their taxable values added up, and is shared across them by taxable
-    value with :func:`~src.services.invoice_discounts._split_by_weight` (the paisa
+    value with :func:`~src.services.invoice_discounts.split_by_weight` (the paisa
     left over goes on the largest line, the first on a tie). Each line's GST is then
     worked out on its taxable value after its share, CGST and SGST each at half the
     rate, as for any line. With "Price already includes GST" too: the share comes off
@@ -147,11 +147,11 @@ def share_bill_discount(
         raise HTTPException(
             status_code=400,
             detail=(
-                f"The discount ({_fmt_currency(float(discount), currency_code)}) is more than "
-                f"the subtotal ({_fmt_currency(float(subtotal), currency_code)})."
+                f"The discount ({format_currency(float(discount), currency_code)}) is more than "
+                f"the subtotal ({format_currency(float(subtotal), currency_code)})."
             ),
         )
-    shares = _split_by_weight(discount, taxables) if discount else [Decimal("0.00") for _ in items]
+    shares = split_by_weight(discount, taxables) if discount else [Decimal("0.00") for _ in items]
     discounted = []
     for item, taxable, share in zip(items, taxables, shares):
         item.bill_discount_amount = float(share)

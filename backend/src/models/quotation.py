@@ -111,7 +111,7 @@ class Quotation(Base):
     discount_value = Column(Numeric(10, 2), nullable=True)
     # Which way the document takes its bill discount (#1154). 'before_tax' shares it
     # over the lines' taxable values, so GST is on the discounted amount and each
-    # line's share is in invoice_items.bill_discount_amount. 'after_tax' (every
+    # line's share is in quotation_items.bill_discount_amount. 'after_tax' (every
     # document saved before #1154) took it off taxable + GST and stays that way.
     discount_mode = Column(String(20), nullable=False, default="before_tax", server_default=text("'before_tax'"))
     taxable_amount = Column(Numeric(10, 2), nullable=False, default=0)
