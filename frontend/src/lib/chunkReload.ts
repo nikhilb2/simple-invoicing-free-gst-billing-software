@@ -68,13 +68,14 @@ export function reportError(error: unknown) {
  */
 export function installPreloadErrorHandler() {
   window.addEventListener('vite:preloadError', (event) => {
-    // Always report: the error is handled here, so PostHog would not see it otherwise.
-    reportError((event as Event & { payload?: unknown }).payload ?? new Error('vite:preloadError'));
     // Offline, a reload would only show the browser's own offline page, so the card is better.
     if (navigator.onLine === false || !shouldReload(readLastReload(), Date.now())) {
-      // Do not preventDefault: Vite then rethrows, and the boundary shows the card.
+      // Do not preventDefault: Vite then rethrows, and the boundary shows the card
+      // and reports the error (reporting here too would count it twice).
       return;
     }
+    // The reload hides the error from PostHog's automatic capture, so report it first.
+    reportError((event as Event & { payload?: unknown }).payload ?? new Error('vite:preloadError'));
     event.preventDefault();
     writeLastReload(Date.now());
     window.location.reload();
