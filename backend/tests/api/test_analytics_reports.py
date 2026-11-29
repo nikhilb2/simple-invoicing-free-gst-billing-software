@@ -1,13 +1,14 @@
 """Tests for the sales analytics endpoints."""
 
 import csv
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from io import StringIO
 
 import pytest
 
 from src.models.company import CompanyProfile
+from src.services.gst_tax_service import india_today
 from tests.api.test_tcs_invoices import SCRAP_2025, _section_id, _seed_sections
 
 
@@ -40,8 +41,7 @@ def _create_ledger(client, name):
 
 def _create_invoice(client, ledger_id, items, *, voucher_type="sales", invoice_date=None, **extra):
     """Create an invoice. Omitting invoice_date lets the column default to
-    datetime.utcnow — which, unlike the API's date-only input, carries a real
-    time component (see test_invoice_dated_today_is_included)."""
+    today in India (see test_invoice_dated_today_is_included)."""
     payload = {"voucher_type": voucher_type, "ledger_id": ledger_id, "items": items, **extra}
     if invoice_date is not None:
         payload["invoice_date"] = invoice_date.date().isoformat()
@@ -187,19 +187,32 @@ class TestMonthlySales:
         assert narrowed["totals"]["invoice_count"] == 1
         assert narrowed["totals"]["taxable_value"] == 100.00
 
-    def test_invoice_dated_today_is_included(self, client):
+    def test_invoice_dated_today_is_included(self, client, monkeypatch):
         """The DateTime/date boundary.
 
-        An invoice created without an explicit date gets invoice_date =
-        datetime.utcnow(), i.e. today at a real wall-clock time. Reporting up to
-        and including today must still count it — comparing the DateTime column
-        against a bare date would silently drop every invoice raised today.
+        An invoice created without an explicit date gets today's date in India.
+        Reporting up to and including that date must still count it — comparing
+        the DateTime column against a bare date would silently drop it.
+
+        The clock is pinned to 20:00 UTC on the last day of a month, which is
+        already the 1st in India, so "today" computed in UTC (the old bug in this
+        test) lands in the wrong day and the wrong month.
         """
+        from src.services import gst_tax_service
+
+        class FrozenDateTime(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return datetime(2026, 11, 30, 20, 0, tzinfo=timezone.utc).astimezone(tz)
+
+        monkeypatch.setattr(gst_tax_service, "datetime", FrozenDateTime)
+
         product = _create_product(client, "MON-8", "Widget", 100)
         ledger = _create_ledger(client, "Acme")
         _create_invoice(client, ledger, [{"product_id": product, "quantity": 1, "unit_price": 100, "gst_rate": 18}])
 
-        today = datetime.utcnow().date()
+        today = india_today()
+        assert today == date(2026, 12, 1)
         res = client.get("/api/analytics/sales-by-month", params={
             "from_date": today.replace(day=1).isoformat(),
             "to_date": today.isoformat(),
