@@ -12,6 +12,7 @@ import ModalCloseButton from './ModalCloseButton';
 import { useFY } from '../context/FYContext';
 import FYDateWarning from './FYDateWarning';
 import { useEscapeClose } from '../hooks/useEscapeClose';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import { toLocalDateTimeInput } from '../utils/dateRanges';
 import { defaultPaymentAccountId } from '../utils/cashBank';
 
@@ -80,7 +81,11 @@ export default function ReceiptModal({
 }: ReceiptModalProps) {
   const { activeFY } = useFY();
 
+  const panelRef = useRef<HTMLDivElement>(null);
+  const amountInputRef = useRef<HTMLInputElement>(null);
+
   useEscapeClose(onClose);
+  useDialogFocus(panelRef, { initialFocus: amountInputRef });
 
   const [form, setForm] = useState<PaymentCreate>({
     ledger_id: ledgerId,
@@ -201,7 +206,13 @@ export default function ReceiptModal({
 
   return (
     <div className="modal-overlay" role="dialog" aria-modal="true" onClick={onClose}>
-      <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
+      <div
+        ref={panelRef}
+        tabIndex={-1}
+        className="modal-panel"
+        onClick={(e) => e.stopPropagation()}
+        style={{ outline: 'none' }}
+      >
         <div className="panel stack">
           <div className="panel__header">
             <div>
@@ -214,6 +225,7 @@ export default function ReceiptModal({
             <div className="field">
               <label htmlFor="rcpt-amount">Amount *</label>
               <input
+                ref={amountInputRef}
                 id="rcpt-amount"
                 className="input"
                 type="number"

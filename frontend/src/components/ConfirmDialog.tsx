@@ -1,4 +1,6 @@
+import { useRef } from 'react';
 import { useEscapeClose } from '../hooks/useEscapeClose';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 
 type ConfirmDialogProps = {
   /** Message to display in the dialog */
@@ -34,7 +36,11 @@ export default function ConfirmDialog({
   danger = false,
   confirmDisabled = false,
 }: ConfirmDialogProps) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  const cancelBtnRef = useRef<HTMLButtonElement>(null);
+
   useEscapeClose(onCancel);
+  useDialogFocus(panelRef, { initialFocus: cancelBtnRef });
 
   return (
     <div
@@ -46,9 +52,11 @@ export default function ConfirmDialog({
       onClick={onCancel}
     >
       <div
+        ref={panelRef}
+        tabIndex={-1}
         className="modal-panel"
         onClick={(e) => e.stopPropagation()}
-        style={{ maxWidth: '400px' }}
+        style={{ maxWidth: '400px', outline: 'none' }}
       >
         <div className="panel__header">
           <h2 id="confirm-dialog-title" className="nav-panel__title">{title}</h2>
@@ -56,11 +64,13 @@ export default function ConfirmDialog({
         <p id="confirm-dialog-message" style={{ margin: '16px 0' }}>{message}</p>
         <div className="button-row" style={{ justifyContent: 'flex-end', gap: '12px' }}>
           <button
+            ref={cancelBtnRef}
             type="button"
             className="button button--secondary"
             onClick={onCancel}
             title={cancelText}
             aria-label={cancelText}
+            data-initial-focus="true"
           >
             {cancelText}
           </button>
