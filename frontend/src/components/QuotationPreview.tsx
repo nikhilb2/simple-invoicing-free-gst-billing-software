@@ -31,6 +31,7 @@ export default function QuotationPreview({ quotation, menuActions = [], meta, on
 
   const label = QUOTATION_DOCUMENT_LABELS[quotation.document_type];
   const title = `${label} ${quotation.quotation_number}`;
+  const phoneNoun = quotation.document_type === 'proforma' ? 'Proforma' : label;
   const canShare = allowedQuotationActions(quotation).includes('share');
 
   useEscapeClose(useCallback(() => {
@@ -107,6 +108,8 @@ export default function QuotationPreview({ quotation, menuActions = [], meta, on
           eyebrow={`${label} preview`}
           titleId="quotation-preview-title"
           title={title}
+          titleNumber={quotation.quotation_number}
+          phoneNoun={phoneNoun}
           meta={meta}
           primary={canShare ? {
             label: 'Share',
