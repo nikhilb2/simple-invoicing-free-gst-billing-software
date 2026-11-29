@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const config = vi.hoisted(() => ({
   value: { password_signup_enabled: true, password_reset_enabled: true, providers: [{ id: 'google', name: 'Google' }], isLoading: false },
@@ -18,6 +18,32 @@ function render(entry = '/register') {
 }
 
 describe('RegisterPage', () => {
+  beforeEach(() => {
+    config.value = { password_signup_enabled: true, password_reset_enabled: true, providers: [{ id: 'google', name: 'Google' }], isLoading: false };
+  });
+
+  it('says what the app is and that it is free, with the password hint under the button', () => {
+    const html = render();
+    expect(html).toContain('<p class="eyebrow">Simple Invoicing</p>');
+    expect(html).toContain('Free GST billing');
+    expect(html).toContain('No credit card · No time limit');
+    expect(html).not.toContain('Start invoicing');
+    expect(html).not.toContain('then you can set up your company');
+    const hint = "We'll email you a link to choose your password.".replace("'", '&#x27;');
+    expect(html).toContain(hint);
+    expect(html.indexOf('Create account</button>')).toBeLessThan(html.indexOf(hint));
+    expect(html.indexOf('No credit card')).toBeLessThan(html.indexOf('Continue with Google'));
+  });
+
+  it('shows no password hint when email sign-up is off, but keeps the header', () => {
+    config.value = { ...config.value, password_signup_enabled: false };
+    const html = render();
+    expect(html).toContain('Free GST billing');
+    expect(html).toContain('No credit card · No time limit');
+    expect(html).not.toContain('choose your password');
+    expect(html).not.toContain('<form');
+  });
+
   it('offers Sign in once, under the page text, and says Continue with Google', () => {
     const html = render();
     expect(html.match(/Already have an account\?/g)).toHaveLength(1);

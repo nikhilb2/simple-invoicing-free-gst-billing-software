@@ -109,9 +109,9 @@ export default function RegisterPage() {
   return (
     <AuthLayout title="Create account">
       <div>
-        <p className="eyebrow">Create account</p>
-        <h2 className="page-title">Start invoicing</h2>
-        <p className="section-copy">We will email you a link to choose your password, then you can set up your company.</p>
+        <p className="eyebrow">Simple Invoicing</p>
+        <h2 className="page-title">Free GST billing</h2>
+        <p className="section-copy muted-text" style={{ margin: '4px 0 0' }}>No credit card · No time limit</p>
         <p className="section-copy">
           Already have an account? <Link to={loginPathWithNext(next)} style={SIGN_IN_LINK_STYLE}>Sign in</Link>
         </p>
@@ -182,6 +182,7 @@ export default function RegisterPage() {
           <button className="button button--primary" disabled={submitting}>
             {submitting ? 'Creating account...' : 'Create account'}
           </button>
+          <small className="field-hint" style={{ textAlign: 'center' }}>We'll email you a link to choose your password.</small>
         </form>
       ) : (
         toasts
