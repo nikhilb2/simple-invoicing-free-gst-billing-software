@@ -67,7 +67,7 @@ import StockUpdateModal from './components/StockUpdateModal';
 import ReceiptModal from '../../components/ReceiptModal';
 import { counterpartyFor } from './counterparty';
 import { hasFinePointer, shouldAutofocusCustomer, urlBlocksCustomerAutofocus } from './customerAutofocus';
-import { billingAsLine, savedDocumentsLabel, savedDocumentsRoute, totalBarLabel } from './composerMobile';
+import { billingAsLine, isDefaultEntry, savedDocumentsLabel, savedDocumentsRoute, totalBarLabel } from './composerMobile';
 import { lineDetailsOpen, lineGstLabel, moreOptionsSummary, placeOfSupplyMode } from './composerLayout';
 import { LineDetailsToggle, MORE_OPTIONS_ID, MoreOptionsToggle, PlaceOfSupplyLine, PricesIncludeGstNote } from './components/ComposerDisclosures';
 import { FieldError, useFormFieldErrors } from '../../hooks/useFormFieldErrors';
@@ -1704,7 +1704,7 @@ export default function InvoicesPage() {
     warning: placeOfSupplyWarning,
     changeOpened: placeOfSupplyChangeFor !== null && placeOfSupplyChangeFor === selectedLedgerId,
   });
-  const isDefaultEntryTitle = !editingInvoiceId && !editingQuotation && !conversion && !challanConversion;
+  const isDefaultEntryTitle = isDefaultEntry({ editingInvoiceId, editingQuotation, conversion, challanConversion });
   const pickerItem = pickerItemId !== null ? items.find((item) => item.id === pickerItemId) ?? null : null;
   const pickerProduct = pickerItem ? findProduct(Number(pickerItem.productId)) : undefined;
 
@@ -1741,55 +1741,30 @@ export default function InvoicesPage() {
 
       <section className="content-grid content-grid--single">
         <article className="panel stack">
-          <div className={`panel__header${isDefaultEntryTitle ? ' composer-hide-phone' : ''}`}>
-            <div>
-              <p className="eyebrow">Create {documentName}</p>
-              <h2 className="nav-panel__title">
-                {editingInvoiceId ? editingInvoiceTitle(editingInvoiceId, editingInvoiceNumber)
-                  : editingQuotation ? `Editing ${editingQuotation.quotation_number}`
-                    : conversion ? `Converting ${conversion.quotation_number}`
-                      : challanConversion ? `Converting ${challanConversion.challan_number}` : 'Order entry'}
-              </h2>
+          {isDefaultEntryTitle ? null : (
+            <div className="panel__header">
+              <div>
+                <p className="eyebrow">Create {documentName}</p>
+                <h2 className="nav-panel__title">
+                  {editingInvoiceId ? editingInvoiceTitle(editingInvoiceId, editingInvoiceNumber)
+                    : editingQuotation ? `Editing ${editingQuotation.quotation_number}`
+                      : conversion ? `Converting ${conversion.quotation_number}`
+                        : `Converting ${challanConversion?.challan_number ?? ''}`}
+                </h2>
+              </div>
+              <div className="button-row composer-hide-phone" style={{ justifyContent: 'flex-end' }}>
+                <div className="status-chip">Projected total {formatCurrency(projectedTotalAmount, activeCurrencyCode)}</div>
+              </div>
             </div>
-            <div className="button-row composer-hide-phone" style={{ justifyContent: 'flex-end' }}>
-              <div className="status-chip">Projected total {formatCurrency(projectedTotalAmount, activeCurrencyCode)}</div>
-            </div>
-          </div>
+          )}
 
-          <p className="muted-text composer-show-phone composer-billing-line">{billingAsLine(company?.name)}</p>
+          <p className="muted-text composer-billing-line" data-testid="composer-billing-line">{billingAsLine(company?.name, company?.gst)}</p>
 
           <ComposerNextStep
             isNewSalesInvoice={!isQuote && voucherType === 'sales' && isDefaultEntryTitle}
             ledgerChosen={Boolean(selectedLedgerId)}
             productChosen={Boolean(items[0]?.productId)}
           />
-
-          <div className="summary-box composer-hide-phone">
-            <p className="eyebrow">Billing company</p>
-            <p className="summary-box__value" style={{ fontSize: '1.25rem' }}>
-              {company?.name?.trim() ? company.name : 'Company not configured'}
-            </p>
-            <p className="muted-text">
-              {company?.gst ? `GSTIN: ${company.gst} · ` : ''}
-              {company?.phone_number ? `Phone: ${company.phone_number}` : 'Set details in Company page'}
-            </p>
-            <p className="muted-text">Currency: {activeCurrencyCode}</p>
-            {(company?.email || company?.website) ? (
-              <p className="muted-text">
-                {company?.email ? `Email: ${company.email}` : ''}
-                {company?.email && company?.website ? ' · ' : ''}
-                {company?.website ? `Web: ${company.website}` : ''}
-              </p>
-            ) : null}
-            <p className="muted-text">{company?.address || ''}</p>
-            {company?.bank_name || company?.account_number ? (
-              <p className="muted-text">
-                Bank: {company?.bank_name || 'N/A'}
-                {company?.branch_name ? ` (${company.branch_name})` : ''} · A/C: {company?.account_number || 'N/A'}
-                {company?.ifsc_code ? ` · IFSC: ${company.ifsc_code}` : ''}
-              </p>
-            ) : null}
-          </div>
 
           {alreadyConverted ? (
             <div className="summary-box" data-testid="quotation-already-converted">

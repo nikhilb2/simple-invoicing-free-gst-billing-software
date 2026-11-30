@@ -9980,6 +9980,7 @@ a.ledger-chip:focus-visible {
 /* Invoice composer on phones (#976): the form starts in the first screen and
    the total and the save button stay in a bar at the bottom. */
 .composer-show-phone { display: none; }
+.composer-billing-line { margin: 0; line-height: 1.4; }
 
 .composer-saved-link {
   min-height: 44px;
