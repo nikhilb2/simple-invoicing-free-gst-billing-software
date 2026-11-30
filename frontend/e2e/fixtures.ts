@@ -473,3 +473,52 @@ export async function showVoucherTypeDropdown(page: Page) {
   if (await row.count()) await row.getByRole('button', { name: 'Change' }).click();
   await expect(page.locator('#invoice-voucher-type')).toBeVisible();
 }
+
+/**
+ * Opens the composer's "More options" disclosure (#1214, was "Advanced
+ * options"): due date, reference, shipping, round off, "Price already includes
+ * GST" and "Update stock". It opens itself when a loaded invoice uses one of
+ * them, and stays open once opened, so this is a no-op then.
+ */
+export async function openMoreOptions(page: Page) {
+  const toggle = page.locator('.composer-more-options__toggle');
+  await expect(toggle).toBeVisible();
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+}
+
+/**
+ * Shows the place-of-supply dropdown. Once a customer is chosen the composer
+ * says the place of supply in one line with "Change" (#1214); the dropdown
+ * shows after Change, or by itself when a choice is needed.
+ */
+export async function showPlaceOfSupplyField(page: Page) {
+  const field = page.locator('#invoice-place-of-supply');
+  const line = page.getByTestId('invoice-place-of-supply-line');
+  await expect(field.or(line).first()).toBeVisible();
+  if (await line.isVisible()) await line.getByRole('button', { name: 'Change place of supply' }).click();
+  await expect(field).toBeVisible();
+  return field;
+}
+
+/**
+ * Opens "Create product" from Line 1, the way the composer makes a product now
+ * that the "New product" link is gone (#1214): type the name in the picker and
+ * pick `+ Create product "…"`. A company with no products shows "Add your first
+ * item" on Line 1 instead. The sheet opens with the name filled in.
+ */
+export async function openCreateProductFromLine(page: Page, name: string) {
+  const first = page.locator('[id^="invoice-product-"]').first();
+  await first.waitFor();
+  if ((await first.evaluate((el) => el.tagName)) === 'BUTTON') {
+    await first.click();
+  } else {
+    await first.click();
+    await first.fill(name);
+    await page.getByRole('option', { name: `+ Create product "${name}"` }).click();
+  }
+  const modal = page.getByRole('dialog', { name: 'Create product' });
+  await expect(modal).toBeVisible();
+  await modal.locator('#modal-product-name').fill(name);
+  return modal;
+}

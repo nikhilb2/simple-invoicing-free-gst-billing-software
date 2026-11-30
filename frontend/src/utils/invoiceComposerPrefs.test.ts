@@ -64,6 +64,7 @@ describe('invoice composer preferences', () => {
     localStorage.setItem(
       KEY,
       JSON.stringify({
+        showMoreOptions: 'yes',
         showAdvanced: 'yes',
         taxInclusive: 1,
         applyRoundOff: null,
@@ -87,5 +88,51 @@ describe('invoice composer preferences', () => {
     const raw = localStorage.getItem(KEY) ?? '';
     expect(raw).not.toContain('invoiceDiscountValue');
     expect(Object.keys(readInvoiceComposerPrefs())).not.toContain('invoiceDiscountValue');
+  });
+  /* One round trip per remembered choice (#1214: they must all survive the move
+     of their controls into More options). */
+  it.each([
+    ['showMoreOptions', true],
+    ['taxInclusive', true],
+    ['applyRoundOff', true],
+    ['dueDateMode', 'exact'],
+    ['dueDateMode', 'days'],
+    ['dueDateDays', '45'],
+    ['invoiceDiscountType', 'net'],
+    ['scanBeep', false],
+  ] as const)('remembers %s = %s', (key, value) => {
+    updateInvoiceComposerPrefs({ [key]: value });
+    expect(readInvoiceComposerPrefs()[key]).toBe(value);
+    // Only that one changed.
+    expect({ ...readInvoiceComposerPrefs(), [key]: DEFAULT_INVOICE_COMPOSER_PREFS[key] }).toEqual(DEFAULT_INVOICE_COMPOSER_PREFS);
+  });
+
+  it('reads the old "Advanced options" choice (showAdvanced) as More options, so nobody loses it', () => {
+    localStorage.setItem(KEY, JSON.stringify({ showAdvanced: true, taxInclusive: true }));
+    expect(readInvoiceComposerPrefs().showMoreOptions).toBe(true);
+    localStorage.setItem(KEY, JSON.stringify({ showAdvanced: false }));
+    expect(readInvoiceComposerPrefs().showMoreOptions).toBe(false);
+  });
+
+  it('lets a stored More options choice win over the old key', () => {
+    localStorage.setItem(KEY, JSON.stringify({ showAdvanced: true, showMoreOptions: false }));
+    expect(readInvoiceComposerPrefs().showMoreOptions).toBe(false);
+  });
+
+  it('moves the old key over on the next save and keeps the other choices', () => {
+    localStorage.setItem(KEY, JSON.stringify({ showAdvanced: true, applyRoundOff: true }));
+    updateInvoiceComposerPrefs({ dueDateMode: 'days' });
+    const raw = JSON.parse(localStorage.getItem(KEY) ?? '{}');
+    expect(raw.showAdvanced).toBeUndefined();
+    expect(raw.showMoreOptions).toBe(true);
+    expect(raw.applyRoundOff).toBe(true);
+    expect(raw.dueDateMode).toBe('days');
+  });
+
+  it('stores no per-invoice fact and nothing for a line\'s discount or note', () => {
+    updateInvoiceComposerPrefs({ showMoreOptions: true, taxInclusive: true });
+    expect(Object.keys(readInvoiceComposerPrefs()).sort()).toEqual(
+      ['applyRoundOff', 'dueDateDays', 'dueDateMode', 'invoiceDiscountType', 'scanBeep', 'showMoreOptions', 'taxInclusive'],
+    );
   });
 });

@@ -39,24 +39,22 @@ export function hasComposerDocumentParam(params: Pick<URLSearchParams, 'has'>): 
 
 /**
  * Whether the composer shows the "Bill type: Sales invoice / Change" row in
- * place of the Voucher type dropdown. Only on first run, for a plain new sales
- * invoice: a URL that picks a document, a preselected or locked voucher type,
- * or a tap on Change all show the dropdown.
+ * place of the Voucher type dropdown. First shown on a first run (#1134), now
+ * for every plain new sales invoice (#1214): a URL that picks a document, a
+ * preselected or locked voucher type, or a tap on Change all show the dropdown.
  */
 export function showBillTypeRow({
-  hasInvoice,
   urlPicksDocument,
   voucherType,
   locked,
   changeChosen,
 }: {
-  hasInvoice: boolean | null | undefined;
   urlPicksDocument: boolean;
   voucherType: string;
   locked: boolean;
   changeChosen: boolean;
 }): boolean {
-  return isFirstRun(hasInvoice) && !urlPicksDocument && voucherType === 'sales' && !locked && !changeChosen;
+  return !urlPicksDocument && voucherType === 'sales' && !locked && !changeChosen;
 }
 
 export type VoucherTypeOption = { value: string; label: string };

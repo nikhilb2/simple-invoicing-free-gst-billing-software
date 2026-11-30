@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { hasComposerDocumentParam, isFirstRun, showBillTypeRow, voucherTypeOptions } from './getStarted';
 
-const base = { hasInvoice: false, urlPicksDocument: false, voucherType: 'sales', locked: false, changeChosen: false } as const;
+const base = { urlPicksDocument: false, voucherType: 'sales', locked: false, changeChosen: false } as const;
 
 describe('isFirstRun', () => {
   it('is true only when the company is known to have no invoice', () => {
@@ -28,17 +28,10 @@ describe('hasComposerDocumentParam', () => {
 });
 
 describe('showBillTypeRow', () => {
-  it('shows the row for a plain new sales invoice in a company with no invoice', () => {
+  /* #1214: every plain new sales invoice, not only a company's first one, so
+     a returning user sees the row too and nothing waits on the invoice lookup. */
+  it('shows the row for a plain new sales invoice, first run or not', () => {
     expect(showBillTypeRow(base)).toBe(true);
-  });
-
-  it('shows today\'s dropdown while the answer is unknown', () => {
-    expect(showBillTypeRow({ ...base, hasInvoice: undefined })).toBe(false);
-    expect(showBillTypeRow({ ...base, hasInvoice: null })).toBe(false);
-  });
-
-  it('shows the dropdown once the company has an invoice', () => {
-    expect(showBillTypeRow({ ...base, hasInvoice: true })).toBe(false);
   });
 
   it('shows the dropdown when the URL picked a document', () => {

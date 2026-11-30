@@ -9,7 +9,7 @@ import {
   selectComboboxOption,
   clickNavLink,
   openNewCreditNote,
-  createProduct, chooseVoucherType } from './fixtures';
+  createProduct, chooseVoucherType, showPlaceOfSupplyField } from './fixtures';
 
 /**
  * GSTR-1 from the invoice form to the file the portal receives.
@@ -157,12 +157,16 @@ test.describe('GSTR-1 filing', () => {
     const before = await downloadFile(page, month.from, month.to);
 
     await openInvoiceForm(page, ledger, sku);
-    const placeOfSupply = page.locator('#invoice-place-of-supply');
-    await expect(placeOfSupply).toHaveValue(HOME_STATE);
-    await expect(page.getByText(/CGST 9%/).first()).toBeVisible({ timeout });
+    // One line with the tax heads once the customer is chosen (#1214); the line shows the rate only.
+    const line = page.getByTestId('invoice-place-of-supply-line');
+    await expect(line).toContainText(`(${HOME_STATE}) · CGST + SGST`, { timeout });
+    await expect(page.locator('.line-item__price').first()).toContainText('GST 18%');
+    await expect(page.locator('.composer-totals')).toContainText('CGST');
 
+    const placeOfSupply = await showPlaceOfSupplyField(page);
+    await expect(placeOfSupply).toHaveValue(HOME_STATE);
     await placeOfSupply.selectOption(BIHAR);
-    await expect(page.getByText(/IGST 18%/).first()).toBeVisible({ timeout });
+    await expect(page.locator('.composer-totals')).toContainText('IGST', { timeout });
 
     await page.fill('#invoice-date', month.day(10));
     const invoice = await submitInvoice(page);
@@ -188,7 +192,7 @@ test.describe('GSTR-1 filing', () => {
     const sku = await createStockedProduct(page, '100000');
 
     await openInvoiceForm(page, ledger, sku);
-    await page.locator('#invoice-place-of-supply').selectOption(BIHAR);
+    await (await showPlaceOfSupplyField(page)).selectOption(BIHAR);
     await page.fill('#invoice-date', month.day(5));
     const invoice = await submitInvoice(page);
 
@@ -251,15 +255,19 @@ test.describe('GSTR-1 filing', () => {
     await page.waitForTimeout(500);
 
     await selectComboboxOption(page, 'invoice-ledger', unregistered);
-    const placeOfSupply = page.locator('#invoice-place-of-supply');
+    const placeOfSupply = await showPlaceOfSupplyField(page);
     await placeOfSupply.selectOption(BIHAR);
     await expect(placeOfSupply).toHaveValue(BIHAR);
 
-    // The pick was for that buyer, and must not follow the user to another one.
+    // The pick was for that buyer, and must not follow the user to another one:
+    // the registered buyer's own state shows as the one line (#1214).
     await selectComboboxOption(page, 'invoice-ledger', registered);
-    await expect(placeOfSupply).toHaveValue('27');
+    const line = page.getByTestId('invoice-place-of-supply-line');
+    await expect(line).toContainText('(27) · IGST');
+    await expect(await showPlaceOfSupplyField(page)).toHaveValue('27');
 
     await chooseVoucherType(page, 'purchase');
     await expect(placeOfSupply).toBeHidden();
+    await expect(line).toBeHidden();
   });
 });

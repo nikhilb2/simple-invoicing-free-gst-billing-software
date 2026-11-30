@@ -16,7 +16,7 @@ import formatCurrency, { plural } from '../../utils/formatting';
 import { computeInvoiceTotals, computeLineTotal, gstHeads, priceColumnLabel, priceIncludesGstExample, type InvoiceTotalLine } from '../../utils/invoiceTotals';
 import { tcsLabel } from '../../utils/tcs';
 import { toIsoDate } from '../../utils/dateRanges';
-import { formatInvoiceTaxBreakdown, isInterstateSupply } from '../../utils/invoiceTax';
+import { isInterstateSupply } from '../../utils/invoiceTax';
 import { isInterstatePlaceOfSupply, resolvePlaceOfSupply, stalePlaceOfSupplyWarning, type PlaceOfSupplyChoice } from '../../utils/gstStates';
 import PlaceOfSupplyField from '../../components/PlaceOfSupplyField';
 import { createDueDateFormState, formatInvoiceDateLabel, resolveDueDate, type DueDateMode } from '../../utils/invoiceDueDate.ts';
@@ -66,7 +66,9 @@ import SerialPickerModal from './components/SerialPickerModal';
 import StockUpdateModal from './components/StockUpdateModal';
 import ReceiptModal from '../../components/ReceiptModal';
 import { counterpartyFor } from './counterparty';
-import { COMPOSER_PHONE_DESCRIPTION, billingAsLine, savedDocumentsLabel, savedDocumentsRoute, totalBarLabel } from './composerMobile';
+import { billingAsLine, savedDocumentsLabel, savedDocumentsRoute, totalBarLabel } from './composerMobile';
+import { lineDetailsOpen, lineGstLabel, moreOptionsSummary, placeOfSupplyMode } from './composerLayout';
+import { LineDetailsToggle, MORE_OPTIONS_ID, MoreOptionsToggle, PlaceOfSupplyLine, PricesIncludeGstNote } from './components/ComposerDisclosures';
 import { FieldError, useFormFieldErrors } from '../../hooks/useFormFieldErrors';
 import { createItem, type InvoiceFormItem } from './types';
 import { defaultPaymentAccountId } from '../../utils/cashBank';
@@ -231,10 +233,21 @@ export default function InvoicesPage() {
   /* The shipping reset below runs after a prefill that changes the ledger, and
      would wipe what the prefill just set. This hands it what to restore. */
   const pendingShippingRef = useRef<{ id: number | null; label: string; address: string } | null>(null);
-  /** Everything that is not needed to write an ordinary invoice lives behind
-   *  this. It opens itself when a value inside it is actually in use — editing
-   *  an invoice that carries a discount must not hide the discount. */
-  const [showAdvanced, setShowAdvanced] = useState(initialPrefs.showAdvanced);
+  /** "More options" (#1214): everything that is not needed to write an ordinary
+   *  invoice lives behind this. It opens itself when a value inside it is
+   *  actually in use — editing an invoice that uses one must not hide it. */
+  const [showMoreOptions, setShowMoreOptions] = useState(initialPrefs.showMoreOptions);
+  /** Lines whose "+ Discount or note" was tapped. A line with a discount or a note shows them anyway. */
+  const [openedLineIds, setOpenedLineIds] = useState<number[]>([]);
+  /** The customer whose place of supply "Change" was tapped: the full field shows for them. */
+  const [placeOfSupplyChangeFor, setPlaceOfSupplyChangeFor] = useState<string | null>(null);
+  /** A control that a tap just revealed, focused once it is on the page. */
+  const [focusTargetId, setFocusTargetId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!focusTargetId) return;
+    document.getElementById(focusTargetId)?.focus();
+    setFocusTargetId(null);
+  }, [focusTargetId]);
   // Shipping address state (sales invoices only)
   const [ledgerAddresses, setLedgerAddresses] = useState<LedgerAddress[]>([]);
   const [shippingSameAsBilling, setShippingSameAsBilling] = useState(true);
@@ -587,16 +600,14 @@ export default function InvoicesPage() {
     isSaleLike && !shippingSameAsBilling ? 'shipping address' : '',
     applyRoundOff ? 'round off' : '',
   ].filter(Boolean);
-  const advancedSummary = advancedInUse.length > 0
-    ? `In use: ${advancedInUse.join(' · ')}`
-    : isQuote ? 'Reference, shipping address, round off' : 'Due date, reference, shipping address, round off';
+  const moreOptionsHint = moreOptionsSummary({ voucherType, inUse: advancedInUse });
 
   /* Never hide a setting that is in use: an invoice opened for editing can
      carry any of these, and a closed disclosure would put them out of sight
      while they still affect the total. */
   const advancedCount = advancedInUse.length;
   useEffect(() => {
-    if (advancedCount > 0) setShowAdvanced(true);
+    if (advancedCount > 0) setShowMoreOptions(true);
   }, [advancedCount]);
 
   useEffect(() => {
@@ -604,6 +615,21 @@ export default function InvoicesPage() {
     focusBillDiscountRef.current = false;
     billDiscountInputRef.current?.focus();
   }, [billDiscountOpen]);
+
+  /** Opens "More options" and remembers it, as ticking "Advanced options" did. */
+  function setMoreOptionsOpen(open: boolean) {
+    setShowMoreOptions(open);
+    updateInvoiceComposerPrefs({ showMoreOptions: open });
+  }
+
+  function openMoreOptions() {
+    setMoreOptionsOpen(true);
+  }
+
+  /** A line being edited keeps its discount and note open, even when a value is cleared mid-typing. */
+  function keepLineDetailsOpen(itemId: number) {
+    setOpenedLineIds((current) => (current.includes(itemId) ? current : [...current, itemId]));
+  }
 
   function addItem() {
     setItems((current) => [...current, createItem(nextItemId)]);
@@ -935,7 +961,9 @@ export default function InvoicesPage() {
        moment an invoice is created. Read fresh rather than reusing the value
        from mount, since they may have changed during the session. */
     const prefs = readInvoiceComposerPrefs();
-    setShowAdvanced(prefs.showAdvanced);
+    setShowMoreOptions(prefs.showMoreOptions);
+    setOpenedLineIds([]);
+    setPlaceOfSupplyChangeFor(null);
     setEditingInvoiceId(null);
     setEditingQuotation(null);
     setConversion(null);
@@ -1599,7 +1627,6 @@ export default function InvoicesPage() {
 
   const composerLocked = conversion !== null || challanConversion !== null || editingQuotation !== null || editingInvoiceId !== null;
   const billTypeRow = showBillTypeRow({
-    hasInvoice: companyHasInvoice,
     urlPicksDocument,
     voucherType,
     locked: composerLocked,
@@ -1617,6 +1644,14 @@ export default function InvoicesPage() {
       products,
     )
     : [];
+  const placeOfSupplyShown = placeOfSupplyMode({
+    applies: voucherType === 'sales' && Boolean(company?.gst?.trim()),
+    ledgerId: selectedLedgerId,
+    placeOfSupply,
+    defaultPlaceOfSupply: resolvePlaceOfSupply(null, selectedLedgerId, company?.gst, selectedLedger?.gst),
+    warning: placeOfSupplyWarning,
+    changeOpened: placeOfSupplyChangeFor !== null && placeOfSupplyChangeFor === selectedLedgerId,
+  });
   const isDefaultEntryTitle = !editingInvoiceId && !editingQuotation && !conversion && !challanConversion;
   const pickerItem = pickerItemId !== null ? items.find((item) => item.id === pickerItemId) ?? null : null;
   const pickerProduct = pickerItem ? findProduct(Number(pickerItem.productId)) : undefined;
@@ -1632,7 +1667,6 @@ export default function InvoicesPage() {
               ? 'An offer, not a tax invoice. Saving this moves no stock and reaches no report.'
               : 'Pick who you are billing, add the items they bought, and save. Prices and tax come from your product list.'}
           </p>
-          <p className="section-copy composer-show-phone">{COMPOSER_PHONE_DESCRIPTION}</p>
           <Link className="button button--ghost composer-saved-link" to={savedDocumentsRoute(isQuote)}>
             {savedDocumentsLabel(isQuote)}
           </Link>
@@ -1800,7 +1834,8 @@ export default function InvoicesPage() {
           ) : null}
 
           <form ref={composerFormRef} className="stack" noValidate onSubmit={handleSubmitInvoice} onInvalidCapture={fieldErrors.onInvalidCapture}>
-            <div className="field-grid">
+            {/* The bill type has a row of its own (#1214), so Customer and the date share the next one. */}
+            <div className="field-grid composer-bill-type">
               {billTypeRow ? (
                 <BillTypeRow onChange={() => setBillTypeChanged(true)} />
               ) : (
@@ -1818,7 +1853,9 @@ export default function InvoicesPage() {
                   ))}
                 </VoucherTypeSelect>
               )}
+            </div>
 
+            <div className="field-grid">
               <div className="field">
                 <div className="field__label-row">
                   <label htmlFor="invoice-ledger">{counterparty.label}</label>
@@ -1845,13 +1882,27 @@ export default function InvoicesPage() {
                   </button>
                 ) : null}
                 {composerQuery.data && ledgers.length === 0 ? <FirstCustomerBox onAdd={openLedgerCreateModal} /> : null}
+                {placeOfSupplyShown === 'line' ? (
+                  <PlaceOfSupplyLine
+                    code={placeOfSupply}
+                    interstate={composerInterstateSupply}
+                    onChange={() => {
+                      setPlaceOfSupplyChangeFor(selectedLedgerId);
+                      setFocusTargetId('invoice-place-of-supply');
+                    }}
+                  />
+                ) : null}
               </div>
 
-              {voucherType === 'sales' && company?.gst?.trim() ? (
+              {placeOfSupplyShown === 'field' ? (
                 <PlaceOfSupplyField
                   id="invoice-place-of-supply"
                   value={placeOfSupply}
-                  onChange={(code) => setPlaceOfSupplyChoice({ ledgerId: selectedLedgerId, code })}
+                  onChange={(code) => {
+                    setPlaceOfSupplyChoice({ ledgerId: selectedLedgerId, code });
+                    // The field stays while it is in use, even when set back to the default.
+                    setPlaceOfSupplyChangeFor(selectedLedgerId);
+                  }}
                   warning={placeOfSupplyWarning}
                 />
               ) : null}
@@ -1888,238 +1939,6 @@ export default function InvoicesPage() {
                 </div>
               ) : null}
             </div>
-
-            <label className="form-advanced-toggle">
-              <input
-                type="checkbox"
-                checked={showAdvanced}
-                onChange={(event) => {
-                  setShowAdvanced(event.target.checked);
-                  updateInvoiceComposerPrefs({ showAdvanced: event.target.checked });
-                }}
-              />
-              <span className="form-advanced-toggle__label">Advanced options</span>
-              <span className="form-advanced-toggle__hint">{advancedSummary}</span>
-            </label>
-
-            {showAdvanced ? (
-              <div className="field-grid">
-              {voucherType !== 'payment' && voucherType !== 'receipt' && !isQuote ? (
-                <>
-                  <div className="field">
-                    <label htmlFor="invoice-due-mode">Due date</label>
-                    <select
-                      id="invoice-due-mode"
-                      className="select"
-                      value={dueDateMode}
-                      onChange={(event) => {
-                        const mode = event.target.value as DueDateMode;
-                        setDueDateMode(mode);
-                        updateInvoiceComposerPrefs({ dueDateMode: mode });
-                      }}
-                    >
-                      <option value="none">No due date</option>
-                      <option value="exact">Choose exact date</option>
-                      <option value="days">Set days from invoice date</option>
-                    </select>
-                  </div>
-
-                  {dueDateMode === 'exact' ? (
-                    <div className="field">
-                      <label htmlFor="invoice-due-date">Exact due date</label>
-                      <input
-                        id="invoice-due-date"
-                        className="input"
-                        type="date"
-                        value={dueDate}
-                        min={invoiceDate || undefined}
-                        onChange={(event) => setDueDate(event.target.value)}
-                      />
-                    </div>
-                  ) : null}
-
-                  {dueDateMode === 'days' ? (
-                    <div className="field">
-                      <label htmlFor="invoice-due-days">Days from invoice date</label>
-                      <input
-                        id="invoice-due-days"
-                        className="input"
-                        type="number"
-                        min="0"
-                        max="9999"
-                        step="1"
-                        value={dueDateDays}
-                        onChange={(event) => {
-                          setDueDateDays(event.target.value);
-                          updateInvoiceComposerPrefs({ dueDateDays: event.target.value });
-                        }}
-                        placeholder="0"
-                      />
-                    </div>
-                  ) : null}
-
-                  {dueDateMode !== 'none' ? (
-                    <div className="field" style={{ gridColumn: '1 / -1' }}>
-                      <p className="muted-text" style={{ margin: 0 }}>
-                        {resolvedDueDate
-                          ? `Resolved due date: ${formatInvoiceDateLabel(resolvedDueDate)}`
-                          : 'Select a valid due date or enter the number of days from the invoice date.'}
-                      </p>
-                    </div>
-                  ) : null}
-                </>
-              ) : null}
-
-              {voucherType === 'purchase' ? (
-                <div className="field">
-                  <label htmlFor="invoice-supplier-ref">Supplier Invoice #</label>
-                  <input
-                    id="invoice-supplier-ref"
-                    className="input"
-                    type="text"
-                    value={supplierInvoiceNumber}
-                    onChange={(event) => setSupplierInvoiceNumber(event.target.value)}
-                    placeholder="Supplier's invoice number"
-                  />
-                </div>
-              ) : null}
-
-              {isSaleLike ? (
-                <div className="field">
-                  <label htmlFor="invoice-reference-notes">Reference Notes</label>
-                  <input
-                    id="invoice-reference-notes"
-                    className="input"
-                    type="text"
-                    value={referenceNotes}
-                    onChange={(event) => setReferenceNotes(event.target.value)}
-                    placeholder="PO number or customer reference"
-                  />
-                  <p className="muted-text" style={{ marginBottom: 0 }}>
-                    Optional: include PO number or any customer-provided reference.
-                  </p>
-                </div>
-              ) : null}
-
-              {isSaleLike ? (
-                <div className="field" style={{ gridColumn: '1 / -1' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '8px' }}>
-                    <input
-                      id="invoice-shipping-same"
-                      type="checkbox"
-                      checked={shippingSameAsBilling}
-                      onChange={(e) => {
-                        setShippingSameAsBilling(e.target.checked);
-                        if (e.target.checked) {
-                          setSelectedShippingAddressId(null);
-                          setNewShippingLabel('');
-                          setNewShippingAddress('');
-                        }
-                      }}
-                    />
-                    <label htmlFor="invoice-shipping-same" style={{ marginBottom: 0, cursor: 'pointer' }}>
-                      Shipping address same as billing address
-                    </label>
-                  </div>
-
-                  {!shippingSameAsBilling ? (
-                    <div className="stack" style={{ gap: '8px', paddingLeft: '0' }}>
-                      {ledgerAddresses.length > 0 ? (
-                        <div className="field" style={{ marginBottom: 0 }}>
-                          <label htmlFor="invoice-shipping-select">Saved addresses</label>
-                          <select
-                            id="invoice-shipping-select"
-                            className="select"
-                            value={selectedShippingAddressId ?? ''}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              if (val === '') {
-                                setSelectedShippingAddressId(null);
-                              } else if (val === '__new__') {
-                                setSelectedShippingAddressId(null);
-                                setNewShippingLabel('');
-                                setNewShippingAddress('');
-                              } else {
-                                const id = Number(val);
-                                setSelectedShippingAddressId(id);
-                                const found = ledgerAddresses.find((a) => a.id === id);
-                                if (found) {
-                                  setNewShippingLabel(found.label);
-                                  setNewShippingAddress(found.address);
-                                }
-                              }
-                            }}
-                          >
-                            <option value="">-- Select saved address --</option>
-                            {ledgerAddresses.map((addr) => (
-                              <option key={addr.id} value={addr.id}>
-                                {addr.label} — {addr.address.slice(0, 50)}{addr.address.length > 50 ? '…' : ''}
-                              </option>
-                            ))}
-                            <option value="__new__">+ Enter new address</option>
-                          </select>
-                        </div>
-                      ) : null}
-
-                      {(selectedShippingAddressId === null) ? (
-                        <>
-                          <div className="field" style={{ marginBottom: 0 }}>
-                            <label htmlFor="invoice-shipping-label">Address label</label>
-                            <input
-                              id="invoice-shipping-label"
-                              className="input"
-                              type="text"
-                              value={newShippingLabel}
-                              onChange={(e) => setNewShippingLabel(e.target.value)}
-                              placeholder="e.g. Warehouse, Site A"
-                            />
-                          </div>
-                          <div className="field" style={{ marginBottom: 0 }}>
-                            <label htmlFor="invoice-shipping-address">Shipping address</label>
-                            <textarea
-                              id="invoice-shipping-address"
-                              className="input"
-                              rows={3}
-                              value={newShippingAddress}
-                              onChange={(e) => setNewShippingAddress(e.target.value)}
-                              placeholder="Full shipping / delivery address"
-                            />
-                            <p className="muted-text" style={{ marginBottom: 0 }}>
-                              This address will be saved to the ledger for future use.
-                            </p>
-                          </div>
-                        </>
-                      ) : null}
-                    </div>
-                  ) : null}
-                </div>
-              ) : null}
-
-              </div>
-            ) : null}
-
-            {showAdvanced && voucherType !== 'payment' && voucherType !== 'receipt' ? (
-              <div className="stack" style={{ gap: '8px' }}>
-                <div className="field" style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: 0 }}>
-                  <input
-                    id="invoice-apply-round-off"
-                    type="checkbox"
-                    checked={applyRoundOff}
-                    onChange={(event) => {
-                      setApplyRoundOff(event.target.checked);
-                      updateInvoiceComposerPrefs({ applyRoundOff: event.target.checked });
-                    }}
-                  />
-                  <label htmlFor="invoice-apply-round-off" style={{ marginBottom: 0, cursor: 'pointer' }}>Apply round off</label>
-                </div>
-                {applyRoundOff ? (
-                  <p className="muted-text" style={{ marginTop: 0 }}>
-                    Round off: {formatCurrency(roundOffPreviewAmount, activeCurrencyCode)} · Adjusted total: {formatCurrency(projectedTotalAmount, activeCurrencyCode)}
-                  </p>
-                ) : null}
-
-              </div>
-            ) : null}
 
             {voucherType === 'payment' ? (
               <div className="field-grid">
@@ -2184,27 +2003,19 @@ export default function InvoicesPage() {
 
             {voucherType !== 'payment' && voucherType !== 'receipt' ? (
               <div className="stack">
+                {/* Only the price-entry mode is said here, and only when it is on (#1214):
+                    the checkbox and "Update stock" are under More options, and a new
+                    product is made from the picker's "+ Create product". */}
                 <div className="line-items__header">
-                  <p className="eyebrow" style={{ margin: 0 }}>Line items</p>
-                  <div className="line-items__tools">
-                    <TaxInclusiveToggle
-                      id="invoice-tax-inclusive"
-                      checked={taxInclusive}
-                      onChange={(checked) => {
-                        setTaxInclusive(checked);
-                        updateInvoiceComposerPrefs({ taxInclusive: checked });
+                  <p className="eyebrow" style={{ margin: 0 }}>Items</p>
+                  {taxInclusive ? (
+                    <PricesIncludeGstNote
+                      onChange={() => {
+                        openMoreOptions();
+                        setFocusTargetId('invoice-tax-inclusive');
                       }}
-                      example={firstLineGstExample}
                     />
-                    <button type="button" className="link-button" onClick={openProductCreateModal}>
-                      <Plus size={13} />
-                      New product
-                    </button>
-                    <button type="button" className="link-button" onClick={() => openStockUpdateModal()}>
-                      <Boxes size={13} />
-                      Update stock
-                    </button>
-                  </div>
+                  ) : null}
                 </div>
                 {hasTrackedProducts ? (
                   <ScanBar
@@ -2229,7 +2040,7 @@ export default function InvoicesPage() {
                   const quantityValue = tracked ? String(item.serials.length) : item.quantity;
                   const unitPrice = item.unit_price ? Number(item.unit_price) : (selectedProduct?.price || 0);
                   const gstRate = selectedProduct?.gst_rate || 0;
-                  const { lineTotal, taxAmount } = computeLineTotal({
+                  const { lineTotal } = computeLineTotal({
                     unitPrice,
                     quantity: Number(quantityValue || 0),
                     gstRate,
@@ -2253,12 +2064,15 @@ export default function InvoicesPage() {
                     );
                   };
                   const serialBlocked = serialBlockIds.includes(item.id);
+                  /* Discount and description wait behind "+ Discount or note" (#1214),
+                     and show open on a line that already uses them. */
+                  const detailsOpen = lineDetailsOpen(item, openedLineIds);
 
                   return (
                     <div
                       key={item.id}
                       id={`invoice-line-${item.id}`}
-                      className="line-item line-item--discount"
+                      className={`line-item ${detailsOpen ? 'line-item--discount' : 'line-item--details-closed'}`}
                       data-flash={flashItemId === item.id ? 'on' : undefined}
                     >
                       <div className="field">
@@ -2319,66 +2133,94 @@ export default function InvoicesPage() {
                       </div>
                       {lineError('price')}
 
-                      <div className="field line-item__discount">
-                        <label htmlFor={`item-disc-value-${item.id}`}>Discount</label>
-                        <div className="line-item__discount-modes">
-                          <input
-                            id={`item-disc-pct-${item.id}`}
-                            type="radio"
-                            name={`item-disc-type-${item.id}`}
-                            value="percentage"
-                            checked={item.discount_type === 'percentage'}
-                            onChange={() => updateItem(item.id, 'discount_type', 'percentage')}
-                          />
-                          <label htmlFor={`item-disc-pct-${item.id}`}>%</label>
-                          <input
-                            id={`item-disc-net-${item.id}`}
-                            type="radio"
-                            name={`item-disc-type-${item.id}`}
-                            value="net"
-                            checked={item.discount_type === 'net'}
-                            onChange={() => updateItem(item.id, 'discount_type', 'net')}
-                          />
-                          <label htmlFor={`item-disc-net-${item.id}`}>Flat</label>
-                        </div>
-                        <input
-                          id={`item-disc-value-${item.id}`}
-                          className="input"
-                          type="number"
-                          step="0.01"
-                          min="0"
-                          max={item.discount_type === 'percentage' ? '100' : undefined}
-                          value={item.discount_value}
-                          onChange={(event) => updateItem(item.id, 'discount_value', event.target.value)}
-                          placeholder="0"
-                        />
-                      </div>
-                      {lineError('discount')}
-
                       <div className="line-item__price">
                         <span className="line-item__label">Line total</span>
                         <div className="line-item__price-value">
                           <span>{formatCurrency(lineTotal, activeCurrencyCode)}</span>
-                          <span className="table-subtext">
-                            {formatInvoiceTaxBreakdown({
-                              gstRate,
-                              taxAmount,
-                              currencyCode: activeCurrencyCode,
-                              interstateSupply: composerInterstateSupply,
-                            })}
-                          </span>
+                          {/* The rate only: CGST + SGST or IGST is said on the place-of-supply
+                              line and in the totals (#1214). */}
+                          <span className="table-subtext">{lineGstLabel(gstRate)}</span>
                         </div>
                       </div>
 
-                      <button
-                        type="button"
-                        className="button button--danger button--icon"
-                        onClick={() => removeItem(item.id)}
-                        title={`Remove line item ${index + 1}`}
-                        aria-label={`Remove line item ${index + 1}`}
-                      >
-                        <Trash2 size={15} />
-                      </button>
+                      {detailsOpen ? (
+                        <>
+                          <div className="field line-item__discount">
+                            <label htmlFor={`item-disc-value-${item.id}`}>Discount</label>
+                            <div className="line-item__discount-modes">
+                              <input
+                                id={`item-disc-pct-${item.id}`}
+                                type="radio"
+                                name={`item-disc-type-${item.id}`}
+                                value="percentage"
+                                checked={item.discount_type === 'percentage'}
+                                onChange={() => updateItem(item.id, 'discount_type', 'percentage')}
+                              />
+                              <label htmlFor={`item-disc-pct-${item.id}`}>%</label>
+                              <input
+                                id={`item-disc-net-${item.id}`}
+                                type="radio"
+                                name={`item-disc-type-${item.id}`}
+                                value="net"
+                                checked={item.discount_type === 'net'}
+                                onChange={() => updateItem(item.id, 'discount_type', 'net')}
+                              />
+                              <label htmlFor={`item-disc-net-${item.id}`}>Flat</label>
+                            </div>
+                            <input
+                              id={`item-disc-value-${item.id}`}
+                              className="input"
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              max={item.discount_type === 'percentage' ? '100' : undefined}
+                              value={item.discount_value}
+                              onChange={(event) => {
+                                keepLineDetailsOpen(item.id);
+                                updateItem(item.id, 'discount_value', event.target.value);
+                              }}
+                              placeholder="0"
+                            />
+                          </div>
+                          {lineError('discount')}
+                          <div className="field field--full">
+                            <label htmlFor={`invoice-description-${item.id}`}>Description (optional)</label>
+                            {/* One row, resizable: an optional note used to open at two rows and
+                                take up more of the line item than the fields that price it. */}
+                            <textarea
+                              id={`invoice-description-${item.id}`}
+                              className="input"
+                              rows={1}
+                              value={item.description}
+                              onChange={(event) => {
+                                keepLineDetailsOpen(item.id);
+                                updateItem(item.id, 'description', event.target.value);
+                              }}
+                              placeholder={tracked ? 'Condition, box number, or item notes' : 'Serial number, batch code, or item notes'}
+                            />
+                          </div>
+                        </>
+                      ) : null}
+                      <div className="line-item__footer">
+                        {!detailsOpen ? (
+                          <LineDetailsToggle
+                            lineNumber={index + 1}
+                            onOpen={() => {
+                              keepLineDetailsOpen(item.id);
+                              setFocusTargetId(`item-disc-value-${item.id}`);
+                            }}
+                          />
+                        ) : null}
+                        <button
+                          type="button"
+                          className="button button--danger button--icon"
+                          onClick={() => removeItem(item.id)}
+                          title={`Remove line item ${index + 1}`}
+                          aria-label={`Remove line item ${index + 1}`}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
                       {tracked ? (
                         <div className="field field--full serial-line" data-blocked={serialBlocked && item.serials.length === 0 ? 'true' : undefined}>
                           <SerialChips
@@ -2413,22 +2255,21 @@ export default function InvoicesPage() {
                           ) : null}
                         </div>
                       ) : null}
-                      <div className="field field--full">
-                        <label htmlFor={`invoice-description-${item.id}`}>Description (optional)</label>
-                        {/* One row, resizable: an optional note used to open at two rows and
-                            take up more of the line item than the fields that price it. */}
-                        <textarea
-                          id={`invoice-description-${item.id}`}
-                          className="input"
-                          rows={1}
-                          value={item.description}
-                          onChange={(event) => updateItem(item.id, 'description', event.target.value)}
-                          placeholder={tracked ? 'Condition, box number, or item notes' : 'Serial number, batch code, or item notes'}
-                        />
-                      </div>
                     </div>
                   );
                 })}
+                {/* Right under the last line (#1214), not below the totals. */}
+                <button
+                  type="button"
+                  className="button button--ghost composer-add-line"
+                  onClick={addItem}
+                  disabled={products.length === 0}
+                  title="Add line item"
+                  aria-label="Add line item"
+                >
+                  <Plus size={14} aria-hidden="true" />
+                  Add line item
+                </button>
               </div>
             ) : null}
 
@@ -2542,12 +2383,247 @@ export default function InvoicesPage() {
               />
             ) : null}
 
-            <div className="button-row">
-              {voucherType !== 'payment' && voucherType !== 'receipt' ? (
-                <button type="button" className="button button--ghost" onClick={addItem} disabled={products.length === 0} title="Add line item" aria-label="Add line item">
-                  Add line item
+            {/* More options (#1214, was "Advanced options"): a disclosure, remembered
+                like the old checkbox. TCS stays by the items: a TCS company must see it. */}
+            {hasTotalsBlock ? (
+            <div className="stack composer-more-options">
+              <MoreOptionsToggle open={showMoreOptions} hint={moreOptionsHint} onToggle={() => setMoreOptionsOpen(!showMoreOptions)} />
+
+              {showMoreOptions ? (
+              <div className="stack composer-more-options__body" id={MORE_OPTIONS_ID}>
+                <div className="field-grid">
+                  {!isQuote ? (
+                    <>
+                      <div className="field">
+                        <label htmlFor="invoice-due-mode">Due date</label>
+                        <select
+                          id="invoice-due-mode"
+                          className="select"
+                          value={dueDateMode}
+                          onChange={(event) => {
+                            const mode = event.target.value as DueDateMode;
+                            setDueDateMode(mode);
+                            updateInvoiceComposerPrefs({ dueDateMode: mode });
+                          }}
+                        >
+                          <option value="none">No due date</option>
+                          <option value="exact">Choose exact date</option>
+                          <option value="days">Set days from invoice date</option>
+                        </select>
+                      </div>
+
+                      {dueDateMode === 'exact' ? (
+                        <div className="field">
+                          <label htmlFor="invoice-due-date">Exact due date</label>
+                          <input
+                            id="invoice-due-date"
+                            className="input"
+                            type="date"
+                            value={dueDate}
+                            min={invoiceDate || undefined}
+                            onChange={(event) => setDueDate(event.target.value)}
+                          />
+                        </div>
+                      ) : null}
+
+                      {dueDateMode === 'days' ? (
+                        <div className="field">
+                          <label htmlFor="invoice-due-days">Days from invoice date</label>
+                          <input
+                            id="invoice-due-days"
+                            className="input"
+                            type="number"
+                            min="0"
+                            max="9999"
+                            step="1"
+                            value={dueDateDays}
+                            onChange={(event) => {
+                              setDueDateDays(event.target.value);
+                              updateInvoiceComposerPrefs({ dueDateDays: event.target.value });
+                            }}
+                            placeholder="0"
+                          />
+                        </div>
+                      ) : null}
+
+                      {dueDateMode !== 'none' ? (
+                        <div className="field" style={{ gridColumn: '1 / -1' }}>
+                          <p className="muted-text" style={{ margin: 0 }}>
+                            {resolvedDueDate
+                              ? `Resolved due date: ${formatInvoiceDateLabel(resolvedDueDate)}`
+                              : 'Select a valid due date or enter the number of days from the invoice date.'}
+                          </p>
+                        </div>
+                      ) : null}
+                    </>
+                  ) : null}
+
+                  {voucherType === 'purchase' ? (
+                    <div className="field">
+                      <label htmlFor="invoice-supplier-ref">Supplier Invoice #</label>
+                      <input
+                        id="invoice-supplier-ref"
+                        className="input"
+                        type="text"
+                        value={supplierInvoiceNumber}
+                        onChange={(event) => setSupplierInvoiceNumber(event.target.value)}
+                        placeholder="Supplier's invoice number"
+                      />
+                    </div>
+                  ) : null}
+
+                  {isSaleLike ? (
+                    <div className="field">
+                      <label htmlFor="invoice-reference-notes">Reference Notes</label>
+                      <input
+                        id="invoice-reference-notes"
+                        className="input"
+                        type="text"
+                        value={referenceNotes}
+                        onChange={(event) => setReferenceNotes(event.target.value)}
+                        placeholder="PO number or customer reference"
+                      />
+                      <p className="muted-text" style={{ marginBottom: 0 }}>
+                        Optional: include PO number or any customer-provided reference.
+                      </p>
+                    </div>
+                  ) : null}
+
+                  {isSaleLike ? (
+                    <div className="field" style={{ gridColumn: '1 / -1' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '8px' }}>
+                        <input
+                          id="invoice-shipping-same"
+                          type="checkbox"
+                          checked={shippingSameAsBilling}
+                          onChange={(e) => {
+                            setShippingSameAsBilling(e.target.checked);
+                            if (e.target.checked) {
+                              setSelectedShippingAddressId(null);
+                              setNewShippingLabel('');
+                              setNewShippingAddress('');
+                            }
+                          }}
+                        />
+                        <label htmlFor="invoice-shipping-same" style={{ marginBottom: 0, cursor: 'pointer' }}>
+                          Shipping address same as billing address
+                        </label>
+                      </div>
+
+                      {!shippingSameAsBilling ? (
+                        <div className="stack" style={{ gap: '8px', paddingLeft: '0' }}>
+                          {ledgerAddresses.length > 0 ? (
+                            <div className="field" style={{ marginBottom: 0 }}>
+                              <label htmlFor="invoice-shipping-select">Saved addresses</label>
+                              <select
+                                id="invoice-shipping-select"
+                                className="select"
+                                value={selectedShippingAddressId ?? ''}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  if (val === '') {
+                                    setSelectedShippingAddressId(null);
+                                  } else if (val === '__new__') {
+                                    setSelectedShippingAddressId(null);
+                                    setNewShippingLabel('');
+                                    setNewShippingAddress('');
+                                  } else {
+                                    const id = Number(val);
+                                    setSelectedShippingAddressId(id);
+                                    const found = ledgerAddresses.find((a) => a.id === id);
+                                    if (found) {
+                                      setNewShippingLabel(found.label);
+                                      setNewShippingAddress(found.address);
+                                    }
+                                  }
+                                }}
+                              >
+                                <option value="">-- Select saved address --</option>
+                                {ledgerAddresses.map((addr) => (
+                                  <option key={addr.id} value={addr.id}>
+                                    {addr.label} — {addr.address.slice(0, 50)}{addr.address.length > 50 ? '…' : ''}
+                                  </option>
+                                ))}
+                                <option value="__new__">+ Enter new address</option>
+                              </select>
+                            </div>
+                          ) : null}
+
+                          {(selectedShippingAddressId === null) ? (
+                            <>
+                              <div className="field" style={{ marginBottom: 0 }}>
+                                <label htmlFor="invoice-shipping-label">Address label</label>
+                                <input
+                                  id="invoice-shipping-label"
+                                  className="input"
+                                  type="text"
+                                  value={newShippingLabel}
+                                  onChange={(e) => setNewShippingLabel(e.target.value)}
+                                  placeholder="e.g. Warehouse, Site A"
+                                />
+                              </div>
+                              <div className="field" style={{ marginBottom: 0 }}>
+                                <label htmlFor="invoice-shipping-address">Shipping address</label>
+                                <textarea
+                                  id="invoice-shipping-address"
+                                  className="input"
+                                  rows={3}
+                                  value={newShippingAddress}
+                                  onChange={(e) => setNewShippingAddress(e.target.value)}
+                                  placeholder="Full shipping / delivery address"
+                                />
+                                <p className="muted-text" style={{ marginBottom: 0 }}>
+                                  This address will be saved to the ledger for future use.
+                                </p>
+                              </div>
+                            </>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
+
+                <div className="stack" style={{ gap: '8px' }}>
+                  <div className="field" style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: 0 }}>
+                    <input
+                      id="invoice-apply-round-off"
+                      type="checkbox"
+                      checked={applyRoundOff}
+                      onChange={(event) => {
+                        setApplyRoundOff(event.target.checked);
+                        updateInvoiceComposerPrefs({ applyRoundOff: event.target.checked });
+                      }}
+                    />
+                    <label htmlFor="invoice-apply-round-off" style={{ marginBottom: 0, cursor: 'pointer' }}>Apply round off</label>
+                  </div>
+                  {applyRoundOff ? (
+                    <p className="muted-text" style={{ marginTop: 0 }}>
+                      Round off: {formatCurrency(roundOffPreviewAmount, activeCurrencyCode)} · Adjusted total: {formatCurrency(projectedTotalAmount, activeCurrencyCode)}
+                    </p>
+                  ) : null}
+                </div>
+
+                <TaxInclusiveToggle
+                  id="invoice-tax-inclusive"
+                  checked={taxInclusive}
+                  onChange={(checked) => {
+                    setTaxInclusive(checked);
+                    updateInvoiceComposerPrefs({ taxInclusive: checked });
+                  }}
+                  example={firstLineGstExample}
+                />
+
+                <button type="button" className="link-button link-button--tap composer-more-options__stock" onClick={() => openStockUpdateModal()}>
+                  <Boxes size={15} aria-hidden="true" />
+                  Update stock
                 </button>
+              </div>
               ) : null}
+            </div>
+            ) : null}
+
+            <div className="button-row">
               {editingInvoiceId ? (
                 <button type="button" className="button button--secondary" onClick={resetInvoiceForm} title="Cancel invoice edit" aria-label="Cancel invoice edit">
                   Cancel edit

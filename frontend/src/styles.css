@@ -1787,7 +1787,8 @@ input[type='radio'] {
   .invoice-composer-page .field__label-row { align-items: center; }
   .invoice-composer-page .field__label-row .link-button,
   .invoice-composer-page .line-items__tools .link-button { min-height: 44px; min-width: 44px; }
-  .invoice-composer-page .line-item > .button--icon { width: 44px; height: 44px; }
+  .invoice-composer-page .line-item > .button--icon,
+  .invoice-composer-page .line-item__footer > .button--icon { width: 44px; height: 44px; }
 }
 /* A live hint that is empty most of the time. Out of the grid flow while empty
    (an empty grid item still adds the field's 8px gap), but still in the
@@ -10027,6 +10028,116 @@ a.ledger-chip:focus-visible {
   .composer-submit__total { display: block; font-weight: 700; }
   .composer-submit .button { min-height: 48px; }
 
+}
+
+/* Simpler composer (#1214): items in the first screen, the rest under "More options". */
+
+/* The bill type has its own row; on a wide screen "Change" sits beside "Sales invoice". */
+@media (min-width: 768px) {
+  .composer-bill-type .bill-type-row__line { justify-content: flex-start; gap: 16px; }
+}
+
+/* "Place of supply: Karnataka (29) · CGST + SGST · Change" under Customer. */
+.composer-pos-line,
+.composer-items-note {
+  margin: 0;
+}
+
+.composer-pos-line .link-button,
+.composer-items-note .link-button {
+  display: inline;
+  font-size: inherit;
+}
+
+/* "Prices include GST · Change" on the right of the Items header. */
+.composer-items-note {
+  font-size: 0.82rem;
+}
+
+/* "+ Add line item" right under the last line. */
+.composer-add-line {
+  width: 100%;
+  min-height: 44px;
+  justify-content: center;
+}
+
+/* A line's discount and note wait behind "+ Discount or note". On a phone the
+   link and the trash share the line's last row; open, the trash ends the line. */
+.line-item__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+@media (min-width: 721px) {
+  /* Wide, the footer's two controls are cells of the line's own grid: the trash
+     ends the first row and the link takes a row of its own under it. */
+  .line-item__footer { display: contents; }
+  .line-item > .line-item__footer > .button--icon {
+    grid-column: -2;
+    grid-row: 1;
+    align-self: end;
+  }
+  .line-item__details-toggle {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+  /* Product · Qty · Price · Line total · Remove while the discount is closed. */
+  .line-item--details-closed {
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 88px) minmax(0, 124px) minmax(min-content, 1fr) auto;
+  }
+  /* Open, the discount keeps today's column before the line total. */
+  .line-item--discount > .line-item__discount { grid-column: 4; grid-row: 1; }
+  .line-item--discount > .line-item__price { grid-column: 5; grid-row: 1; }
+}
+
+/* "More options": a disclosure button with a chevron, not a checkbox. */
+.composer-more-options { gap: 12px; }
+
+.composer-more-options__toggle {
+  width: 100%;
+  min-height: 44px;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+}
+
+.composer-more-options__chevron {
+  margin-left: auto;
+  flex-shrink: 0;
+  transition: transform 160ms ease;
+}
+
+.composer-more-options__toggle[aria-expanded='true'] .composer-more-options__chevron {
+  transform: rotate(180deg);
+}
+
+.composer-more-options__body { gap: 12px; }
+
+.composer-more-options__stock { align-self: flex-start; }
+
+@media (max-width: 767px) {
+  /* Title and "Saved invoices →" share one row; the subtitle goes (the "Next:" line says it). */
+  .invoice-composer-page .page-hero > :first-child {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .invoice-composer-page .page-hero .page-title { min-width: 0; }
+  .invoice-composer-page .composer-saved-link {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    color: var(--accent);
+    font-size: 0.95rem;
+    font-weight: 700;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
 }
 
 /* ── Delete a ledger with its entries (#1050) ─────────────────────────── */

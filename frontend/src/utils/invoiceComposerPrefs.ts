@@ -13,7 +13,9 @@ const STORAGE_KEY = 'invoice_composer_prefs';
  * invoice would silently change what a customer is billed.
  */
 export type InvoiceComposerPrefs = {
-  showAdvanced: boolean;
+  /* "More options" open (#1214). Stored as `showAdvanced` before it was renamed
+     from "Advanced options"; that key is still read, so nobody's choice is lost. */
+  showMoreOptions: boolean;
   taxInclusive: boolean;
   applyRoundOff: boolean;
   dueDateMode: DueDateMode;
@@ -25,7 +27,7 @@ export type InvoiceComposerPrefs = {
 };
 
 export const DEFAULT_INVOICE_COMPOSER_PREFS: InvoiceComposerPrefs = {
-  showAdvanced: false,
+  showMoreOptions: false,
   taxInclusive: false,
   applyRoundOff: false,
   dueDateMode: 'none',
@@ -52,7 +54,9 @@ export function readInvoiceComposerPrefs(): InvoiceComposerPrefs {
     if (typeof parsed !== 'object' || parsed === null) return defaults;
     const stored = parsed as Record<string, unknown>;
     return {
-      showAdvanced: typeof stored.showAdvanced === 'boolean' ? stored.showAdvanced : defaults.showAdvanced,
+      showMoreOptions: typeof stored.showMoreOptions === 'boolean'
+        ? stored.showMoreOptions
+        : typeof stored.showAdvanced === 'boolean' ? stored.showAdvanced : defaults.showMoreOptions,
       taxInclusive: typeof stored.taxInclusive === 'boolean' ? stored.taxInclusive : defaults.taxInclusive,
       applyRoundOff: typeof stored.applyRoundOff === 'boolean' ? stored.applyRoundOff : defaults.applyRoundOff,
       dueDateMode: isDueDateMode(stored.dueDateMode) ? stored.dueDateMode : defaults.dueDateMode,

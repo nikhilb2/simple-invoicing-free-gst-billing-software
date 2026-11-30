@@ -6,6 +6,7 @@ import {
   catalogueRow,
   catalogueSearch,
   showMoreProductOptions,
+  openCreateProductFromLine,
 } from './fixtures';
 
 /**
@@ -107,11 +108,8 @@ test.describe('Optional SKU and More options', () => {
 
     await clickNavLink(page, '/invoices');
     await page.waitForTimeout(500);
-    await page.getByRole('button', { name: 'New product' }).click();
-    const modal = page.getByRole('dialog', { name: 'Create product' });
-    await expect(modal).toBeVisible();
-
-    await modal.locator('#modal-product-name').fill(name);
+    // From the line's picker: the composer's "New product" link is gone (#1214).
+    const modal = await openCreateProductFromLine(page, name);
     await expect(modal.locator('#modal-product-sku')).not.toHaveAttribute('required', '');
     await modal.locator('#modal-product-price').fill('20');
     await modal.locator('#modal-product-gst-rate').selectOption('5');

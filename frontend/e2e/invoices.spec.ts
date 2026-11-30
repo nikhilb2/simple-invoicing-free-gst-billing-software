@@ -1,4 +1,4 @@
-import { test, expect, expectSuccess, uniqueSku, uniqueGstin, selectComboboxOption, clickNavLink, createProduct, adjustInventory, searchAllFY, localToday, chooseVoucherType } from './fixtures';
+import { test, expect, expectSuccess, uniqueSku, uniqueGstin, selectComboboxOption, clickNavLink, createProduct, adjustInventory, searchAllFY, localToday, chooseVoucherType, openMoreOptions, openCreateProductFromLine } from './fixtures';
 
 test.describe('Invoices', () => {
   async function openInvoiceFeed(page: import('@playwright/test').Page) {
@@ -47,19 +47,9 @@ test.describe('Invoices', () => {
     return { sku, productName, ledgerName };
   }
 
-  /**
-   * Due date, supplier reference, reference notes, shipping address, invoice
-   * discount and round-off now sit behind the composer's "Advanced options"
-   * disclosure. It opens itself when a loaded invoice already uses one of
-   * them, so this is a no-op in that case.
-   */
-  async function openAdvanced(page: import('@playwright/test').Page) {
-    const toggle = page.locator('.form-advanced-toggle input[type="checkbox"]');
-    await expect(toggle).toBeVisible();
-    if (!(await toggle.isChecked())) {
-      await toggle.check();
-    }
-  }
+  /* Due date, supplier reference, reference notes, shipping address, round off,
+     "Price already includes GST" and "Update stock" sit behind "More options"
+     (#1214): see openMoreOptions in fixtures. */
 
   test('displays invoice composer heading', async ({ authedPage: page }) => {
     await clickNavLink(page, '/invoices');
@@ -91,12 +81,8 @@ test.describe('Invoices', () => {
 
     await clickNavLink(page, '/invoices');
     await page.waitForTimeout(500);
-    await page.getByRole('button', { name: 'New product' }).click();
-
-    const modal = page.getByRole('dialog', { name: 'Create product' });
-    await expect(modal).toBeVisible();
-
-    await modal.locator('#modal-product-name').fill(productName);
+    // The "New product" link is gone (#1214): the line's picker makes products.
+    const modal = await openCreateProductFromLine(page, productName);
     await modal.locator('#modal-product-sku').fill(sku);
     await modal.locator('#modal-product-price').fill('125');
     await modal.locator('#modal-product-gst-rate').selectOption('18');
@@ -121,6 +107,7 @@ test.describe('Invoices', () => {
 
     await clickNavLink(page, '/invoices');
     await page.waitForTimeout(500);
+    await openMoreOptions(page);
     await page.getByRole('button', { name: 'Update stock' }).click();
 
     const modal = page.getByRole('dialog', { name: 'Update stock' });
@@ -378,7 +365,7 @@ test.describe('Invoices', () => {
   test('supplier invoice # field is hidden for sales invoices', async ({ authedPage: page }) => {
     await clickNavLink(page, '/invoices');
     await page.waitForTimeout(500);
-    await openAdvanced(page);
+    await openMoreOptions(page);
 
     await chooseVoucherType(page, 'sales');
     await expect(page.locator('#invoice-supplier-ref')).not.toBeVisible();
@@ -387,7 +374,7 @@ test.describe('Invoices', () => {
   test('reference notes field is visible for sales invoices', async ({ authedPage: page }) => {
     await clickNavLink(page, '/invoices');
     await page.waitForTimeout(500);
-    await openAdvanced(page);
+    await openMoreOptions(page);
 
     await chooseVoucherType(page, 'sales');
     await expect(page.locator('#invoice-reference-notes')).toBeVisible();
@@ -396,7 +383,7 @@ test.describe('Invoices', () => {
   test('reference notes field is hidden for purchase invoices', async ({ authedPage: page }) => {
     await clickNavLink(page, '/invoices');
     await page.waitForTimeout(500);
-    await openAdvanced(page);
+    await openMoreOptions(page);
 
     await chooseVoucherType(page, 'purchase');
     await expect(page.locator('#invoice-reference-notes')).not.toBeVisible();
@@ -405,7 +392,7 @@ test.describe('Invoices', () => {
   test('supplier invoice # field is visible for purchase invoices', async ({ authedPage: page }) => {
     await clickNavLink(page, '/invoices');
     await page.waitForTimeout(500);
-    await openAdvanced(page);
+    await openMoreOptions(page);
 
     await chooseVoucherType(page, 'purchase');
     await expect(page.locator('#invoice-supplier-ref')).toBeVisible();
@@ -426,7 +413,7 @@ test.describe('Invoices', () => {
     await selectComboboxOption(page, productInputId, sku);
     await page.locator('[id^="invoice-quantity-"]').first().fill('3');
 
-    await openAdvanced(page);
+    await openMoreOptions(page);
     await page.fill('#invoice-supplier-ref', supplierRef);
 
     await page.click('button:has-text("Create invoice")');
@@ -442,7 +429,7 @@ test.describe('Invoices', () => {
     await clickNavLink(page, '/invoices');
     await page.waitForTimeout(500);
 
-    await openAdvanced(page);
+    await openMoreOptions(page);
     await chooseVoucherType(page, 'purchase');
     await page.fill('#invoice-supplier-ref', 'TEMP-REF-123');
 
@@ -468,7 +455,7 @@ test.describe('Invoices', () => {
     const productInputId = (await page.locator('[id^="invoice-product-"]').first().getAttribute('id')) || 'invoice-product-1';
     await selectComboboxOption(page, productInputId, sku);
     await page.locator('[id^="invoice-quantity-"]').first().fill('2');
-    await openAdvanced(page);
+    await openMoreOptions(page);
     await page.fill('#invoice-supplier-ref', supplierRef);
     await page.click('button:has-text("Create invoice")');
     await expectSuccess(page, /Purchase invoice \S+ saved/);
@@ -494,7 +481,7 @@ test.describe('Invoices', () => {
     const productInputId = (await page.locator('[id^="invoice-product-"]').first().getAttribute('id')) || 'invoice-product-1';
     await selectComboboxOption(page, productInputId, sku);
     await page.locator('[id^="invoice-quantity-"]').first().fill('2');
-    await openAdvanced(page);
+    await openMoreOptions(page);
     await page.fill('#invoice-reference-notes', referenceNotes);
     await page.click('button:has-text("Create invoice")');
     await expectSuccess(page, /Invoice \S+ saved/);
@@ -510,6 +497,9 @@ test.describe('Invoices', () => {
     await clickNavLink(page, '/invoices');
     await page.waitForTimeout(500);
 
+    // The checkbox is under More options (#1214), and the Items header says nothing while it is off.
+    await expect(page.getByTestId('invoice-prices-include-gst')).toHaveCount(0);
+    await openMoreOptions(page);
     const checkbox = page.locator('#invoice-tax-inclusive');
     await expect(checkbox).toBeVisible();
     await expect(checkbox).not.toBeChecked();
@@ -524,10 +514,12 @@ test.describe('Invoices', () => {
     await expect(page.locator('label[for^="invoice-price-"]').first()).toContainText('Price');
 
     // Check the box
+    await openMoreOptions(page);
     await page.check('#invoice-tax-inclusive');
     await expect(page.locator('label[for^="invoice-price-"]').first()).toContainText('Price (incl. GST)');
 
     // Uncheck
+    await openMoreOptions(page);
     await page.uncheck('#invoice-tax-inclusive');
     await expect(page.locator('label[for^="invoice-price-"]').first()).toContainText('Price');
   });
@@ -548,6 +540,7 @@ test.describe('Invoices', () => {
     await selectComboboxOption(page, productInputId, sku);
 
     // Enable tax-inclusive
+    await openMoreOptions(page);
     await page.check('#invoice-tax-inclusive');
 
     // Set inclusive price to 118 (100 base + 18 GST)
@@ -579,6 +572,7 @@ test.describe('Invoices', () => {
     await selectComboboxOption(page, productInputId, sku);
 
     // tax-inclusive must be off (default)
+    await openMoreOptions(page);
     await expect(page.locator('#invoice-tax-inclusive')).not.toBeChecked();
 
     await page.locator('[id^="invoice-price-"]').first().fill('100');
@@ -608,6 +602,7 @@ test.describe('Invoices', () => {
     await page.locator('[id^="invoice-price-"]').first().fill('118');
 
     // Create with tax-inclusive ON
+    await openMoreOptions(page);
     await page.check('#invoice-tax-inclusive');
     await page.click('button:has-text("Create invoice")');
     await expectSuccess(page, /Invoice \S+ saved/);
@@ -616,6 +611,9 @@ test.describe('Invoices', () => {
     await openInvoiceFeed(page);
     const invoiceCard = page.locator('.invoice-compact-card', { hasText: ledgerName }).first();
     await invoiceCard.locator('button[title="Edit"]').click();
+    // The Items header says it (#1214); the checkbox itself is under More options.
+    await expect(page.getByTestId('invoice-prices-include-gst')).toContainText('Prices include GST');
+    await openMoreOptions(page);
     await expect(page.locator('#invoice-tax-inclusive')).toBeChecked();
   });
 
@@ -626,6 +624,7 @@ test.describe('Invoices', () => {
     await clickNavLink(page, '/invoices');
     await page.waitForTimeout(500);
 
+    await openMoreOptions(page);
     await page.check('#invoice-tax-inclusive');
     await expect(page.locator('#invoice-tax-inclusive')).toBeChecked();
 
@@ -633,6 +632,7 @@ test.describe('Invoices', () => {
     await page.waitForTimeout(500);
     await clickNavLink(page, '/invoices');
     await page.waitForTimeout(500);
+    await openMoreOptions(page);
     await expect(page.locator('#invoice-tax-inclusive')).toBeChecked();
 
     // Turning it back off is remembered the same way.
@@ -641,30 +641,34 @@ test.describe('Invoices', () => {
     await page.waitForTimeout(500);
     await clickNavLink(page, '/invoices');
     await page.waitForTimeout(500);
+    await openMoreOptions(page);
     await expect(page.locator('#invoice-tax-inclusive')).not.toBeChecked();
   });
 
-  test('remembers whether advanced options are open, and reopens them for an invoice that uses them', async ({ authedPage: page }) => {
+  test('remembers whether More options is open, and reopens it for an invoice that uses it', async ({ authedPage: page }) => {
     await clickNavLink(page, '/invoices');
     await page.waitForTimeout(500);
 
-    const toggle = page.locator('.form-advanced-toggle input[type="checkbox"]');
-    await expect(toggle).not.toBeChecked();
+    // A disclosure button now (#1214), named "More options", closed by default.
+    const toggle = page.locator('.composer-more-options__toggle');
+    await expect(toggle).toContainText('More options');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
     await expect(page.locator('#invoice-due-mode')).toHaveCount(0);
 
-    await openAdvanced(page);
+    await openMoreOptions(page);
     await expect(page.locator('#invoice-due-mode')).toBeVisible();
 
     await page.reload();
     await page.waitForTimeout(500);
     await clickNavLink(page, '/invoices');
     await page.waitForTimeout(500);
-    await expect(toggle).toBeChecked();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
 
     // Collapsing it is an explicit choice and is honoured for the rest of the
     // session, even with a setting in use...
     await page.selectOption('#invoice-due-mode', 'days');
-    await toggle.uncheck();
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
     await expect(page.locator('#invoice-due-mode')).toHaveCount(0);
 
     // ...but a composer that loads with that setting still in use reopens it,
@@ -673,7 +677,7 @@ test.describe('Invoices', () => {
     await page.waitForTimeout(500);
     await clickNavLink(page, '/invoices');
     await page.waitForTimeout(500);
-    await expect(toggle).toBeChecked();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
     await expect(page.locator('#invoice-due-mode')).toHaveValue('days');
   });
 
@@ -721,7 +725,7 @@ test.describe('Invoices', () => {
     const productInputId = (await page.locator('[id^="invoice-product-"]').first().getAttribute('id')) || 'invoice-product-1';
     await selectComboboxOption(page, productInputId, sku);
     await page.locator('[id^="invoice-quantity-"]').first().fill('1');
-    await openAdvanced(page);
+    await openMoreOptions(page);
     await page.fill('#invoice-supplier-ref', supplierRef);
     await page.click('button:has-text("Create invoice")');
     await expectSuccess(page, /Purchase invoice \S+ saved/);
@@ -830,7 +834,7 @@ test.describe('Invoices', () => {
     const productInputId = (await page.locator('[id^="invoice-product-"]').first().getAttribute('id')) || 'invoice-product-1';
     await selectComboboxOption(page, productInputId, sku);
     await page.locator('[id^="invoice-quantity-"]').first().fill('1');
-    await openAdvanced(page);
+    await openMoreOptions(page);
     await page.fill('#invoice-supplier-ref', 'SP-E2E-PDF');
     await page.click('button:has-text("Create invoice")');
     await expectSuccess(page, /Purchase invoice \S+ saved/);
