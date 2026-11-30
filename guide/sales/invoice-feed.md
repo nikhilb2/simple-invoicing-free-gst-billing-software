@@ -36,6 +36,8 @@ By default, you only see **active invoices in the active financial year**. If yo
 | Copy | [Duplicate](./invoices#duplicate) |
 | Bin | [Cancel](./invoices#cancel-bin) |
 
+Unpaid sales invoices also have a **Record payment** button. See [Money received for one bill](./cash-bank#money-received-for-one-bill).
+
 Cancelled invoices only offer **Preview** and **Restore**.
 
 **Table** view is more compact. Clicking a row opens the preview, but there are no edit, cancel or duplicate buttons, so switch to Card for those.

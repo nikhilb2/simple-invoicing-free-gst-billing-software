@@ -1,16 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { CircleHelp } from 'lucide-react';
 import { buildWhatsAppUrl } from '../utils/phone';
 import { GUIDE_URL } from './SetupLayout';
 import { SUPPORT_WHATSAPP_NUMBER, WhatsAppIcon, reportWhatsAppClick } from './WhatsAppSupportBubble';
 
-/** The two ways to get help. `onChoose` closes the menu once one is picked. */
-export function HelpMenuItems({ onChoose }: { onChoose: () => void }) {
+/**
+ * The two ways to get help. `onChoose` closes the panel once one is picked.
+ * Plain links in a disclosure (not `role="menu"`): Tab reaches them in order and
+ * no arrow-key handling is needed (Naina, #1201).
+ */
+export function HelpMenuItems({ id, onChoose }: { id?: string; onChoose: () => void }) {
   return (
-    <div className="action-dropdown__menu" role="menu">
+    <div className="action-dropdown__menu" id={id}>
       <a
         className="action-dropdown__item"
-        role="menuitem"
         href={GUIDE_URL}
         target="_blank"
         rel="noopener noreferrer"
@@ -21,7 +24,6 @@ export function HelpMenuItems({ onChoose }: { onChoose: () => void }) {
       </a>
       <a
         className="action-dropdown__item"
-        role="menuitem"
         href={buildWhatsAppUrl(SUPPORT_WHATSAPP_NUMBER, '')}
         target="_blank"
         rel="noopener noreferrer"
@@ -49,6 +51,7 @@ export default function HeaderHelpMenu() {
   const [open, setOpen] = useState(false);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const panelId = useId();
 
   const close = useCallback(() => {
     setOpen(false);
@@ -84,14 +87,14 @@ export default function HeaderHelpMenu() {
         type="button"
         className="button button--ghost button--small header-help-menu__button"
         onClick={() => setOpen((value) => !value)}
-        aria-haspopup="true"
         aria-expanded={open}
+        aria-controls={panelId}
         aria-label="Help"
         title="Help"
       >
         <CircleHelp size={16} aria-hidden="true" />
       </button>
-      {open ? <HelpMenuItems onChoose={close} /> : null}
+      {open ? <HelpMenuItems id={panelId} onChoose={close} /> : null}
     </div>
   );
 }

@@ -1,6 +1,9 @@
 import { useEffect } from 'react';
 import { motion } from 'framer-motion';
+import { buildWhatsAppUrl } from '../utils/phone';
 import GitHubStarButton from './GitHubStarButton';
+import { GUIDE_URL } from '../utils/guideUrl';
+import { SUPPORT_WHATSAPP_NUMBER, WhatsAppIcon, reportWhatsAppClick } from './WhatsAppSupportBubble';
 
 type AuthLayoutProps = {
   /** Browser tab title, without the app name. */
@@ -61,6 +64,25 @@ export default function AuthLayout({ title, children }: AuthLayoutProps) {
           className="login-card stack"
         >
           {children}
+          {/* Phones only: these pages have no header help menu, and the bubble is hidden below 768px. */}
+          <div className="auth-help">
+            <p className="muted-text">Need help?</p>
+            <div className="auth-help__links">
+              <a
+                className="link-button link-button--tap"
+                href={buildWhatsAppUrl(SUPPORT_WHATSAPP_NUMBER, '')}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={reportWhatsAppClick}
+              >
+                <WhatsAppIcon size={16} />
+                WhatsApp us
+              </a>
+              <a className="link-button link-button--tap" href={GUIDE_URL} target="_blank" rel="noopener noreferrer">
+                User guide
+              </a>
+            </div>
+          </div>
           <GitHubStarButton className="login-card__github" />
         </motion.div>
       </motion.div>
