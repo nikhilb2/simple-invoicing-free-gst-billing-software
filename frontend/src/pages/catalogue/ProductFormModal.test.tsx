@@ -174,6 +174,12 @@ describe('ProductFormModal duplicate', () => {
   });
 });
 
+test('the HSN hint points to the supplier bill (issue 1205)', () => {
+  const { html } = render({ row: null });
+  expect(html).toContain('<p class="field-hint" id="product-hsn-hint">4, 6 or 8 digits, on your supplier&#x27;s bill. You can add it later.</p>');
+  expect(html).toMatch(/<input[^>]*id="product-hsn"[^>]*aria-describedby="product-hsn-hint"/);
+});
+
 describe('editing the HSN code', () => {
   test('withdraws the HSN complaint once the field changes', () => {
     expect(errorAfterHsnEdit(HSN_ERROR)).toBe('');

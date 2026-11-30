@@ -76,3 +76,15 @@ describe('ProductQuickCreateModal field errors (issue 1153)', () => {
     expect(renderOpenModal(true)).not.toContain('field-error');
   });
 });
+
+describe('ProductQuickCreateModal tax hints (issue 1205)', () => {
+  it('names the HSN field optional and links its supplier-bill hint', () => {
+    const html = renderOpenModal(false);
+    expect(html).toContain('<label for="modal-product-hsn-sac">HSN / SAC code (optional)</label>');
+    expect(html).not.toContain('placeholder="8471 or 9983"');
+    const input = html.match(/<input[^>]*id="modal-product-hsn-sac"[^>]*>/)?.[0] ?? '';
+    expect(input).toContain('inputMode="numeric"');
+    expect(input).toContain('aria-describedby="modal-product-hsn-sac-hint"');
+    expect(html).toContain('<p class="field-hint" id="modal-product-hsn-sac-hint">4, 6 or 8 digits, on your supplier&#x27;s bill. You can add it later.</p>');
+  });
+});
