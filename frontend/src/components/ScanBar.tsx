@@ -67,6 +67,9 @@ function splitPastedCodes(raw: string): string[] {
     .filter(Boolean);
 }
 
+/* "Enter submits" read like "Enter saves the bill"; Enter here adds the code (#1219). */
+export const SALES_SCAN_HINT = 'Scan or type a code and press Enter to add it to the bill. Esc leaves the box.';
+
 /** Paste button label: "Add serials" with no count, "Add 1 serial", "Add 2 serials". */
 export function pasteSerialsLabel(count: number): string {
   return count === 0 ? 'Add serials' : `Add ${plural(count, 'serial')}`;
@@ -411,7 +414,7 @@ export default function ScanBar({ mode, onResolve, target = null, inputRef, disa
           ? target
             ? `Scanning into: Line ${target.lineNumber} · ${target.productName}`
             : 'Add a serial-tracked product line first — or scan its product barcode.'
-          : 'Enter submits. Esc leaves the box. Every scan lands on a line without touching the mouse.'}
+          : SALES_SCAN_HINT}
       </p>
 
       {pasteOpen && isPurchase ? (

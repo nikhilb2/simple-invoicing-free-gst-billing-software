@@ -2795,13 +2795,6 @@ a.invoice-row {
   grid-template-rows: 1fr auto;
 }
 
-/* Only the composer's rows carry a per-line discount. The quick-create modal
-   uses .line-item with one cell fewer, so the extra track is opt-in — without
-   this its line total would sit in the narrow discount column. */
-.line-item--discount {
-  grid-template-columns: minmax(0, 1.6fr) minmax(0, 88px) minmax(0, 124px) minmax(0, 128px) minmax(min-content, 1fr) auto;
-}
-
 /* Matches .field label so an unlabelled cell reads like a labelled one. */
 .line-item__label {
   font-size: 0.92rem;
@@ -10061,35 +10054,191 @@ a.ledger-chip:focus-visible {
   justify-content: center;
 }
 
-/* A line's discount and note wait behind "+ Discount or note". On a phone the
-   link and the trash share the line's last row; open, the trash ends the line. */
-.line-item__footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+/* A composer line (#1219). One grid for both layouts; each part names its own
+   row, and rows are spaced with margins instead of a row gap, so a row with
+   nothing in it (no message, no serials, discount closed) takes no room.
+   Phone: the item; Qty and Price; serials; "+ Discount or note", "GST 5%" over
+   the amount, and the trash; then the discount and the note when open. */
+.line-item.composer-line {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0 12px;
+  align-items: end;
+  padding: 15px 16px;
 }
 
-@media (min-width: 721px) {
-  /* Wide, the footer's two controls are cells of the line's own grid: the trash
-     ends the first row and the link takes a row of its own under it. */
-  .line-item__footer { display: contents; }
-  .line-item > .line-item__footer > .button--icon {
-    grid-column: -2;
+.composer-line__number { display: none; }
+
+.composer-line > .composer-line__product { grid-column: 1 / -1; grid-row: 1; }
+/* Its label is visually hidden, so the box is the whole cell. */
+.line-item > .field.composer-line__product { grid-template-rows: auto; gap: 0; }
+.composer-line > .line-item__error--product { grid-column: 1 / -1; grid-row: 2; margin-top: 4px; }
+.composer-line > .composer-line__qty { grid-column: 1; grid-row: 3; margin-top: 8px; }
+.composer-line > .composer-line__price { grid-column: 2; grid-row: 3; margin-top: 8px; }
+.composer-line > .line-item__error--quantity { grid-column: 1; grid-row: 4; margin-top: 4px; }
+.composer-line > .line-item__error--price { grid-column: 2; grid-row: 4; margin-top: 4px; }
+.composer-line > .serial-line { grid-column: 1 / -1; grid-row: 5; margin-top: 8px; }
+.composer-line > .line-item__footer { grid-column: 1 / -1; grid-row: 6; margin-top: 8px; }
+.composer-line > .line-item__discount { grid-column: 1 / -1; grid-row: 7; margin-top: 8px; }
+.composer-line > .line-item__error--discount { grid-column: 1 / -1; grid-row: 8; margin-top: 4px; }
+.composer-line > .composer-line__description { grid-column: 1 / -1; grid-row: 9; margin-top: 8px; }
+
+/* "Qty (Pieces)" keeps its lock on the same line on a serial-tracked line. */
+.composer-line > .field > label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.composer-line > .field > label .field__lock { margin-left: 2px; }
+
+.composer-line .line-item__footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.composer-line .line-item__details-toggle {
+  margin-right: auto;
+  white-space: nowrap;
+  font-size: 0.875rem;
+}
+
+.composer-line .line-item__details-toggle:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+.composer-line .line-item__price {
+  display: grid;
+  gap: 0;
+  justify-items: end;
+  min-width: 0;
+  line-height: 1.25;
+}
+
+.composer-line .line-item__gst {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+
+.composer-line .line-item__gst > .line-item__label {
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+/* "Amount" is said to screen readers on a phone; the figure is plain to see. */
+.composer-line .line-item__amount > .line-item__label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.composer-line .line-item__amount > strong {
+  font-size: 0.95rem;
+  white-space: nowrap;
+}
+
+.composer-line .line-item__footer > .button--icon {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+}
+
+/* Wider, one row: # · Item · Qty · Price · GST · Amount · trash, the serials
+   under it, then "+ Discount or note" as a small link, and the discount and
+   the note under that when open. It needs about 760px of line (the item box
+   then gets 170px), which the composer has from a 1180px screen with the
+   sidebar open, so it follows the width of the lines, not of the screen. */
+.composer-lines { container: composer-lines / inline-size; }
+
+@container composer-lines (min-width: 760px) {
+  .line-item.composer-line {
+    grid-template-columns: 28px minmax(0, 1.8fr) minmax(0, 112px) minmax(0, 124px) minmax(min-content, 56px) minmax(min-content, 120px) 44px;
+    padding: 16px;
+  }
+
+  .composer-line > .composer-line__number {
+    display: flex;
+    align-items: center;
+    grid-column: 1;
+    grid-row: 1;
+    min-height: 38px;
+    color: var(--muted);
+    font-weight: 700;
+  }
+
+  .composer-line > .composer-line__product { grid-column: 2; grid-row: 1; }
+  .composer-line > .composer-line__qty { grid-column: 3; grid-row: 1; margin-top: 0; }
+  .composer-line > .composer-line__price { grid-column: 4; grid-row: 1; margin-top: 0; }
+  .composer-line > .line-item__error--product { grid-column: 2; grid-row: 2; }
+  .composer-line > .line-item__error--quantity { grid-column: 3; grid-row: 2; }
+  .composer-line > .line-item__error--price { grid-column: 4 / -1; grid-row: 2; }
+  .composer-line > .serial-line { grid-column: 2 / -1; grid-row: 3; }
+  .composer-line > .line-item__discount { grid-column: 2; grid-row: 5; }
+  .composer-line > .composer-line__description { grid-column: 3 / -1; grid-row: 5; }
+  .composer-line > .line-item__error--discount { grid-column: 2; grid-row: 6; }
+
+  /* The footer's parts are cells of the line's own grid. */
+  .composer-line > .line-item__footer,
+  .composer-line .line-item__price { display: contents; }
+
+  .composer-line .line-item__details-toggle {
+    grid-column: 2 / -1;
+    grid-row: 4;
+    justify-self: start;
+    min-height: 32px;
+    margin: 4px 0 -8px;
+    font-size: 0.85rem;
+  }
+
+  .composer-line .line-item__gst,
+  .composer-line .line-item__amount {
+    display: grid;
+    grid-template-rows: 1fr auto;
+    gap: 8px;
+    grid-row: 1;
+    align-self: stretch;
+  }
+
+  .composer-line .line-item__gst { grid-column: 5; color: inherit; font-size: 0.95rem; text-align: left; }
+  .composer-line .line-item__amount { grid-column: 6; }
+  .composer-line .line-item__amount > strong { font-size: 1rem; }
+
+  .composer-line .line-item__gst > .line-item__label,
+  .composer-line .line-item__amount > .line-item__label {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+    align-self: start;
+    justify-self: start;
+    text-align: left;
+    font-size: 0.92rem;
+    font-weight: 700;
+    line-height: 1.5;
+  }
+
+  /* Level with the inputs beside them (38px; 44px on a touch-sized screen). */
+  .composer-line .line-item__gst > span:last-child,
+  .composer-line .line-item__amount > strong {
+    display: flex;
+    align-items: center;
+    min-height: 38px;
+  }
+
+  .composer-line .line-item__amount > strong { justify-content: flex-end; }
+
+  .composer-line .line-item__footer > .button--icon {
+    grid-column: 7;
     grid-row: 1;
     align-self: end;
   }
-  .line-item__details-toggle {
-    grid-column: 1 / -1;
-    justify-self: start;
-  }
-  /* Product · Qty · Price · Line total · Remove while the discount is closed. */
-  .line-item--details-closed {
-    grid-template-columns: minmax(0, 1.6fr) minmax(0, 88px) minmax(0, 124px) minmax(min-content, 1fr) auto;
-  }
-  /* Open, the discount keeps today's column before the line total. */
-  .line-item--discount > .line-item__discount { grid-column: 4; grid-row: 1; }
-  .line-item--discount > .line-item__price { grid-column: 5; grid-row: 1; }
 }
 
 /* "More options": a disclosure button with a chevron, not a checkbox. */

@@ -1,7 +1,8 @@
 /**
  * What the invoice composer shows in its first screen and what waits behind a
  * tap (#1214): the "More options" disclosure, the per-line "+ Discount or note"
- * link, the one-line place of supply and the "Prices include GST" note.
+ * link (remembered since #1219), the one-line place of supply and the "Prices
+ * include GST" note.
  * Pure, so the rules can be tested without a DOM.
  */
 import { GST_STATES } from '../../utils/gstStates';
@@ -45,12 +46,53 @@ export function lineHasDetails(item: Pick<InvoiceFormItem, 'discount_value' | 'd
   return item.description.trim() !== '' || (discount !== '' && Number(discount) !== 0);
 }
 
-/** Discount and description show when the line uses them or "+ Discount or note" was tapped. */
+/**
+ * Which lines show their discount and note (#1219). `byDefault` is the last
+ * "+ / − Discount or note" choice, remembered as the `showLineExtras` pref, and
+ * is what a new line follows. `perLine` holds the lines that were tapped, or
+ * that were already on the bill when the choice changed, so one tap never
+ * opens or closes the other lines.
+ */
+export type LineDetailsState = {
+  byDefault: boolean;
+  perLine: Readonly<Record<number, boolean>>;
+};
+
+export function initialLineDetails(byDefault: boolean): LineDetailsState {
+  return { byDefault, perLine: {} };
+}
+
+/** Discount and description show when the line uses them, or are open for it. */
 export function lineDetailsOpen(
   item: Pick<InvoiceFormItem, 'id' | 'discount_value' | 'description'>,
-  openedIds: readonly number[],
+  state: LineDetailsState,
 ): boolean {
-  return openedIds.includes(item.id) || lineHasDetails(item);
+  return lineHasDetails(item) || (state.perLine[item.id] ?? state.byDefault);
+}
+
+/**
+ * "+ Discount or note" or "− Discount or note" tapped on one line: that line
+ * opens or closes, the lines already there keep what they show, and the next
+ * new line follows this choice.
+ */
+export function toggleLineDetails(
+  state: LineDetailsState,
+  lineIds: readonly number[],
+  itemId: number,
+  open: boolean,
+): LineDetailsState {
+  const perLine: Record<number, boolean> = { ...state.perLine };
+  for (const id of lineIds) {
+    if (!(id in perLine)) perLine[id] = state.byDefault;
+  }
+  perLine[itemId] = open;
+  return { byDefault: open, perLine };
+}
+
+/** A line being edited keeps its discount and note open, even when a value is cleared mid-typing. */
+export function keepLineDetailsOpen(state: LineDetailsState, itemId: number): LineDetailsState {
+  if (state.perLine[itemId] === true) return state;
+  return { ...state, perLine: { ...state.perLine, [itemId]: true } };
 }
 
 export type PlaceOfSupplyMode = 'none' | 'line' | 'field';
@@ -94,8 +136,13 @@ export function placeOfSupplyLineText(code: string, interstate: boolean): string
   return `${name} (${code}) · ${interstate ? 'IGST' : 'CGST + SGST'}`;
 }
 
+/** A line's GST rate as shown in its GST column: "5%", "0.25%". */
+export function lineGstRate(gstRate: number): string {
+  const rate = Number.isFinite(gstRate) ? gstRate : 0;
+  return `${Number(rate.toFixed(3))}%`;
+}
+
 /** The read-only rate on a line; the tax heads are on the place-of-supply line and in the totals. */
 export function lineGstLabel(gstRate: number): string {
-  const rate = Number.isFinite(gstRate) ? gstRate : 0;
-  return `GST ${Number(rate.toFixed(3))}%`;
+  return `GST ${lineGstRate(gstRate)}`;
 }

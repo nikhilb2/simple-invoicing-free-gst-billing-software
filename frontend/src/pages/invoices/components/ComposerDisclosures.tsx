@@ -1,4 +1,4 @@
-import { ChevronDown, Plus } from 'lucide-react';
+import { ChevronDown, Minus, Plus } from 'lucide-react';
 import { LINE_DETAILS_LABEL, MORE_OPTIONS_LABEL, PRICES_INCLUDE_GST_NOTE, placeOfSupplyLineText } from '../composerLayout';
 
 /** The id of the "More options" body, which the toggle controls. */
@@ -50,16 +50,38 @@ export function PricesIncludeGstNote({ onChange }: { onChange: () => void }) {
   );
 }
 
-/** "+ Discount or note" on a line whose discount and description are closed. 44px tall. */
-export function LineDetailsToggle({ lineNumber, onOpen }: { lineNumber: number; onOpen: () => void }) {
+/**
+ * "+ Discount or note" on a line, "− Discount or note" once open (#1219), 44px
+ * tall. A line whose discount or note is in use cannot be closed: hiding them
+ * would hide what changes its total.
+ */
+export function LineDetailsToggle({
+  lineNumber,
+  open,
+  inUse = false,
+  controls,
+  onToggle,
+}: {
+  lineNumber: number;
+  open: boolean;
+  inUse?: boolean;
+  /** The id of the discount field it shows, while it is on the page. */
+  controls?: string;
+  onToggle: () => void;
+}) {
+  const Icon = open ? Minus : Plus;
   return (
     <button
       type="button"
       className="link-button link-button--tap line-item__details-toggle"
       aria-label={`${LINE_DETAILS_LABEL}, line ${lineNumber}`}
-      onClick={onOpen}
+      aria-expanded={open}
+      aria-controls={open ? controls : undefined}
+      disabled={open && inUse}
+      title={open && inUse ? 'Clear the discount and the note to hide them' : undefined}
+      onClick={onToggle}
     >
-      <Plus size={13} aria-hidden="true" />
+      <Icon size={13} aria-hidden="true" />
       {LINE_DETAILS_LABEL}
     </button>
   );

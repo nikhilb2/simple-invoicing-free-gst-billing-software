@@ -100,6 +100,7 @@ describe('invoice composer preferences', () => {
     ['dueDateDays', '45'],
     ['invoiceDiscountType', 'net'],
     ['scanBeep', false],
+    ['showLineExtras', true],
   ] as const)('remembers %s = %s', (key, value) => {
     updateInvoiceComposerPrefs({ [key]: value });
     expect(readInvoiceComposerPrefs()[key]).toBe(value);
@@ -129,10 +130,23 @@ describe('invoice composer preferences', () => {
     expect(raw.dueDateMode).toBe('days');
   });
 
-  it('stores no per-invoice fact and nothing for a line\'s discount or note', () => {
-    updateInvoiceComposerPrefs({ showMoreOptions: true, taxInclusive: true });
+  it('stores no per-invoice fact: whether a line\'s discount or note is open, but never its values', () => {
+    updateInvoiceComposerPrefs({ showMoreOptions: true, taxInclusive: true, showLineExtras: true });
     expect(Object.keys(readInvoiceComposerPrefs()).sort()).toEqual(
-      ['applyRoundOff', 'dueDateDays', 'dueDateMode', 'invoiceDiscountType', 'scanBeep', 'showMoreOptions', 'taxInclusive'],
+      ['applyRoundOff', 'dueDateDays', 'dueDateMode', 'invoiceDiscountType', 'scanBeep', 'showLineExtras', 'showMoreOptions', 'taxInclusive'],
     );
+    const raw = localStorage.getItem(KEY) ?? '';
+    expect(raw).not.toMatch(/discount_value|description/);
+  });
+
+  it('opens "+ Discount or note" on new lines only once it was last left open (#1219)', () => {
+    expect(readInvoiceComposerPrefs().showLineExtras).toBe(false);
+    updateInvoiceComposerPrefs({ showLineExtras: true });
+    expect(readInvoiceComposerPrefs().showLineExtras).toBe(true);
+    // A record saved before the pref existed keeps every other choice and starts closed.
+    localStorage.setItem(KEY, JSON.stringify({ showMoreOptions: true, scanBeep: false }));
+    expect(readInvoiceComposerPrefs()).toEqual({ ...DEFAULT_INVOICE_COMPOSER_PREFS, showMoreOptions: true, scanBeep: false });
+    localStorage.setItem(KEY, JSON.stringify({ showLineExtras: 'yes' }));
+    expect(readInvoiceComposerPrefs().showLineExtras).toBe(false);
   });
 });

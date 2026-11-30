@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
+  initialLineDetails,
+  keepLineDetailsOpen,
   lineDetailsOpen,
   lineGstLabel,
+  lineGstRate,
   lineHasDetails,
   moreOptionsSummary,
   placeOfSupplyLineText,
   placeOfSupplyMode,
+  toggleLineDetails,
 } from './composerLayout';
 import { resolvePlaceOfSupply } from '../../utils/gstStates';
 
@@ -30,26 +34,60 @@ describe('moreOptionsSummary', () => {
 
 describe('+ Discount or note', () => {
   const line = { id: 3, discount_value: '', description: '' };
+  const closed = initialLineDetails(false);
 
   it('is closed by default', () => {
     expect(lineHasDetails(line)).toBe(false);
-    expect(lineDetailsOpen(line, [])).toBe(false);
+    expect(lineDetailsOpen(line, closed)).toBe(false);
   });
 
   it('opens when tapped, for that line only', () => {
-    expect(lineDetailsOpen(line, [3])).toBe(true);
-    expect(lineDetailsOpen(line, [4])).toBe(false);
+    const state = toggleLineDetails(closed, [3, 4], 3, true);
+    expect(lineDetailsOpen(line, state)).toBe(true);
+    expect(lineDetailsOpen({ ...line, id: 4 }, state)).toBe(false);
   });
 
   it('shows open on a line that has a discount or a description', () => {
-    expect(lineDetailsOpen({ ...line, discount_value: '10' }, [])).toBe(true);
-    expect(lineDetailsOpen({ ...line, discount_value: '-1' }, [])).toBe(true);
-    expect(lineDetailsOpen({ ...line, description: 'Batch B-12' }, [])).toBe(true);
+    expect(lineDetailsOpen({ ...line, discount_value: '10' }, closed)).toBe(true);
+    expect(lineDetailsOpen({ ...line, discount_value: '-1' }, closed)).toBe(true);
+    expect(lineDetailsOpen({ ...line, description: 'Batch B-12' }, closed)).toBe(true);
+  });
+
+  it('keeps a line with a value open, even after "−" was tapped on it (#1219)', () => {
+    const state = toggleLineDetails(initialLineDetails(true), [3], 3, false);
+    expect(lineDetailsOpen({ ...line, discount_value: '5' }, state)).toBe(true);
+    expect(lineDetailsOpen(line, state)).toBe(false);
   });
 
   it('treats a zero or blank discount and a blank note as not in use', () => {
     expect(lineHasDetails({ discount_value: '0', description: '' })).toBe(false);
     expect(lineHasDetails({ discount_value: '0.00', description: '   ' })).toBe(false);
+  });
+
+  it('opens new lines once it was last left open, from the showLineExtras pref (#1219)', () => {
+    const remembered = initialLineDetails(true);
+    expect(lineDetailsOpen(line, remembered)).toBe(true);
+    expect(lineDetailsOpen({ ...line, id: 99 }, remembered)).toBe(true);
+  });
+
+  it('makes the last tap the rule for new lines, and leaves the lines already there as they were', () => {
+    // Line 3 is open (tapped), line 4 is closed; "−" on line 4 changes nothing for 3.
+    let state = toggleLineDetails(closed, [3, 4], 3, true);
+    expect(state.byDefault).toBe(true);
+    expect(lineDetailsOpen({ ...line, id: 4 }, state)).toBe(false);
+    expect(lineDetailsOpen({ ...line, id: 5 }, state)).toBe(true); // a new line follows the tap
+    state = toggleLineDetails(state, [3, 4, 5], 5, false);
+    expect(state.byDefault).toBe(false);
+    expect(lineDetailsOpen(line, state)).toBe(true);
+    expect(lineDetailsOpen({ ...line, id: 5 }, state)).toBe(false);
+    expect(lineDetailsOpen({ ...line, id: 6 }, state)).toBe(false);
+  });
+
+  it('keeps a line being typed in open without changing the rule for new lines', () => {
+    const state = keepLineDetailsOpen(closed, 3);
+    expect(lineDetailsOpen(line, state)).toBe(true);
+    expect(state.byDefault).toBe(false);
+    expect(keepLineDetailsOpen(state, 3)).toBe(state);
   });
 });
 
@@ -114,5 +152,7 @@ describe('lineGstLabel', () => {
     expect(lineGstLabel(0.25)).toBe('GST 0.25%');
     expect(lineGstLabel(0)).toBe('GST 0%');
     expect(lineGstLabel(Number.NaN)).toBe('GST 0%');
+    expect(lineGstRate(18)).toBe('18%');
+    expect(lineGstRate(0.1)).toBe('0.1%');
   });
 });

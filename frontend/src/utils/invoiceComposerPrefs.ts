@@ -24,6 +24,10 @@ export type InvoiceComposerPrefs = {
   /* Whether the scan bar beeps. A habit of the counter it is used at — a noisy
      shop wants it, a quiet showroom does not — not a fact about an invoice. */
   scanBeep: boolean;
+  /* "+ Discount or note" last opened (#1219), so new lines open with their
+     discount and description shown. Only the habit: a line's discount and note
+     values are per-invoice and never stored. */
+  showLineExtras: boolean;
 };
 
 export const DEFAULT_INVOICE_COMPOSER_PREFS: InvoiceComposerPrefs = {
@@ -34,6 +38,7 @@ export const DEFAULT_INVOICE_COMPOSER_PREFS: InvoiceComposerPrefs = {
   dueDateDays: '',
   invoiceDiscountType: 'percentage',
   scanBeep: true,
+  showLineExtras: false,
 };
 
 function isDueDateMode(value: unknown): value is DueDateMode {
@@ -67,6 +72,7 @@ export function readInvoiceComposerPrefs(): InvoiceComposerPrefs {
           : defaults.dueDateDays,
       invoiceDiscountType: stored.invoiceDiscountType === 'net' ? 'net' : defaults.invoiceDiscountType,
       scanBeep: typeof stored.scanBeep === 'boolean' ? stored.scanBeep : defaults.scanBeep,
+      showLineExtras: typeof stored.showLineExtras === 'boolean' ? stored.showLineExtras : defaults.showLineExtras,
     };
   } catch {
     // Malformed JSON, or localStorage unavailable in a privacy mode.

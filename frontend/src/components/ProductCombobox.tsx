@@ -21,9 +21,11 @@ type ProductComboboxProps = {
    */
   onCreateNew?: (name: string) => void;
   required?: boolean;
+  /** Defaults to "Search by name or SKU…"; the invoice line says "Search or add an item" (#1219). */
+  placeholder?: string;
 };
 
-export default function ProductCombobox({ id, products, value, onChange, onQueryChange, onClear, onCreateNew, required }: ProductComboboxProps) {
+export default function ProductCombobox({ id, products, value, onChange, onQueryChange, onClear, onCreateNew, required, placeholder = 'Search by name or SKU…' }: ProductComboboxProps) {
   const selectedProduct = products.find((p) => String(p.id) === value);
   const [query, setQuery] = useState(selectedProduct ? `${selectedProduct.name} (${selectedProduct.sku})` : '');
   const [open, setOpen] = useState(false);
@@ -227,7 +229,7 @@ export default function ProductCombobox({ id, products, value, onChange, onQuery
         onFocus={() => { setOpen(true); setSearching(false); inputRef.current?.select(); }}
         onKeyDown={handleKeyDown}
         onBlur={handleBlur}
-        placeholder="Search by name or SKU…"
+        placeholder={placeholder}
         required={required}
       />
       {showClear && (

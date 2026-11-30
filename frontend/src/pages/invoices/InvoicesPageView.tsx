@@ -68,7 +68,18 @@ import ReceiptModal from '../../components/ReceiptModal';
 import { counterpartyFor } from './counterparty';
 import { hasFinePointer, shouldAutofocusCustomer, urlBlocksCustomerAutofocus } from './customerAutofocus';
 import { billingAsLine, savedDocumentsLabel, savedDocumentsRoute, totalBarLabel } from './composerMobile';
-import { lineDetailsOpen, lineGstLabel, moreOptionsSummary, placeOfSupplyMode } from './composerLayout';
+import {
+  initialLineDetails,
+  keepLineDetailsOpen as keptLineDetailsOpen,
+  lineDetailsOpen,
+  lineGstRate,
+  lineHasDetails,
+  moreOptionsSummary,
+  placeOfSupplyMode,
+  toggleLineDetails,
+  type LineDetailsState,
+} from './composerLayout';
+import { lineDroppedOnSave, lineEnterAction, lineEnterField, linesToSave } from './lineEntry';
 import { LineDetailsToggle, MORE_OPTIONS_ID, MoreOptionsToggle, PlaceOfSupplyLine, PricesIncludeGstNote } from './components/ComposerDisclosures';
 import { FieldError, useFormFieldErrors } from '../../hooks/useFormFieldErrors';
 import { createItem, type InvoiceFormItem } from './types';
@@ -238,8 +249,10 @@ export default function InvoicesPage() {
    *  invoice lives behind this. It opens itself when a value inside it is
    *  actually in use — editing an invoice that uses one must not hide it. */
   const [showMoreOptions, setShowMoreOptions] = useState(initialPrefs.showMoreOptions);
-  /** Lines whose "+ Discount or note" was tapped. A line with a discount or a note shows them anyway. */
-  const [openedLineIds, setOpenedLineIds] = useState<number[]>([]);
+  /** Which lines show "Discount or note" open (#1219). New lines follow the last
+   *  tap, remembered as the showLineExtras pref; a line with a discount or a
+   *  note shows them anyway. */
+  const [lineDetails, setLineDetails] = useState<LineDetailsState>(() => initialLineDetails(initialPrefs.showLineExtras));
   /** The customer whose place of supply "Change" was tapped: the full field shows for them. */
   const [placeOfSupplyChangeFor, setPlaceOfSupplyChangeFor] = useState<string | null>(null);
   /** A control that a tap just revealed, focused once it is on the page. */
@@ -337,10 +350,17 @@ export default function InvoicesPage() {
     };
   }, []);
 
-  /* A real handler, registered where the box lives — note that create_invoice
-     and save_invoice are declared in shortcutDefaults with no handler anywhere,
-     so those two combos do nothing today. */
+  /* A real handler, registered where the box lives. create_invoice is declared
+     in shortcutDefaults with no handler anywhere, so that combo does nothing today. */
   useEffect(() => registerAction('focus_scan', () => scanInputRef.current?.focus()), [registerAction]);
+  /* Ctrl+S (⌘S on a Mac) saves like the Create invoice button (#1219). The
+     shortcut listener has already stopped the browser's "Save page". Not while
+     a sheet is open over the composer, and not while a save is running. */
+  useEffect(() => registerAction('save_invoice', () => {
+    if (document.querySelector('[aria-modal="true"]')) return;
+    const button = composerFormRef.current?.querySelector<HTMLButtonElement>('.composer-submit > .button--primary');
+    if (button && !button.disabled) button.click();
+  }), [registerAction]);
 
   useEffect(() => () => {
     if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
@@ -629,12 +649,41 @@ export default function InvoicesPage() {
 
   /** A line being edited keeps its discount and note open, even when a value is cleared mid-typing. */
   function keepLineDetailsOpen(itemId: number) {
-    setOpenedLineIds((current) => (current.includes(itemId) ? current : [...current, itemId]));
+    setLineDetails((current) => keptLineDetailsOpen(current, itemId));
+  }
+
+  /** "+ / − Discount or note" tapped: that line opens or closes, and new lines
+   *  follow, today and next time (the showLineExtras pref, saved from the tap only). */
+  function setLineDetailsOpen(itemId: number, open: boolean) {
+    setLineDetails((current) => toggleLineDetails(current, itemsRef.current.map((item) => item.id), itemId, open));
+    updateInvoiceComposerPrefs({ showLineExtras: open });
+    if (open) setFocusTargetId(`item-disc-value-${itemId}`);
   }
 
   function addItem() {
-    setItems((current) => [...current, createItem(nextItemId)]);
-    setNextItemId((current) => current + 1);
+    const id = nextItemIdRef.current;
+    nextItemIdRef.current = id + 1;
+    setItems((current) => [...current, createItem(id)]);
+    setNextItemId(id + 1);
+    return id;
+  }
+
+  /* Enter in a line moves along it instead of submitting the bill (#1219): Qty
+     to Price, Price (or an open discount) to the next line's item box, and on
+     the last line it adds a line first. Inputs that handle Enter themselves
+     (the item box, the serial box) have already called preventDefault. */
+  function handleLineKeyDown(event: React.KeyboardEvent<HTMLDivElement>, index: number) {
+    if (event.key !== 'Enter' || event.defaultPrevented || event.nativeEvent.isComposing) return;
+    const target = event.target as HTMLElement;
+    if (target.tagName !== 'INPUT') return;
+    event.preventDefault();
+    const action = lineEnterAction(lineEnterField(target.id), index, itemsRef.current.length);
+    if (action.kind === 'add-line') {
+      setFocusTargetId(`invoice-product-${addItem()}`);
+    } else if (action.kind === 'focus') {
+      const line = itemsRef.current[action.index];
+      if (line) setFocusTargetId(`invoice-${action.field}-${line.id}`);
+    }
   }
 
   function removeItem(id: number) {
@@ -963,7 +1012,7 @@ export default function InvoicesPage() {
        from mount, since they may have changed during the session. */
     const prefs = readInvoiceComposerPrefs();
     setShowMoreOptions(prefs.showMoreOptions);
-    setOpenedLineIds([]);
+    setLineDetails(initialLineDetails(prefs.showLineExtras));
     setPlaceOfSupplyChangeFor(null);
     setEditingInvoiceId(null);
     setEditingQuotation(null);
@@ -1243,7 +1292,7 @@ export default function InvoicesPage() {
         new_shipping_address: (!shippingSameAsBilling && selectedShippingAddressId === null && newShippingAddress.trim())
           ? { label: newShippingLabel.trim() || 'Shipping', address: newShippingAddress.trim() }
           : null,
-        items: items.map(formItemToQuotationLine),
+        items: linesToSave(items).map(formItemToQuotationLine),
       };
       const saved = editingQuotation
         ? await updateQuotation(editingQuotation.id, fields)
@@ -1493,7 +1542,8 @@ export default function InvoicesPage() {
             ? { label: newShippingLabel.trim() || 'Shipping', address: newShippingAddress.trim() }
             : null,
         } : {}),
-        items: items.map((item) => ({
+        /* A blank line, say one added with Enter, is dropped, never an error (#1219). */
+        items: linesToSave(items).map((item) => ({
           product_id: Number(item.productId),
           quantity: lineQuantity(item),
           unit_price: item.unit_price ? Number(item.unit_price) : undefined,
@@ -2048,7 +2098,7 @@ export default function InvoicesPage() {
             ) : null}
 
             {voucherType !== 'payment' && voucherType !== 'receipt' ? (
-              <div className="stack">
+              <div className="stack composer-lines">
                 {/* Only the price-entry mode is said here, and only when it is on (#1214):
                     the checkbox and "Update stock" are under More options, and a new
                     product is made from the picker's "+ Create product". */}
@@ -2111,18 +2161,31 @@ export default function InvoicesPage() {
                   };
                   const serialBlocked = serialBlockIds.includes(item.id);
                   /* Discount and description wait behind "+ Discount or note" (#1214),
-                     and show open on a line that already uses them. */
-                  const detailsOpen = lineDetailsOpen(item, openedLineIds);
+                     and show open on a line that already uses them, or when the
+                     last tap left them open (#1219). */
+                  const detailsInUse = lineHasDetails(item);
+                  const detailsOpen = lineDetailsOpen(item, lineDetails);
+                  /* A blank extra line (say, added with Enter) is dropped on save,
+                     so its item box is not required (#1219). */
+                  const droppedOnSave = lineDroppedOnSave(item, items);
 
+                  /* One grid for both layouts (styles.css, .composer-line): on a
+                     phone the item, then Qty and Price, then "+ Discount or note",
+                     the total and the trash; wider, one row
+                     # · Item · Qty · Price · GST · Amount · trash with the link
+                     under it. The DOM order is the tab order: item, qty, price,
+                     serials, + Discount or note, remove, then discount and note. */
                   return (
                     <div
                       key={item.id}
                       id={`invoice-line-${item.id}`}
-                      className={`line-item ${detailsOpen ? 'line-item--discount' : 'line-item--details-closed'}`}
+                      className={`line-item composer-line${detailsOpen ? ' composer-line--open' : ''}`}
                       data-flash={flashItemId === item.id ? 'on' : undefined}
+                      onKeyDown={(event) => handleLineKeyDown(event, index)}
                     >
-                      <div className="field">
-                        <label htmlFor={`invoice-product-${item.id}`}>Line {index + 1}</label>
+                      <span className="composer-line__number" aria-hidden="true">{index + 1}</span>
+                      <div className="field composer-line__product">
+                        <label htmlFor={`invoice-product-${item.id}`} className="sr-only">Item {index + 1}</label>
                         {index === 0 && composerQuery.data && products.length === 0 ? (
                           <FirstItemButton id={`invoice-product-${item.id}`} onClick={() => openProductCreateFromLine('', item.id)} />
                         ) : (
@@ -2135,13 +2198,14 @@ export default function InvoicesPage() {
                             updateItem(item.id, 'unit_price', String(newProduct.price));
                           }}
                           onCreateNew={(name) => openProductCreateFromLine(name, item.id)}
-                          required
+                          placeholder="Search or add an item"
+                          required={!droppedOnSave}
                         />
                         )}
                       </div>
                       {lineError('product')}
 
-                      <div className="field">
+                      <div className="field composer-line__qty">
                         <label htmlFor={`invoice-quantity-${item.id}`}>
                           Qty ({selectedUnit})
                           {tracked ? <Lock size={11} className="field__lock" aria-hidden="true" /> : null}
@@ -2150,6 +2214,8 @@ export default function InvoicesPage() {
                           id={`invoice-quantity-${item.id}`}
                           className="input"
                           type="number"
+                          inputMode={allowDecimalQuantity ? 'decimal' : 'numeric'}
+                          enterKeyHint="next"
                           min={allowDecimalQuantity ? '0.001' : '1'}
                           step={allowDecimalQuantity ? '0.001' : '1'}
                           max={allowDecimalQuantity ? '999999999.999' : '999999999'}
@@ -2162,12 +2228,14 @@ export default function InvoicesPage() {
                       </div>
                       {lineError('quantity')}
 
-                      <div className="field">
+                      <div className="field composer-line__price">
                         <label htmlFor={`invoice-price-${item.id}`}>{priceColumnLabel(taxInclusive)}</label>
                         <input
                           id={`invoice-price-${item.id}`}
                           className="input"
                           type="number"
+                          inputMode="decimal"
+                          enterKeyHint="next"
                           step="0.01"
                           min="0"
                           value={item.unit_price}
@@ -2179,94 +2247,6 @@ export default function InvoicesPage() {
                       </div>
                       {lineError('price')}
 
-                      <div className="line-item__price">
-                        <span className="line-item__label">Line total</span>
-                        <div className="line-item__price-value">
-                          <span>{formatCurrency(lineTotal, activeCurrencyCode)}</span>
-                          {/* The rate only: CGST + SGST or IGST is said on the place-of-supply
-                              line and in the totals (#1214). */}
-                          <span className="table-subtext">{lineGstLabel(gstRate)}</span>
-                        </div>
-                      </div>
-
-                      {detailsOpen ? (
-                        <>
-                          <div className="field line-item__discount">
-                            <label htmlFor={`item-disc-value-${item.id}`}>Discount</label>
-                            <div className="line-item__discount-modes">
-                              <input
-                                id={`item-disc-pct-${item.id}`}
-                                type="radio"
-                                name={`item-disc-type-${item.id}`}
-                                value="percentage"
-                                checked={item.discount_type === 'percentage'}
-                                onChange={() => updateItem(item.id, 'discount_type', 'percentage')}
-                              />
-                              <label htmlFor={`item-disc-pct-${item.id}`}>%</label>
-                              <input
-                                id={`item-disc-net-${item.id}`}
-                                type="radio"
-                                name={`item-disc-type-${item.id}`}
-                                value="net"
-                                checked={item.discount_type === 'net'}
-                                onChange={() => updateItem(item.id, 'discount_type', 'net')}
-                              />
-                              <label htmlFor={`item-disc-net-${item.id}`}>Flat</label>
-                            </div>
-                            <input
-                              id={`item-disc-value-${item.id}`}
-                              className="input"
-                              type="number"
-                              step="0.01"
-                              min="0"
-                              max={item.discount_type === 'percentage' ? '100' : undefined}
-                              value={item.discount_value}
-                              onChange={(event) => {
-                                keepLineDetailsOpen(item.id);
-                                updateItem(item.id, 'discount_value', event.target.value);
-                              }}
-                              placeholder="0"
-                            />
-                          </div>
-                          {lineError('discount')}
-                          <div className="field field--full">
-                            <label htmlFor={`invoice-description-${item.id}`}>Description (optional)</label>
-                            {/* One row, resizable: an optional note used to open at two rows and
-                                take up more of the line item than the fields that price it. */}
-                            <textarea
-                              id={`invoice-description-${item.id}`}
-                              className="input"
-                              rows={1}
-                              value={item.description}
-                              onChange={(event) => {
-                                keepLineDetailsOpen(item.id);
-                                updateItem(item.id, 'description', event.target.value);
-                              }}
-                              placeholder={tracked ? 'Condition, box number, or item notes' : 'Serial number, batch code, or item notes'}
-                            />
-                          </div>
-                        </>
-                      ) : null}
-                      <div className="line-item__footer">
-                        {!detailsOpen ? (
-                          <LineDetailsToggle
-                            lineNumber={index + 1}
-                            onOpen={() => {
-                              keepLineDetailsOpen(item.id);
-                              setFocusTargetId(`item-disc-value-${item.id}`);
-                            }}
-                          />
-                        ) : null}
-                        <button
-                          type="button"
-                          className="button button--danger button--icon"
-                          onClick={() => removeItem(item.id)}
-                          title={`Remove line item ${index + 1}`}
-                          aria-label={`Remove line item ${index + 1}`}
-                        >
-                          <Trash2 size={15} />
-                        </button>
-                      </div>
                       {tracked ? (
                         <div className="field field--full serial-line" data-blocked={serialBlocked && item.serials.length === 0 ? 'true' : undefined}>
                           <SerialChips
@@ -2300,6 +2280,97 @@ export default function InvoicesPage() {
                             </div>
                           ) : null}
                         </div>
+                      ) : null}
+
+                      <div className="line-item__footer">
+                        <LineDetailsToggle
+                          lineNumber={index + 1}
+                          open={detailsOpen}
+                          inUse={detailsInUse}
+                          controls={`item-disc-value-${item.id}`}
+                          onToggle={() => setLineDetailsOpen(item.id, !detailsOpen)}
+                        />
+                        {/* The rate only: CGST + SGST or IGST is said on the place-of-supply
+                            line and in the totals (#1214). "GST 5%" over the amount on a
+                            phone, a GST and an Amount column wider (#1219). */}
+                        <div className="line-item__price">
+                          <span className="line-item__gst">
+                            <span className="line-item__label">GST</span> <span>{lineGstRate(gstRate)}</span>
+                          </span>
+                          <span className="line-item__amount">
+                            <span className="line-item__label">Amount</span> <strong>{formatCurrency(lineTotal, activeCurrencyCode)}</strong>
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          className="button button--danger button--icon"
+                          onClick={() => removeItem(item.id)}
+                          title={`Remove line item ${index + 1}`}
+                          aria-label={`Remove line item ${index + 1}`}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+
+                      {detailsOpen ? (
+                        <>
+                          <div className="field line-item__discount">
+                            <label htmlFor={`item-disc-value-${item.id}`}>Discount</label>
+                            <div className="line-item__discount-modes">
+                              <input
+                                id={`item-disc-pct-${item.id}`}
+                                type="radio"
+                                name={`item-disc-type-${item.id}`}
+                                value="percentage"
+                                checked={item.discount_type === 'percentage'}
+                                onChange={() => updateItem(item.id, 'discount_type', 'percentage')}
+                              />
+                              <label htmlFor={`item-disc-pct-${item.id}`}>%</label>
+                              <input
+                                id={`item-disc-net-${item.id}`}
+                                type="radio"
+                                name={`item-disc-type-${item.id}`}
+                                value="net"
+                                checked={item.discount_type === 'net'}
+                                onChange={() => updateItem(item.id, 'discount_type', 'net')}
+                              />
+                              <label htmlFor={`item-disc-net-${item.id}`}>Flat</label>
+                            </div>
+                            <input
+                              id={`item-disc-value-${item.id}`}
+                              className="input"
+                              type="number"
+                              inputMode="decimal"
+                              enterKeyHint="next"
+                              step="0.01"
+                              min="0"
+                              max={item.discount_type === 'percentage' ? '100' : undefined}
+                              value={item.discount_value}
+                              onChange={(event) => {
+                                keepLineDetailsOpen(item.id);
+                                updateItem(item.id, 'discount_value', event.target.value);
+                              }}
+                              placeholder="0"
+                            />
+                          </div>
+                          {lineError('discount')}
+                          <div className="field field--full composer-line__description">
+                            <label htmlFor={`invoice-description-${item.id}`}>Description (optional)</label>
+                            {/* One row, resizable: an optional note used to open at two rows and
+                                take up more of the line item than the fields that price it. */}
+                            <textarea
+                              id={`invoice-description-${item.id}`}
+                              className="input"
+                              rows={1}
+                              value={item.description}
+                              onChange={(event) => {
+                                keepLineDetailsOpen(item.id);
+                                updateItem(item.id, 'description', event.target.value);
+                              }}
+                              placeholder={tracked ? 'Condition, box number, or item notes' : 'Serial number, batch code, or item notes'}
+                            />
+                          </div>
+                        </>
                       ) : null}
                     </div>
                   );

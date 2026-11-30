@@ -47,11 +47,23 @@ describe('PricesIncludeGstNote', () => {
 
 describe('LineDetailsToggle', () => {
   it('is a 44px link-button "+ Discount or note" naming its line', () => {
-    const html = renderToString(<LineDetailsToggle lineNumber={2} onOpen={noop} />);
+    const html = renderToString(<LineDetailsToggle lineNumber={2} open={false} onToggle={noop} />);
     expect(html).toContain('link-button link-button--tap');
     expect(html).toContain('aria-label="Discount or note, line 2"');
+    expect(html).toContain('aria-expanded="false"');
     expect(text(html)).toBe('Discount or note');
-    expect(html).toContain('<svg');
+    expect(html).toContain('lucide-plus');
+  });
+
+  it('reads "− Discount or note" when open, and closes unless a value is in use (issue 1219)', () => {
+    const open = renderToString(<LineDetailsToggle lineNumber={1} open onToggle={noop} controls="item-disc-value-4" />);
+    expect(open).toContain('aria-expanded="true"');
+    expect(open).toContain('aria-controls="item-disc-value-4"');
+    expect(open).toContain('lucide-minus');
+    expect(open).not.toContain('disabled');
+    const inUse = renderToString(<LineDetailsToggle lineNumber={1} open inUse onToggle={noop} />);
+    expect(inUse).toContain('disabled');
+    expect(inUse).toContain('title="Clear the discount and the note to hide them"');
   });
 });
 
@@ -103,5 +115,45 @@ describe('composer layout, issue 1214', () => {
 
   it('says "Prices include GST" in the Items header only while it is on', () => {
     expect(source).toMatch(/\{taxInclusive \? \(\s*<PricesIncludeGstNote/);
+  });
+});
+
+describe('composer item line, issue 1219', () => {
+  const source = readFileSync(fileURLToPath(new URL('../InvoicesPageView.tsx', import.meta.url)), 'utf8');
+
+  it('labels the item box "Item N" for screen readers only, with the new placeholder', () => {
+    expect(source).toContain('className="sr-only">Item {index + 1}</label>');
+    expect(source).toContain('placeholder="Search or add an item"');
+    expect(source).not.toMatch(/>Line \{index \+ 1\}</);
+  });
+
+  it('orders a line as item, qty, price, serials, + Discount or note, remove, then discount and note', () => {
+    const line = source.slice(source.indexOf('className={`line-item composer-line'), source.indexOf('{/* Right under the last line'));
+    const order = ['invoice-product-${item.id}', 'invoice-quantity-${item.id}', 'invoice-price-${item.id}', '<SerialChips', '<LineDetailsToggle', 'Remove line item', 'item-disc-pct-${item.id}', 'invoice-description-${item.id}'];
+    const at = order.map((needle) => line.indexOf(needle));
+    at.forEach((index, i) => expect(index, order[i]).toBeGreaterThan(-1));
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+  });
+
+  it('handles Enter on the line, so a line field never submits the bill', () => {
+    expect(source).toContain('onKeyDown={(event) => handleLineKeyDown(event, index)}');
+    expect(source).toMatch(/function handleLineKeyDown[\s\S]*?event\.preventDefault\(\);[\s\S]*?lineEnterAction\(/);
+  });
+
+  it('saves with Ctrl+S through the Create invoice button', () => {
+    expect(source).toContain("registerAction('save_invoice'");
+  });
+
+  it('drops blank lines from both kinds of save and does not require their item', () => {
+    expect(source).toContain('items: linesToSave(items).map(formItemToQuotationLine)');
+    expect(source).toContain('items: linesToSave(items).map((item) => ({');
+    expect(source).toContain('required={!droppedOnSave}');
+  });
+
+  it('remembers "+ Discount or note" from the tap only', () => {
+    const saves = source.match(/updateInvoiceComposerPrefs\(\{ showLineExtras/g) ?? [];
+    expect(saves).toHaveLength(1);
+    expect(source).toMatch(/function setLineDetailsOpen[\s\S]{0,400}updateInvoiceComposerPrefs\(\{ showLineExtras: open \}\)/);
+    expect(source).toContain('setLineDetails(initialLineDetails(prefs.showLineExtras))');
   });
 });
