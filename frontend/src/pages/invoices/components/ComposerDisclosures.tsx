@@ -25,10 +25,13 @@ export function MoreOptionsToggle({ open, hint, onToggle }: { open: boolean; hin
 export function PlaceOfSupplyLine({ code, interstate, onChange }: { code: string; interstate: boolean; onChange: () => void }) {
   return (
     <p className="muted-text composer-pos-line" data-testid="invoice-place-of-supply-line">
-      Place of supply: {placeOfSupplyLineText(code, interstate)} ·{' '}
-      <button type="button" className="link-button composer-pos-line__change" aria-label="Change place of supply" onClick={onChange}>
-        Change
-      </button>
+      Place of supply: {placeOfSupplyLineText(code, interstate)}{' '}
+      <span className="composer-nowrap">
+        ·{' '}
+        <button type="button" className="link-button composer-pos-line__change" aria-label="Change place of supply" onClick={onChange}>
+          Change
+        </button>
+      </span>
     </p>
   );
 }
@@ -37,15 +40,18 @@ export function PlaceOfSupplyLine({ code, interstate, onChange }: { code: string
 export function PricesIncludeGstNote({ onChange }: { onChange: () => void }) {
   return (
     <p className="muted-text composer-items-note" data-testid="invoice-prices-include-gst">
-      {PRICES_INCLUDE_GST_NOTE} ·{' '}
-      <button
-        type="button"
-        className="link-button composer-items-note__change"
-        aria-label="Change whether prices include GST"
-        onClick={onChange}
-      >
-        Change
-      </button>
+      {PRICES_INCLUDE_GST_NOTE}{' '}
+      <span className="composer-nowrap">
+        ·{' '}
+        <button
+          type="button"
+          className="link-button composer-items-note__change"
+          aria-label="Change whether prices include GST"
+          onClick={onChange}
+        >
+          Change
+        </button>
+      </span>
     </p>
   );
 }

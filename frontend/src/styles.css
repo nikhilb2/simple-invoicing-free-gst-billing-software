@@ -772,6 +772,14 @@ input[type='radio'] {
     min-width: 240px;
   }
 
+  /* On 360 px phones the 240 px menu, right-aligned to "?", starts at x=-6.
+     216 keeps it 16 px or more from the left edge (Naina, #1201). */
+  @media (max-width: 380px) {
+    .header-help-menu .action-dropdown__menu {
+      min-width: 216px;
+    }
+  }
+
   .header-help-menu .action-dropdown__item {
     min-height: 48px;
     text-decoration: none;
@@ -781,6 +789,11 @@ input[type='radio'] {
     display: inline-flex;
     flex-shrink: 0;
     color: #25d366;
+  }
+
+  /* #25d366 is 1.85:1 on the white menu; this green is 3.85:1 (icons need 3:1). */
+  :root[data-theme="light"] .header-help-menu__whatsapp {
+    color: #128c7e;
   }
 }
 
@@ -3364,6 +3377,32 @@ a.invoice-row {
 
 .login-card__github {
   justify-self: center;
+}
+
+/* Help on the sign-in pages, for phones only: they have no header help menu and
+   the WhatsApp bubble is hidden below 768px (#1210). */
+.auth-help {
+  display: none;
+}
+
+@media (max-width: 767px) {
+  .auth-help {
+    display: grid;
+    justify-items: center;
+    padding-top: 16px;
+    border-top: 1px solid var(--line);
+  }
+
+  .auth-help .muted-text {
+    margin: 0;
+  }
+
+  .auth-help__links {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 16px;
+  }
 }
 
 .login-hero__title {
@@ -10040,6 +10079,22 @@ a.ledger-chip:focus-visible {
 .composer-items-note .link-button {
   display: inline;
   font-size: inherit;
+}
+
+/* The dot and "Change" never split across lines. */
+.composer-nowrap { white-space: nowrap; }
+
+/* 44px tap target for the inline Change links. The negative margin keeps the
+   line about as tall as before. */
+@media (pointer: coarse), (max-width: 767px) {
+  .composer-pos-line .link-button,
+  .composer-items-note .link-button {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    min-width: 44px;
+    margin: -10px 0;
+  }
 }
 
 /* "Prices include GST · Change" on the right of the Items header. */

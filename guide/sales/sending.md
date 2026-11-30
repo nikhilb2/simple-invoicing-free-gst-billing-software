@@ -77,7 +77,7 @@ Your customer can pay the outstanding balance from any UPI app, and the amount u
 - Revoking the link also stops the QR on PDFs already printed.
 
 ::: warning Payments are not recorded automatically
-The app cannot see UPI payments. When the money arrives, [record a receipt](./cash-bank#record-a-receipt-against-invoices) so the invoice is marked as paid.
+The app cannot see UPI payments. When the money arrives, click **Record payment** in the invoice's preview, or on its card in the [Invoice Feed](./invoice-feed), so the invoice is marked as paid. See [Money received for one bill](./cash-bank#money-received-for-one-bill).
 :::
 
 ## E-way bills

@@ -34,6 +34,7 @@ describe('PlaceOfSupplyLine', () => {
     const igst = renderToString(<PlaceOfSupplyLine code="27" interstate onChange={noop} />);
     expect(text(igst)).toBe('Place of supply: Maharashtra (27) · IGST · Change');
     expect(igst).toContain('aria-label="Change place of supply"');
+    expect(igst).toMatch(/<span class="composer-nowrap">·.*<button[^>]*>Change<\/button><\/span>/);
   });
 });
 
@@ -42,6 +43,7 @@ describe('PricesIncludeGstNote', () => {
     const html = renderToString(<PricesIncludeGstNote onChange={noop} />);
     expect(html).toContain('class="muted-text composer-items-note"');
     expect(text(html)).toBe('Prices include GST · Change');
+    expect(html).toMatch(/<span class="composer-nowrap">·.*<button[^>]*>Change<\/button><\/span>/);
   });
 });
 
