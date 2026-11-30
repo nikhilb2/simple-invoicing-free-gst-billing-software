@@ -1,6 +1,8 @@
 from datetime import datetime, timedelta
 from unittest.mock import patch
 
+from src.services.gst_tax_service import india_today
+
 from tests.api.test_invoice_dues_allocations import (
     _add_inventory,
     _create_invoice,
@@ -15,7 +17,7 @@ def _buckets_by_key(body):
 
 
 def test_dues_ageing_buckets_remaining_amounts(client):
-    today = datetime.utcnow().date()
+    today = india_today()
 
     invoice_numbers = iter(
         [
@@ -146,7 +148,7 @@ def test_dues_ageing_buckets_remaining_amounts(client):
 
 
 def test_dues_ageing_responds_to_ledger_and_search_filters(client):
-    today = datetime.utcnow().date()
+    today = india_today()
 
     invoice_numbers = iter(["INV-535101", "INV-535102", "INV-535103", "INV-535104"])
     with patch(
