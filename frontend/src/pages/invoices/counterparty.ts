@@ -13,10 +13,8 @@ export type Counterparty = {
   missingMessage: string;
   /** Placeholder while the company has none yet. */
   emptyPlaceholder: string;
-  /** The button under the error that opens the quick-add sheet. */
-  addLabel: string;
-  /** The small link beside the field label that opens the quick-add sheet (#976). */
-  newLabel: string;
+  /** One line in the focused, empty dropdown while the company has none yet (#1212). */
+  firstHint: string;
 };
 
 export function counterpartyFor(voucherType: string): Counterparty {
@@ -25,9 +23,8 @@ export function counterpartyFor(voucherType: string): Counterparty {
   return {
     label: supplier ? 'Supplier' : 'Customer',
     noun,
-    missingMessage: `Choose or add a ${noun} first`,
-    emptyPlaceholder: `No ${noun}s yet`,
-    addLabel: `+ Add a ${noun}`,
-    newLabel: `Add ${noun}`,
+    missingMessage: `Choose a ${noun}, or type a new name`,
+    emptyPlaceholder: `Type your ${noun}\u2019s name`,
+    firstHint: `Type a name to add your first ${noun}`,
   };
 }

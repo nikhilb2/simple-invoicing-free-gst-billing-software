@@ -47,9 +47,9 @@ const CUSTOMER: Guide = {
   title: 'Add your customer',
   body: 'Everything you create here is real, so use a real customer if you can.',
   action: {
-    selector: tour('add-customer'),
+    selector: '#invoice-ledger',
     title: 'Add your customer',
-    body: 'Tap Add a customer. You stay on this page.',
+    body: 'Type the name, then tap Create customer. You stay on this page.',
   },
 };
 

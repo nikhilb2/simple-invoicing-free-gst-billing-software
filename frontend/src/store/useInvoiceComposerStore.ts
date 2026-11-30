@@ -13,6 +13,8 @@ type InvoiceComposerStore = {
   setStockShortage: (stockShortage: StockShortage | null) => void;
   selectedLedgerId: string;
   showLedgerCreateModal: boolean;
+  /** Name to prefill in the add-customer sheet, from text typed into the Customer box. */
+  ledgerCreateName: string;
   showProductCreateModal: boolean;
   /** Name to prefill in the quick-add form, from text typed into a line's product box. */
   productCreateName: string;
@@ -25,7 +27,7 @@ type InvoiceComposerStore = {
   feedbackError: string;
   feedbackSuccess: string;
   setSelectedLedgerId: (selectedLedgerId: string) => void;
-  openLedgerCreateModal: () => void;
+  openLedgerCreateModal: (name?: string) => void;
   closeLedgerCreateModal: () => void;
   openProductCreateModal: () => void;
   openProductCreateFromLine: (name: string, lineId: number) => void;
@@ -42,6 +44,7 @@ type InvoiceComposerStore = {
 export const useInvoiceComposerStore = create<InvoiceComposerStore>((set, get) => ({
   selectedLedgerId: '',
   showLedgerCreateModal: false,
+  ledgerCreateName: '',
   showProductCreateModal: false,
   productCreateName: '',
   productCreateLineId: null,
@@ -54,9 +57,10 @@ export const useInvoiceComposerStore = create<InvoiceComposerStore>((set, get) =
   feedbackError: '',
   feedbackSuccess: '',
   setSelectedLedgerId: (selectedLedgerId) => set({ selectedLedgerId }),
-  openLedgerCreateModal: () => {
+  openLedgerCreateModal: (name) => {
     if (get().showLedgerCreateModal) return;
-    set({ showLedgerCreateModal: true });
+    // A click handler passes its event here: only a string is a name.
+    set({ showLedgerCreateModal: true, ledgerCreateName: typeof name === 'string' ? name : '' });
     captureEvent('ledger_quick_create_opened');
   },
   closeLedgerCreateModal: () => set({ showLedgerCreateModal: false }),

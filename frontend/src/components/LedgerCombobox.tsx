@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import api from '../api/client';
 import type { Ledger } from '../types/api';
+import { createOption, enterAction, reachableRows } from './productComboboxCreate';
 
 type LedgerComboboxProps = {
   id: string;
@@ -26,9 +27,24 @@ type LedgerComboboxProps = {
    * would be sent with no ledger. Focus then lands on it with nothing to pick.
    */
   keepEnabledWhenEmpty?: boolean;
+  /**
+   * Opt-in: when nothing matches the typed text, offer `Create <noun> "<text>"`
+   * and call this with the text. Mirrors ProductCombobox. Without it the box
+   * keeps the generic "No ledgers matching" line (Ledgers pages).
+   */
+  onCreateNew?: (name: string) => void;
+  /** What the new record is called in the create option ("customer", "supplier"). */
+  noun?: string;
+  /** Shown as one muted line in the focused, empty dropdown while there are no ledgers at all. */
+  emptyHint?: string;
+  /**
+   * Set true once to focus the box without opening its list (the composer's
+   * desktop autofocus). The caller decides when; this only moves focus.
+   */
+  focusOnce?: boolean;
 };
 
-export default function LedgerCombobox({ id, ledgers, value, onChange, onClear, required, disabled, requiredMessage = 'Pick a ledger from the list.', emptyPlaceholder = 'No ledgers available', keepEnabledWhenEmpty }: LedgerComboboxProps) {
+export default function LedgerCombobox({ id, ledgers, value, onChange, onClear, required, disabled, requiredMessage = 'Pick a ledger from the list.', emptyPlaceholder = 'No ledgers available', keepEnabledWhenEmpty, onCreateNew, noun = 'ledger', emptyHint, focusOnce }: LedgerComboboxProps) {
   const formatLedgerLabel = (ledger: Ledger) => ledger.gst ? `${ledger.name} (${ledger.gst})` : ledger.name;
   const formatSearchText = (ledger: Ledger) => `${ledger.name} ${ledger.gst || ''}`.toLowerCase();
   const selectedLedger = ledgers.find((l) => String(l.id) === value);
@@ -42,6 +58,14 @@ export default function LedgerCombobox({ id, ledgers, value, onChange, onClear, 
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  const skipOpenOnFocus = useRef(false);
+
+  useEffect(() => {
+    if (!focusOnce) return;
+    skipOpenOnFocus.current = true;
+    inputRef.current?.focus();
+    skipOpenOnFocus.current = false;
+  }, [focusOnce]);
 
   const clearServerSearch = useCallback(() => {
     latestRequest.current += 1;
@@ -78,6 +102,19 @@ export default function LedgerCombobox({ id, ledgers, value, onChange, onClear, 
         ? ledgers.filter((l) => formatSearchText(l).includes(query.toLowerCase()))
         : ledgers
     : [];
+
+  const create = open
+    ? createOption({ query, matchCount: suggestions.length, settled: serverResults !== null, canCreate: Boolean(onCreateNew), noun })
+    : null;
+
+  function handleCreate() {
+    if (!create || !onCreateNew) return;
+    clearServerSearch();
+    setOpen(false);
+    setActiveIndex(-1);
+    setSearching(false);
+    onCreateNew(create.name);
+  }
 
   function handleInputChange(e: React.ChangeEvent<HTMLInputElement>) {
     const val = e.target.value;
@@ -123,15 +160,15 @@ export default function LedgerCombobox({ id, ledgers, value, onChange, onClear, 
     }
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setActiveIndex((i) => Math.min(i + 1, suggestions.length - 1));
+      setActiveIndex((i) => Math.min(i + 1, reachableRows(suggestions.length, Boolean(create)) - 1));
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       setActiveIndex((i) => Math.max(i - 1, 0));
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      if (activeIndex >= 0 && suggestions[activeIndex]) {
-        handleSelect(suggestions[activeIndex]);
-      }
+      const action = enterAction(activeIndex, suggestions.length, Boolean(create));
+      if (action === 'select') handleSelect(suggestions[activeIndex]);
+      else if (action === 'create') handleCreate();
     } else if (e.key === 'Escape') {
       clearServerSearch();
       setOpen(false);
@@ -193,7 +230,7 @@ export default function LedgerCombobox({ id, ledgers, value, onChange, onClear, 
         aria-activedescendant={activeIndex >= 0 ? `${id}-option-${activeIndex}` : undefined}
         value={query}
         onChange={handleInputChange}
-        onFocus={() => { setOpen(true); setSearching(false); inputRef.current?.select(); }}
+        onFocus={() => { if (!skipOpenOnFocus.current) setOpen(true); setSearching(false); inputRef.current?.select(); }}
         onKeyDown={handleKeyDown}
         placeholder={ledgers.length === 0 ? emptyPlaceholder : 'Search by name or GSTIN…'}
         required={required}
@@ -257,7 +294,7 @@ export default function LedgerCombobox({ id, ledgers, value, onChange, onClear, 
           ))}
         </ul>
       )}
-      {open && suggestions.length === 0 && searching && query.trim() !== '' && (
+      {open && suggestions.length === 0 && query.trim() === '' && ledgers.length === 0 && emptyHint && (
         <div
           style={{
             position: 'absolute',
@@ -273,7 +310,56 @@ export default function LedgerCombobox({ id, ledgers, value, onChange, onClear, 
             fontSize: '0.9em',
           }}
         >
-          No ledgers matching "{query}"
+          {emptyHint}
+        </div>
+      )}
+      {open && suggestions.length === 0 && (create || (searching && query.trim() !== '')) && (
+        <div
+          style={{
+            position: 'absolute',
+            top: '100%',
+            left: 0,
+            right: 0,
+            zIndex: 50,
+            border: '1px solid var(--border)',
+            borderRadius: '6px',
+            background: 'var(--surface)',
+            overflow: 'hidden',
+          }}
+        >
+          <div
+            style={{
+              padding: '8px 12px',
+              color: 'var(--text-muted)',
+              fontSize: '0.9em',
+              borderBottom: create ? '1px solid var(--border)' : undefined,
+            }}
+          >
+            No {onCreateNew ? `${noun}s` : 'ledgers'} matching "{query}"
+          </div>
+          {create && (
+            <ul ref={listRef} id={listboxId} role="listbox" style={{ margin: 0, padding: 0, listStyle: 'none' }}>
+              <li
+                id={`${id}-option-0`}
+                role="option"
+                aria-selected={activeIndex === 0}
+                onMouseDown={(e) => { e.preventDefault(); handleCreate(); }}
+                style={{
+                  padding: '8px 12px',
+                  minHeight: 44,
+                  boxSizing: 'border-box',
+                  display: 'flex',
+                  alignItems: 'center',
+                  cursor: 'pointer',
+                  fontWeight: 600,
+                  background: activeIndex === 0 ? 'var(--accent)' : 'transparent',
+                  color: activeIndex === 0 ? 'var(--on-accent)' : 'var(--accent)',
+                }}
+              >
+                + {create.label}
+              </li>
+            </ul>
+          )}
         </div>
       )}
     </div>
