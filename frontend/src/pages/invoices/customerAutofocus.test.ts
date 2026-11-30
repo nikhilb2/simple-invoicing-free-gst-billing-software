@@ -8,6 +8,7 @@ const ok: CustomerAutofocusFacts = {
   customerChosen: false,
   urlBlocks: false,
   walkthroughRunning: false,
+  scanFirst: false,
   dialogOpen: false,
   alreadyDone: false,
 };
@@ -25,6 +26,7 @@ describe('shouldAutofocusCustomer', () => {
     ['a customer already chosen', { customerChosen: true }],
     ['the URL asks for something else', { urlBlocks: true }],
     ['the walkthrough is running', { walkthroughRunning: true }],
+    ['the scan bar is on the page (serial-tracked products)', { scanFirst: true }],
     ['a sheet or dialog is open', { dialogOpen: true }],
     ['focus was already set once', { alreadyDone: true }],
   ] as const)('does not focus: %s', (_name, change) => {
