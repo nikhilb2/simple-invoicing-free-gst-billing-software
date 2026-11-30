@@ -82,7 +82,7 @@ export function FirstItemButton({ id, onClick }: { id: string; onClick: () => vo
 
 /** Under the Customer box, only while the company has no customer (#1212). The first item is added on Line 1. */
 export function FirstCustomerHint() {
-  return <p className="field-hint" data-testid="invoice-first-customer-hint">{FIRST_CUSTOMER_TEXT}</p>;
+  return <small className="field-hint" data-testid="invoice-first-customer-hint">{FIRST_CUSTOMER_TEXT}</small>;
 }
 
 /** On Quotations, until the company has an invoice. */
