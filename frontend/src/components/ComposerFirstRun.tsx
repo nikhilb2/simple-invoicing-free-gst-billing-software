@@ -80,20 +80,9 @@ export function FirstItemButton({ id, onClick }: { id: string; onClick: () => vo
   );
 }
 
-/** Under Customer, only while there is no customer. The first item is added on Line 1. */
-export function FirstCustomerBox({ onAdd }: { onAdd: () => void }) {
-  return (
-    <div className="empty-state stack composer-first-run" data-testid="invoice-first-run">
-      <strong>Add your first customer</strong>
-      <p className="muted-text" style={{ margin: 0 }}>{FIRST_CUSTOMER_TEXT}</p>
-      <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
-        <button type="button" className="button button--primary" data-tour="add-customer" onClick={onAdd}>
-          <Plus size={13} />
-          Add a customer
-        </button>
-      </div>
-    </div>
-  );
+/** Under the Customer box, only while the company has no customer (#1212). The first item is added on Line 1. */
+export function FirstCustomerHint() {
+  return <small className="field-hint" data-testid="invoice-first-customer-hint">{FIRST_CUSTOMER_TEXT}</small>;
 }
 
 /** On Quotations, until the company has an invoice. */

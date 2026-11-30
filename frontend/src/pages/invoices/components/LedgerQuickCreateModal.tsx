@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent, type Ref } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type Ref } from 'react';
 import ModalCloseButton from '../../../components/ModalCloseButton';
 import GstinInput from '../../../components/GstinInput';
 import { useQueryClient } from '@tanstack/react-query';
@@ -88,6 +88,7 @@ export default function LedgerQuickCreateModal({ voucherType = 'sales' }: { vouc
   const queryClient = useQueryClient();
   const showLedgerCreateModal = useInvoiceComposerStore((state) => state.showLedgerCreateModal);
   const closeLedgerCreateModal = useInvoiceComposerStore((state) => state.closeLedgerCreateModal);
+  const ledgerCreateName = useInvoiceComposerStore((state) => state.ledgerCreateName);
   const setSelectedLedgerId = useInvoiceComposerStore((state) => state.setSelectedLedgerId);
   const setFeedbackSuccess = useInvoiceComposerStore((state) => state.setFeedbackSuccess);
   const [ledgerForm, setLedgerForm] = useState<LedgerCreate>(createInitialLedgerForm());
@@ -109,6 +110,18 @@ export default function LedgerQuickCreateModal({ voucherType = 'sales' }: { vouc
       closeLedgerCreateModal();
     }
   });
+
+  /* "Create customer" in the Customer box opens the sheet with the typed name
+     filled in and the cursor after it, so typing carries on. */
+  useEffect(() => {
+    if (!showLedgerCreateModal || !ledgerCreateName) return;
+    setLedgerForm((form) => ({ ...form, name: ledgerCreateName }));
+    const frame = requestAnimationFrame(() => {
+      const input = nameInput.current;
+      if (input && document.activeElement === input) input.setSelectionRange(input.value.length, input.value.length);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [showLedgerCreateModal, ledgerCreateName]);
 
   function resetForm() {
     setLedgerForm(createInitialLedgerForm());

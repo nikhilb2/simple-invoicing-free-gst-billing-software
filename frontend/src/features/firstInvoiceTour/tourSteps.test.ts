@@ -117,7 +117,7 @@ describe('the steps', () => {
   });
 
   test('uses the agreed words for the step texts', () => {
-    expect(guideFor(EMPTY).action?.body).toBe('Tap Add a customer. You stay on this page.');
+    expect(guideFor(EMPTY).action?.body).toBe('Type the name, then tap Create customer. You stay on this page.');
     expect(guideFor({ ...EMPTY, ledgerFormOpen: true }).action?.body).toBe('Tap Save. You can add phone and address later.');
     expect(guideFor({ ...READY, stockShortage: true }).action?.body).toBe('Not enough in stock for this bill. Tap here to add it. Your bill stays as it is.');
     expect(guideFor(READY).action?.body).toBe('Tap Create invoice. This saves a real bill.');

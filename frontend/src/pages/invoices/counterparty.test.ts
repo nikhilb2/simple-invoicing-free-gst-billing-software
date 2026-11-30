@@ -6,10 +6,10 @@ describe('counterpartyFor', () => {
     for (const type of ['sales', 'quotation', 'proforma', 'receipt']) {
       const c = counterpartyFor(type);
       expect(c.label).toBe('Customer');
-      expect(c.missingMessage).toBe('Choose or add a customer first');
-      expect(c.emptyPlaceholder).toBe('No customers yet');
-      expect(c.addLabel).toBe('+ Add a customer');
-      expect(c.newLabel).toBe('Add customer');
+      expect(c.noun).toBe('customer');
+      expect(c.missingMessage).toBe('Choose a customer, or type a new name');
+      expect(c.emptyPlaceholder).toBe('Type your customer\u2019s name');
+      expect(c.firstHint).toBe('Type a name to add your first customer');
     }
   });
 
@@ -17,10 +17,10 @@ describe('counterpartyFor', () => {
     for (const type of ['purchase', 'payment']) {
       const c = counterpartyFor(type);
       expect(c.label).toBe('Supplier');
-      expect(c.missingMessage).toBe('Choose or add a supplier first');
-      expect(c.emptyPlaceholder).toBe('No suppliers yet');
-      expect(c.addLabel).toBe('+ Add a supplier');
-      expect(c.newLabel).toBe('Add supplier');
+      expect(c.noun).toBe('supplier');
+      expect(c.missingMessage).toBe('Choose a supplier, or type a new name');
+      expect(c.emptyPlaceholder).toBe('Type your supplier\u2019s name');
+      expect(c.firstHint).toBe('Type a name to add your first supplier');
     }
   });
 });

@@ -5,7 +5,8 @@ import {
   BILL_TYPE_HINT,
   BillTypeRow,
   FIRST_ITEM_HINT,
-  FirstCustomerBox,
+  FIRST_CUSTOMER_TEXT,
+  FirstCustomerHint,
   FirstItemButton,
   QuotationsFirstRunNote,
   VoucherTypeSelect,
@@ -62,16 +63,15 @@ describe('FirstItemButton', () => {
   });
 });
 
-describe('FirstCustomerBox', () => {
-  it('covers only the customer, with no product button', () => {
-    const html = renderToString(<FirstCustomerBox onAdd={noop} />);
-    expect(html).toContain('data-testid="invoice-first-run"');
-    expect(html).toContain('Add your first customer');
+describe('FirstCustomerHint', () => {
+  it('is a plain hint under the Customer box, with no button and no box', () => {
+    const html = renderToString(<FirstCustomerHint />);
+    expect(html).toContain('class="field-hint"');
     expect(html).toContain('Only the name is needed. Phone, address and GSTIN can come later.');
-    expect(html).toContain('data-tour="add-customer"');
-    expect(html).toContain('Add a customer');
-    expect(html).not.toContain('add-product');
-    expect(html).not.toContain('Add a product');
+    expect(FIRST_CUSTOMER_TEXT).toBe('Only the name is needed. Phone, address and GSTIN can come later.');
+    expect(html).not.toContain('<button');
+    expect(html).not.toContain('Add your first customer');
+    expect(html).not.toContain('add-customer');
   });
 });
 

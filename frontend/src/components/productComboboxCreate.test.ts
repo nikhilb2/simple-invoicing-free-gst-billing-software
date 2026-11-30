@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createOption, labelForValueChange } from './productComboboxCreate';
+import { createOption, enterAction, labelForValueChange, reachableRows } from './productComboboxCreate';
 
 const base = { query: 'Assam Tea', matchCount: 0, settled: true, canCreate: true };
 
@@ -22,6 +22,29 @@ describe('createOption', () => {
   });
   it('offers nothing when the caller did not opt in', () => {
     expect(createOption({ ...base, canCreate: false })).toBeNull();
+  });
+});
+
+describe('createOption with a noun', () => {
+  it('names a customer or supplier in the label', () => {
+    expect(createOption({ ...base, query: 'Ravi', noun: 'customer' })).toEqual({ name: 'Ravi', label: 'Create customer "Ravi"' });
+    expect(createOption({ ...base, query: 'Ravi', noun: 'supplier' })?.label).toBe('Create supplier "Ravi"');
+  });
+});
+
+describe('keyboard on the create option', () => {
+  it('lets ArrowDown reach the one create option when nothing matches', () => {
+    expect(reachableRows(0, true)).toBe(1);
+    expect(reachableRows(0, false)).toBe(0);
+    expect(reachableRows(3, false)).toBe(3);
+  });
+  it('Enter on the highlighted create option creates; with no highlight it does nothing', () => {
+    expect(enterAction(0, 0, true)).toBe('create');
+    expect(enterAction(-1, 0, true)).toBe('none');
+    expect(enterAction(0, 0, false)).toBe('none');
+  });
+  it('Enter on a match selects it', () => {
+    expect(enterAction(1, 3, false)).toBe('select');
   });
 });
 
