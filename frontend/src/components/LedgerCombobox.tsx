@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import api from '../api/client';
 import type { Ledger } from '../types/api';
+import { focusLeftCombobox } from './comboboxFocus';
 import { createOption, enterAction, reachableRows } from './productComboboxCreate';
 
 type LedgerComboboxProps = {
@@ -220,7 +221,18 @@ export default function LedgerCombobox({ id, ledgers, value, onChange, onClear, 
   }
 
   return (
-    <div ref={containerRef} className="combobox" style={{ position: 'relative' }}>
+    <div ref={containerRef} className="combobox" style={{ position: 'relative' }}
+      onBlur={(e) => {
+        // Tab or Shift+Tab into another box: close the list. A mouse pick keeps
+        // focus in the input (options preventDefault on mousedown), so it is
+        // not affected, and the typed text is left as it is.
+        if (!focusLeftCombobox(containerRef.current, e.relatedTarget)) return;
+        clearServerSearch();
+        setOpen(false);
+        setSearching(false);
+        setActiveIndex(-1);
+      }}
+    >
       <input
         ref={inputRef}
         id={id}
