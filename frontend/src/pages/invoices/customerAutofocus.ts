@@ -27,6 +27,8 @@ export type CustomerAutofocusFacts = {
   customerChosen: boolean;
   urlBlocks: boolean;
   walkthroughRunning: boolean;
+  /** The scan bar is on the page: it takes the caret on load, so the first scan is not lost. */
+  scanFirst: boolean;
   /** Any sheet or dialog is open. */
   dialogOpen: boolean;
   /** Focus was already set (or deliberately skipped) once. */
@@ -40,6 +42,7 @@ export function shouldAutofocusCustomer(facts: CustomerAutofocusFacts): boolean 
     && !facts.customerChosen
     && !facts.urlBlocks
     && !facts.walkthroughRunning
+    && !facts.scanFirst
     && !facts.dialogOpen
     && !facts.alreadyDone;
 }
