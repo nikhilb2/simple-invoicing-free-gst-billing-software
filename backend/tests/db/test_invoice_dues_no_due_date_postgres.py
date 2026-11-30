@@ -25,6 +25,7 @@ from src.core.config import settings
 from src.db.session import get_db
 from src.models.financial_year import FinancialYear
 from src.models.user import User, UserRole
+from src.services.gst_tax_service import india_today
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "api"))
 import test_tenant_isolation as iso  # noqa: E402
@@ -66,7 +67,7 @@ def client(clean_rls_db, monkeypatch):
         # year so these ageing cases can cross the current year's boundary.
         with clean_rls_db.OwnerSession() as owner:
             financial_year = owner.query(FinancialYear).one()
-            today = date.today()
+            today = india_today()
             financial_year.start_date = date(today.year - 1, 1, 1)
             financial_year.end_date = date(today.year + 1, 12, 31)
             owner.commit()
@@ -87,7 +88,7 @@ def product(client):
 
 
 def _days_ago(days: int) -> str:
-    return (date.today() - timedelta(days=days)).isoformat()
+    return (india_today() - timedelta(days=days)).isoformat()
 
 
 def _invoice(client, ledger, product, *, invoice_date, due_date=None, voucher_type="sales"):
@@ -263,7 +264,7 @@ def test_real_due_dates_behave_as_before_and_mix_by_effective_date(client, custo
     real_past = _invoice(client, customer, product, invoice_date=_days_ago(90), due_date=_days_ago(5))
     real_future = _invoice(
         client, customer, product, invoice_date=_days_ago(90),
-        due_date=(date.today() + timedelta(days=5)).isoformat(),
+        due_date=(india_today() + timedelta(days=5)).isoformat(),
     )
     no_date_old = _invoice(client, customer, product, invoice_date=_days_ago(10))
     no_date_today = _invoice(client, customer, product, invoice_date=_days_ago(0))
