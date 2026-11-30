@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const config = vi.hoisted(() => ({
   value: { password_signup_enabled: true, password_reset_enabled: true, providers: [{ id: 'google', name: 'Google' }], isLoading: false },
@@ -8,6 +8,7 @@ const config = vi.hoisted(() => ({
 vi.mock('../hooks/useAuthConfig', () => ({ useAuthConfig: () => config.value }));
 
 import RegisterPage from './RegisterPage';
+import { PENDING_CHECK_EMAIL_KEY } from '../utils/checkEmail';
 
 function render(entry = '/register') {
   return renderToStaticMarkup(
@@ -79,5 +80,30 @@ describe('RegisterPage', () => {
     const html = render('/register?next=%2F%2Fevil.com');
     expect(html).toContain('href="/login"');
     expect(html).not.toContain('evil.com');
+  });
+
+  describe('after a reload', () => {
+    function stubSession(value: string | null) {
+      vi.stubGlobal('window', {
+        sessionStorage: { getItem: () => value, setItem: vi.fn(), removeItem: vi.fn() },
+      });
+    }
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('shows Check your email again for an address sent within 24 hours', () => {
+      stubSession(JSON.stringify({ email: 'a@example.com', sentAt: Date.now() - 60_000 }));
+      const html = render();
+      expect(html).toContain('Check your email');
+      expect(html).toContain('<p class="sent-address">a@example.com</p>');
+      expect(html).not.toContain('<form');
+    });
+
+    it('shows the form when the saved state is older than 24 hours or absent', () => {
+      stubSession(JSON.stringify({ email: 'a@example.com', sentAt: Date.now() - 25 * 3600_000 }));
+      expect(render()).toContain('<form');
+      stubSession(null);
+      expect(render()).toContain('<form');
+      expect(PENDING_CHECK_EMAIL_KEY).toBeTruthy();
+    });
   });
 });

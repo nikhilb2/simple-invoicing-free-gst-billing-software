@@ -9,17 +9,20 @@ import OAuthButtons from '../components/OAuthButtons';
 import { suggestEmailDomain } from '../utils/emailDomainSuggestion';
 import CheckEmailNotice from '../components/CheckEmailNotice';
 import StatusToasts from '../components/StatusToasts';
+import { clearPendingCheckEmail, loadPendingCheckEmail, savePendingCheckEmail } from '../utils/checkEmail';
 
 const SIGN_IN_LINK_STYLE = { fontWeight: 700, textDecoration: 'underline', color: 'var(--accent)' } as const;
 
 export default function RegisterPage() {
   const [fullName, setFullName] = useState('');
-  const [email, setEmail] = useState('');
+  // A reload within 24 h in the same tab brings the "Check your email" screen back.
+  const [pendingEmail] = useState(() => loadPendingCheckEmail());
+  const [email, setEmail] = useState(pendingEmail ?? '');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [emailSuggestion, setEmailSuggestion] = useState<string | null>(null);
-  const [submittedEmail, setSubmittedEmail] = useState<string | null>(null);
+  const [submittedEmail, setSubmittedEmail] = useState<string | null>(pendingEmail);
   const emailInputRef = useRef<HTMLInputElement>(null);
   const [focusEmail, setFocusEmail] = useState(false);
   const config = useAuthConfig();
@@ -41,6 +44,7 @@ export default function RegisterPage() {
   function onChangeAddress() {
     setError('');
     setSuccess('');
+    clearPendingCheckEmail();
     setSubmittedEmail(null);
     setFocusEmail(true);
   }
@@ -53,6 +57,7 @@ export default function RegisterPage() {
       await registerAccount({ email: email.trim(), full_name: fullName.trim() });
       // The API answers the same whether or not the address was already
       // registered, so this screen must not claim an account was created.
+      savePendingCheckEmail(email.trim());
       setSubmittedEmail(email.trim());
     } catch (err) {
       setError(authErrorMessage(err, 'Unable to create the account'));
