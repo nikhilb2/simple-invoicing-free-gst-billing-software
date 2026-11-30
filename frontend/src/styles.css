@@ -10127,8 +10127,9 @@ a.ledger-chip:focus-visible {
 /* Its label is visually hidden, so the box is the whole cell. */
 .line-item > .field.composer-line__product { grid-template-rows: auto; gap: 0; }
 .composer-line > .line-item__error--product { grid-column: 1 / -1; grid-row: 2; margin-top: 4px; }
-.composer-line > .composer-line__qty { grid-column: 1; grid-row: 3; margin-top: 8px; }
-.composer-line > .composer-line__price { grid-column: 2; grid-row: 3; margin-top: 8px; }
+/* 16px under the item box, as in the mockup (218px for a plain line). */
+.composer-line > .composer-line__qty { grid-column: 1; grid-row: 3; margin-top: 16px; }
+.composer-line > .composer-line__price { grid-column: 2; grid-row: 3; margin-top: 16px; }
 .composer-line > .line-item__error--quantity { grid-column: 1; grid-row: 4; margin-top: 4px; }
 .composer-line > .line-item__error--price { grid-column: 2; grid-row: 4; margin-top: 4px; }
 .composer-line > .serial-line { grid-column: 1 / -1; grid-row: 5; margin-top: 8px; }
