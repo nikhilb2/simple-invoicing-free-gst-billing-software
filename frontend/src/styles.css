@@ -790,6 +790,11 @@ input[type='radio'] {
     flex-shrink: 0;
     color: #25d366;
   }
+
+  /* #25d366 is 1.85:1 on the white menu; this green is 3.85:1 (icons need 3:1). */
+  :root[data-theme="light"] .header-help-menu__whatsapp {
+    color: #128c7e;
+  }
 }
 
 .theme-toggle {
