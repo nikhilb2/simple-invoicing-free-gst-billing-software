@@ -70,12 +70,14 @@ test.describe('Invoices', () => {
     const ledgerName = `QuickLedger-${Date.now().toString(36)}`;
 
     await clickNavLink(page, '/invoices');
-    await page.getByRole('button', { name: 'Add customer', exact: true }).click();
+    // #1212: no add buttons; the Customer box offers `+ Create customer "<name>"`.
+    await page.locator('#invoice-ledger').fill(ledgerName);
+    await page.getByRole('option', { name: `+ Create customer "${ledgerName}"` }).click();
 
     const modal = page.getByRole('dialog', { name: 'Add customer', exact: true });
     await expect(modal).toBeVisible();
 
-    await modal.locator('#modal-ledger-name').fill(ledgerName);
+    await expect(modal.locator('#modal-ledger-name')).toHaveValue(ledgerName);
     // The short sheet only requires a name; the extra details stay collapsed.
     await expect(modal.locator('#modal-ledger-address')).toBeHidden();
     await modal.getByRole('button', { name: 'Save customer', exact: true }).click();
