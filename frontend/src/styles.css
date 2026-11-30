@@ -10754,8 +10754,16 @@ a.ledger-chip:focus-visible {
 }
 
 @media (min-width: 768px) {
-  .bills-due__row {
+  /* One set of columns for every row (subgrid), so Create bill lines up from row to
+     row even when "Skip October" and "Skip November" differ in width (#1229 review). */
+  .bills-due__list {
     grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+
+  .bills-due__row {
+    grid-column: 1 / -1;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-columns: subgrid;
     align-items: center;
     gap: 16px;
   }

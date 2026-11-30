@@ -212,10 +212,10 @@ def apply_repeat_on_update(
     if next_date is None:
         next_date = first_due_date(bill_date, repeat.day)
     elif repeat.day != invoice.repeat_day:
-        # The new day in the same month as the current next date; a day that has
-        # already passed goes to the month after.
-        moved = day_in_month(next_date.year, next_date.month, repeat.day)
-        next_date = moved if moved >= india_today() else month_after(moved, repeat.day)
+        # The new day in the same month as the current next date, even when that
+        # day has already passed: then the bill is due now. Pushing it to the month
+        # after would skip a month's bill (#1229 review).
+        next_date = day_in_month(next_date.year, next_date.month, repeat.day)
     set_repeat(invoice, repeat.day, repeat.until, within_until(next_date, repeat.until))
 
 

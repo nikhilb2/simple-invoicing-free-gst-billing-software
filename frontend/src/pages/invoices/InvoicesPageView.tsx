@@ -38,6 +38,7 @@ import {
   repeatNotice,
   repeatSavedNote,
   repeatUntilProblem,
+  scrollComposerToTop,
   type RepeatSource,
 } from '../../utils/invoiceRepeat';
 import { EMPTY_TCS_FORM, buildTcsPayload, effectiveTcsRate, findTcsSection, reconcileTcsSection, tcsFormForCopy, tcsFormFromDocument, tcsFormOnBuyerChange, tcsTotalsInput, type TcsFormState } from './tcsForm';
@@ -485,7 +486,10 @@ export default function InvoicesPage() {
     const repeatId = searchParams.get('repeat');
     if (!repeatId || editingInvoiceId) return;
     fetchInvoiceById(Number(repeatId))
-      .then(startRepeatingInvoice)
+      .then((invoice) => {
+        startRepeatingInvoice(invoice);
+        scrollComposerToTop();
+      })
       .catch(() => setError('Unable to load this bill to repeat.'));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);

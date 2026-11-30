@@ -183,3 +183,17 @@ export function repeatControlShown(voucherType: string, converting: boolean): bo
 export function withCancelRepeatLine(message: string, repeats: boolean): string {
   return repeats ? `${message} ${CANCEL_STOPS_REPEAT}` : message;
 }
+
+type ScrollWindow = Pick<Window, 'scrollTo' | 'requestAnimationFrame'>;
+
+/**
+ * Open the composer at the top once a "Create bill" copy has loaded, so the notice and
+ * Customer are on the first screen. The page would otherwise keep the scroll position
+ * of the Invoice Feed it came from (#1229 review; the app-wide fix is #1231). Scrolls
+ * now and again after the next paint, in case the prefill moves focus.
+ */
+export function scrollComposerToTop(win: ScrollWindow | undefined = typeof window === 'undefined' ? undefined : window): void {
+  if (!win) return;
+  win.scrollTo(0, 0);
+  win.requestAnimationFrame(() => win.scrollTo(0, 0));
+}

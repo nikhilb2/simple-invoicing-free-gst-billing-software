@@ -420,12 +420,26 @@ def test_an_edit_that_changes_the_day_keeps_the_month(client, setup, today):
     assert res.json()["repeat_next_date"] == "2026-12-15"
 
 
-def test_an_edit_to_a_day_already_passed_goes_to_the_month_after(client, setup, today):
+def test_an_edit_to_a_day_already_passed_keeps_the_month_and_is_due(client, setup, today):
     bill = _create(client, setup, on="2026-11-20", repeat={"day": 20})  # next 20 Dec
     today.set(date(2026, 12, 10))
     res = _put(client, setup, bill["id"], on="2026-11-20", repeat={"day": 5})
     assert res.status_code == 200, res.text
-    assert res.json()["repeat_next_date"] == "2027-01-05"
+    assert res.json()["repeat_next_date"] == "2026-12-05"
+    assert bill["id"] in _due_ids(client)
+
+
+@pytest.mark.parametrize("new_day, expected, due", [
+    (1, "2026-12-01", True),    # already passed on 2 Dec: due now, December is not skipped
+    (20, "2026-12-20", False),  # still ahead: same month
+])
+def test_a_day_change_never_skips_a_month(client, setup, today, new_day, expected, due):
+    bill = _create(client, setup, on="2026-11-15", repeat={"day": 15})  # next 15 Dec
+    today.set(date(2026, 12, 2))
+    res = _put(client, setup, bill["id"], on="2026-11-15", repeat={"day": new_day})
+    assert res.status_code == 200, res.text
+    assert res.json()["repeat_next_date"] == expected
+    assert (bill["id"] in _due_ids(client)) is due
 
 
 def test_an_edit_with_a_stop_date_before_the_bill_is_a_400(client, setup, today):

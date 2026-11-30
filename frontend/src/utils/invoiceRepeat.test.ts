@@ -17,6 +17,7 @@ import {
   repeatNotice,
   repeatSavedNote,
   repeatUntilProblem,
+  scrollComposerToTop,
   skippedToast,
   stopDialogBody,
   stoppedToast,
@@ -131,5 +132,24 @@ describe('the chip and the cancel dialog', () => {
   it('adds a line to the cancel dialog of a bill that repeats', () => {
     expect(withCancelRepeatLine('Cancel INV-1?', true)).toBe('Cancel INV-1? It also stops repeating every month.');
     expect(withCancelRepeatLine('Cancel INV-1?', false)).toBe('Cancel INV-1?');
+  });
+});
+
+describe('scrollComposerToTop', () => {
+  it('scrolls to the top now and again after the next paint', () => {
+    const calls: Array<[number, number]> = [];
+    const frames: Array<() => void> = [];
+    const win = {
+      scrollTo: ((x: number, y: number) => { calls.push([x, y]); }) as Window['scrollTo'],
+      requestAnimationFrame: ((cb: FrameRequestCallback) => { frames.push(() => cb(0)); return 1; }) as Window['requestAnimationFrame'],
+    };
+    scrollComposerToTop(win);
+    expect(calls).toEqual([[0, 0]]);
+    frames.forEach((run) => run());
+    expect(calls).toEqual([[0, 0], [0, 0]]);
+  });
+
+  it('does nothing without a window', () => {
+    expect(() => scrollComposerToTop(undefined)).not.toThrow();
   });
 });
