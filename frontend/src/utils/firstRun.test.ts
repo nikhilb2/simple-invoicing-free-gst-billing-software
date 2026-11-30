@@ -16,7 +16,7 @@ describe('isFirstRun', () => {
 });
 
 describe('hasComposerDocumentParam', () => {
-  it.each(['new', 'edit', 'duplicate', 'edit_quotation', 'from_quotation', 'from_challan'])('%s picks a document', (key) => {
+  it.each(['new', 'edit', 'duplicate', 'repeat', 'edit_quotation', 'from_quotation', 'from_challan'])('%s picks a document', (key) => {
     expect(hasComposerDocumentParam(new URLSearchParams(`${key}=1`))).toBe(true);
   });
 

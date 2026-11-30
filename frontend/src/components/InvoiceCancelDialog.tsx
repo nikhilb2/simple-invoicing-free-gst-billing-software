@@ -6,6 +6,7 @@ import StatusToasts from './StatusToasts';
 import { useInvoiceCancelStore } from '../store/useInvoiceCancelStore';
 import { invoiceQueryKeys } from '../features/invoices/queryKeys';
 import { invoiceCancelConfirmMessage, invoiceToastMessage } from '../utils/invoiceToast';
+import { withCancelRepeatLine } from '../utils/invoiceRepeat';
 
 export default function InvoiceCancelDialog() {
   const {
@@ -14,6 +15,7 @@ export default function InvoiceCancelDialog() {
     pendingCancelLines,
     pendingCancelProducts,
     pendingCancelVoucherType,
+    pendingCancelRepeats,
     dismissCancel,
   } = useInvoiceCancelStore();
   const queryClient = useQueryClient();
@@ -51,12 +53,12 @@ export default function InvoiceCancelDialog() {
       {pendingCancelId !== null && (
         <ConfirmDialog
           title="Cancel invoice"
-          message={invoiceCancelConfirmMessage({
+          message={withCancelRepeatLine(invoiceCancelConfirmMessage({
             number: label,
             voucherType: pendingCancelVoucherType,
             lines: pendingCancelLines,
             products: pendingCancelProducts,
-          })}
+          }), pendingCancelRepeats)}
           confirmText="Cancel invoice"
           onConfirm={handleConfirm}
           onCancel={dismissCancel}

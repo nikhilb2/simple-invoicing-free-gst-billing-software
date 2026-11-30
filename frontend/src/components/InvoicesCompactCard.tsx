@@ -3,6 +3,7 @@ import type { Invoice } from '../types/api';
 import formatCurrency, { plural } from '../utils/formatting';
 import { formatInvoiceDateLabel } from '../utils/invoiceDueDate.ts';
 import OverdueBadge from './OverdueBadge';
+import RepeatChip from './RepeatChip';
 import { canRecordPayment } from '../utils/invoicePayment';
 
 interface InvoicesCompactCardProps {
@@ -47,6 +48,7 @@ interface InvoicesCompactCardProps {
                   Cancelled
                 </span>
               )}
+              <RepeatChip invoice={invoice} />
                 <span className={`invoice-type-badge invoice-type-badge--${invoice.voucher_type}`}>
                 {isCredit ? 'Purchase' : 'Sales'}
               </span>

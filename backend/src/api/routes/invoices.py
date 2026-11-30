@@ -26,9 +26,11 @@ from src.models.product_serial import ProductSerial
 from src.models.user import User
 from src.schemas.invoice import (
     DuesAgeingOut,
+    DueToRepeatOut,
     InvoiceCreate,
     InvoiceItemCreate,
     InvoiceOut,
+    InvoiceRepeatOut,
     PaginatedInvoiceOut,
 )
 from src.api.deps import get_active_company, get_current_user
@@ -50,6 +52,7 @@ from src.services.pdf_templates import (
 )
 from src.services.invoice_cancellation import cancel_invoice_record
 from src.services.invoice_creation import create_invoice_record
+from src.services import invoice_repeat
 from src.services.invoice_processor import InvoiceProcessor, detach_cancelled_credit_notes, invoice_has_credit_notes
 from src.services.delivery_challan import (
     close_challan_after_invoice_restored,
@@ -174,6 +177,9 @@ def create_invoice(
 ):
     try:
         active_fy = get_active_fy(db, company_id=active_company.id)
+        # Before the invoice and its stock: the source bill's row lock is what
+        # makes two saves of one "Create bill" end in one bill and a 409 (#1225).
+        repeat_source = invoice_repeat.check_repeat_on_create(db, payload, active_company.id)
         invoice, warnings = create_invoice_record(
             db,
             payload,
@@ -181,6 +187,7 @@ def create_invoice(
             company=active_company,
             active_fy=active_fy,
         )
+        invoice_repeat.apply_repeat_on_create(db, invoice, payload, active_company.id, repeat_source)
         db.commit()
         db.refresh(invoice)
         result = build_invoice_out(db, invoice, active_company, warnings)
@@ -638,6 +645,72 @@ def list_due_invoices(
         raise HTTPException(status_code=500, detail="Failed to list due invoices")
 
 
+@router.get("/due-to-repeat", response_model=DueToRepeatOut)
+def list_bills_due_to_repeat(
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+    active_company: CompanyProfile = Depends(get_active_company),
+):
+    """Every bill in the active company whose monthly repeat is due, oldest due first (#1225).
+
+    Not filtered by search or financial year: a due bill shows whatever the feed shows.
+    """
+    today = invoice_repeat.india_today()
+    invoices = (
+        db.query(Invoice)
+        .filter(
+            Invoice.company_id == active_company.id,
+            Invoice.status == "active",
+            Invoice.repeat_next_date.isnot(None),
+            Invoice.repeat_next_date <= today,
+        )
+        .order_by(Invoice.repeat_next_date.asc(), Invoice.id.asc())
+        .all()
+    )
+    return DueToRepeatOut(
+        as_of_date=today,
+        items=[InvoiceRepeatOut.model_validate(invoice) for invoice in invoices],
+    )
+
+
+def _change_repeat(db: Session, invoice_id: int, company_id: int, change) -> InvoiceRepeatOut:
+    try:
+        invoice = invoice_repeat.lock_repeating_invoice(db, invoice_id, company_id)
+        change(invoice)
+        db.commit()
+        db.refresh(invoice)
+        return InvoiceRepeatOut.model_validate(invoice)
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception:
+        logger.exception("Error changing an invoice's repeat")
+        db.rollback()
+        raise HTTPException(status_code=500, detail="Failed to update the repeat")
+
+
+@router.post("/{invoice_id}/repeat/skip", response_model=InvoiceRepeatOut)
+def skip_repeat(
+    invoice_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+    active_company: CompanyProfile = Depends(get_active_company),
+):
+    """Skip the due month: the next date moves one month on (#1225). No bill is made."""
+    return _change_repeat(db, invoice_id, active_company.id, invoice_repeat.skip_month)
+
+
+@router.post("/{invoice_id}/repeat/stop", response_model=InvoiceRepeatOut)
+def stop_repeat(
+    invoice_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+    active_company: CompanyProfile = Depends(get_active_company),
+):
+    """End the series. Bills already made stay as they are (#1225)."""
+    return _change_repeat(db, invoice_id, active_company.id, invoice_repeat.clear_repeat)
+
+
 @router.get("/{invoice_id}", response_model=InvoiceOut)
 def get_invoice(
     invoice_id: int,
@@ -748,6 +821,10 @@ def update_invoice(
             )
 
         active_fy = get_active_fy(db, company_id=active_company.id)
+
+        # Turn the monthly repeat on or off, or change its day or stop date (#1225).
+        # Before any stock moves, so a refused repeat leaves nothing to undo.
+        invoice_repeat.apply_repeat_on_update(db, invoice, payload, active_company.id)
 
         # The invoice's financial year and number series are fixed at
         # creation and are not regenerated on edit, so a date change that

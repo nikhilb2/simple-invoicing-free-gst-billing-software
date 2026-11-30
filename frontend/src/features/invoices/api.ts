@@ -1,6 +1,6 @@
 import api from '../../api/client';
 import type { InvoiceDueSort } from '../../utils/invoiceDuesSorting';
-import type { CompanyProfile, DuesAgeing, Invoice, Ledger, LedgerAddress, LedgerAddressCreate, LedgerAddressUpdate, OutstandingInvoice, PaginatedInvoices, Product, TaxWithholdingSection } from '../../types/api';
+import type { CompanyProfile, DueToRepeat, DuesAgeing, Invoice, InvoiceRepeat, Ledger, LedgerAddress, LedgerAddressCreate, LedgerAddressUpdate, OutstandingInvoice, PaginatedInvoices, Product, TaxWithholdingSection } from '../../types/api';
 import { toIsoDate } from '../../utils/dateRanges';
 
 export type VoucherTypeFilter = 'all' | 'sales' | 'purchase';
@@ -82,6 +82,24 @@ export async function exportInvoicesCsv(filters: InvoiceExportFilters): Promise<
 
 export async function fetchInvoiceById(invoiceId: number): Promise<Invoice> {
   const res = await api.get<Invoice>(`/invoices/${invoiceId}`);
+  return res.data;
+}
+
+/** Every bill due to repeat in the active company, oldest due first (#1225). */
+export async function fetchBillsDueToRepeat(): Promise<DueToRepeat> {
+  const res = await api.get<DueToRepeat>('/invoices/due-to-repeat');
+  return res.data;
+}
+
+/** Skip the due month: the next date moves one month on. */
+export async function skipRepeat(invoiceId: number): Promise<InvoiceRepeat> {
+  const res = await api.post<InvoiceRepeat>(`/invoices/${invoiceId}/repeat/skip`);
+  return res.data;
+}
+
+/** End the series. Bills already made stay as they are. */
+export async function stopRepeat(invoiceId: number): Promise<InvoiceRepeat> {
+  const res = await api.post<InvoiceRepeat>(`/invoices/${invoiceId}/repeat/stop`);
   return res.data;
 }
 

@@ -12,6 +12,7 @@ import InvoicesTotalBreakdown from '../components/InvoicesTotalBreakdown';
 import InvoicePreview from '../components/InvoicePreview';
 import ReceiptModal from '../components/ReceiptModal';
 import StatusToasts from '../components/StatusToasts';
+import BillsDueToRepeat from '../components/BillsDueToRepeat';
 import type { Product } from '../types/api';
 import { useInvoiceFeedViewStore } from '../store/useInvoiceFeedViewStore';
 import { useInvoiceModalStore } from '../store/useInvoiceModalStore';
@@ -126,6 +127,7 @@ export default function InvoicesAdvancedView() {
       lines: invoice.items,
       products,
       voucherType: invoice.voucher_type,
+      repeats: Boolean(invoice.repeat_next_date),
     });
   }
 
@@ -646,6 +648,9 @@ export default function InvoicesAdvancedView() {
           </div>
         )}
       </section>
+
+      {/* Bills due to repeat (#1225): whatever the search and year above say. */}
+      <BillsDueToRepeat currencyCode={activeCurrencyCode} />
 
       {/* Error Message */}
       {error && (

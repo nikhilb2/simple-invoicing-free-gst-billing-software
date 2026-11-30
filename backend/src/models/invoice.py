@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, Column, Index, Integer, ForeignKey, DateTime, Numeric, String, Text, UniqueConstraint, text
+from sqlalchemy import Boolean, Column, Date, Index, Integer, ForeignKey, DateTime, Numeric, SmallInteger, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import relationship
 from datetime import date, datetime
 from src.db.base import Base
@@ -30,6 +30,8 @@ class Invoice(Base):
             postgresql_where=text("source_challan_id IS NOT NULL AND status = 'active'"),
             sqlite_where=text("source_challan_id IS NOT NULL AND status = 'active'"),
         ),
+        # "Bills due to repeat" (#1225): this company's bills whose next date has come.
+        Index("ix_invoices_company_repeat_next_date", "company_id", "repeat_next_date"),
     )
 
     id = Column(Integer, primary_key=True, index=True)
@@ -109,6 +111,12 @@ class Invoice(Base):
     # a cancelled invoice releases whatever the challan holds at that moment, so the
     # link stays right even after the challan is edited.
     source_challan_id = Column(Integer, ForeignKey("delivery_challans.id"), nullable=True)
+    # Repeat every month (#1225). Only the newest bill of a series carries these:
+    # making the next bill from it moves all three to the new bill. repeat_day is
+    # 1-28, or 31 for the month's last day. repeat_next_date NULL = not repeating.
+    repeat_day = Column(SmallInteger, nullable=True)
+    repeat_until = Column(Date, nullable=True)
+    repeat_next_date = Column(Date, nullable=True)
 
     ledger = relationship("Buyer", back_populates="invoices")
     # selectin: an invoice list reads the number off every row, and most rows have

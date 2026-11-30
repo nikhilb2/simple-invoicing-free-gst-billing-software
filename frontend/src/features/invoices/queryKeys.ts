@@ -33,6 +33,8 @@ export const invoiceQueryKeys = {
     amount?: number,
     paymentId?: number,
   ) => ['invoices', 'outstanding', ledgerId, voucherType, amount ?? 'none', paymentId ?? 'none'] as const,
+  /* Under 'invoices', so every invoice change (save, cancel, restore) refreshes it too. */
+  dueToRepeat: ['invoices', 'due-to-repeat'] as const,
   company: ['company', 'profile'] as const,
   products: ['products', 'lookup'] as const,
 };

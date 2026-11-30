@@ -12,10 +12,12 @@ type InvoiceCancelState = {
   pendingCancelProducts: StockProduct[] | null;
   /* Sale or purchase: cancelling moves stock in opposite directions. */
   pendingCancelVoucherType: 'sales' | 'purchase' | null;
+  /* The bill carries a monthly repeat (#1225): cancelling it ends the series. */
+  pendingCancelRepeats: boolean;
   requestCancel: (
     invoiceId: number,
     invoiceNumber?: string | null,
-    stock?: { lines: StockLine[]; products: StockProduct[]; voucherType?: 'sales' | 'purchase' },
+    stock?: { lines: StockLine[]; products: StockProduct[]; voucherType?: 'sales' | 'purchase'; repeats?: boolean },
   ) => void;
   dismissCancel: () => void;
 };
@@ -26,6 +28,7 @@ export const useInvoiceCancelStore = create<InvoiceCancelState>((set) => ({
   pendingCancelLines: null,
   pendingCancelProducts: null,
   pendingCancelVoucherType: null,
+  pendingCancelRepeats: false,
   requestCancel: (invoiceId, invoiceNumber, stock) =>
     set({
       pendingCancelId: invoiceId,
@@ -33,6 +36,7 @@ export const useInvoiceCancelStore = create<InvoiceCancelState>((set) => ({
       pendingCancelLines: stock?.lines ?? null,
       pendingCancelProducts: stock?.products ?? null,
       pendingCancelVoucherType: stock?.voucherType ?? null,
+      pendingCancelRepeats: stock?.repeats ?? false,
     }),
   dismissCancel: () =>
     set({
@@ -41,5 +45,6 @@ export const useInvoiceCancelStore = create<InvoiceCancelState>((set) => ({
       pendingCancelLines: null,
       pendingCancelProducts: null,
       pendingCancelVoucherType: null,
+      pendingCancelRepeats: false,
     }),
 }));

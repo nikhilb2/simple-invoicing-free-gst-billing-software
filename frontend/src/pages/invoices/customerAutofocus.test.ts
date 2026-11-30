@@ -35,7 +35,7 @@ describe('shouldAutofocusCustomer', () => {
 });
 
 describe('urlBlocksCustomerAutofocus', () => {
-  it.each(['add=customer', 'add=product', 'focus=gstin', 'edit=4', 'duplicate=4', 'edit_quotation=2', 'from_quotation=2', 'from_challan=3', 'new=quotation'])('blocks on ?%s', (query) => {
+  it.each(['add=customer', 'add=product', 'focus=gstin', 'edit=4', 'duplicate=4', 'repeat=4', 'edit_quotation=2', 'from_quotation=2', 'from_challan=3', 'new=quotation'])('blocks on ?%s', (query) => {
     expect(urlBlocksCustomerAutofocus(new URLSearchParams(query))).toBe(true);
   });
   it('allows a plain /invoices', () => {

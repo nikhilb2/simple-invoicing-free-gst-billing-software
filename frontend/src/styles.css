@@ -10591,3 +10591,185 @@ a.ledger-chip:focus-visible {
     min-height: 44px;
   }
 }
+
+/* Repeat a bill every month (#1225). Tokens only: accent and warning tints, --line. */
+.repeat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgb(var(--rgb-accent) / 0.35);
+  background: rgb(var(--rgb-accent) / 0.12);
+  color: var(--accent);
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.repeat-notice {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid rgb(var(--rgb-accent) / 0.35);
+  background: rgb(var(--rgb-accent) / 0.08);
+}
+
+.repeat-notice--error {
+  border-color: rgb(var(--rgb-danger) / 0.35);
+  background: rgb(var(--rgb-danger) / 0.08);
+}
+
+.repeat-notice__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.repeat-notice__title > svg { flex-shrink: 0; }
+
+.repeat-notice__body {
+  margin: 0;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.repeat-notice--error .link-button { justify-self: start; }
+
+.composer-repeat-link { align-self: start; justify-self: start; }
+
+/* In More options, after a 1px divider, between shipping and round off. */
+.composer-repeat {
+  display: grid;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.composer-repeat__check {
+  white-space: normal;
+  font-size: 0.9rem;
+}
+
+.composer-repeat__check input:disabled { cursor: not-allowed; }
+.composer-repeat__check:has(input:disabled) { cursor: not-allowed; }
+
+.composer-repeat__fields { margin-top: 4px; }
+
+@media (pointer: coarse), (max-width: 767px) {
+  .composer-repeat__check { min-height: 44px; }
+}
+
+@media (max-width: 767px) {
+  .composer-repeat__fields { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* "Bills due to repeat" in Invoice Feed. */
+.bills-due {
+  display: grid;
+  gap: 12px;
+}
+
+.bills-due__head { display: grid; gap: 4px; }
+
+.bills-due__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.bills-due__title > svg { flex-shrink: 0; }
+
+.bills-due__note { margin: 0; }
+
+.bills-due__list {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bills-due__row {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  min-width: 0;
+}
+
+.bills-due__text { min-width: 0; }
+
+.bills-due__customer {
+  margin: 0;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.bills-due__meta {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.bills-due__when {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.bills-due__when--today { color: var(--accent); }
+.bills-due__when--late { color: var(--warning); }
+
+.bills-due__actions {
+  display: grid;
+  gap: 4px;
+}
+
+.bills-due__create {
+  width: 100%;
+  min-height: 44px;
+}
+
+.bills-due__more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 24px;
+}
+
+.bills-due__all { justify-self: start; }
+
+/* A busy Skip or Stop keeps full colour while the row's other actions dim. */
+.link-button:disabled.is-busy {
+  opacity: 1;
+  cursor: progress;
+}
+
+@media (min-width: 768px) {
+  .bills-due__row {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .bills-due__actions {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .bills-due__create { width: auto; }
+
+  .bills-due__more {
+    flex-wrap: nowrap;
+    gap: 16px;
+  }
+}

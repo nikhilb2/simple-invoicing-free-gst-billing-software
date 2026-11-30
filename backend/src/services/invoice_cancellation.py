@@ -16,6 +16,7 @@ from src.models.invoice import Invoice
 from src.services.delivery_challan import lock_source_challan, reopen_challan_after_invoice_cancelled
 from src.services.invoice_payments import invoice_has_tds_allocated, payment_allocated_to_invoice
 from src.services.invoice_processor import InvoiceProcessor, invoice_has_credit_notes
+from src.services.invoice_repeat import clear_repeat
 from src.services.quotation import lock_invoice_for_status_change, reopen_after_invoice_cancelled
 
 
@@ -61,6 +62,8 @@ def cancel_invoice_record(db: Session, invoice: Invoice) -> Invoice:
     processor.reverse_inventory(invoice)
     invoice.status = "cancelled"
     invoice.cancelled_at = datetime.utcnow()
+    # A cancelled bill ends its monthly series (#1225); restoring it does not restart it.
+    clear_repeat(invoice)
     reopen_after_invoice_cancelled(source_quotation)
     # The challan's goods are out on it again, now the invoice's are back.
     reopen_challan_after_invoice_cancelled(db, source_challan, invoice)

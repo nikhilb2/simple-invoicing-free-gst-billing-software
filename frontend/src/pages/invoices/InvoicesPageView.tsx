@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { invoiceToastMessage } from '../../utils/invoiceToast';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Boxes, Lock, Plus, Trash2 } from 'lucide-react';
+import { Boxes, Lock, Plus, Repeat, Trash2 } from 'lucide-react';
+import axios from 'axios';
 import api, { getApiErrorCode, getApiErrorMessage } from '../../api/client';
 import type { CompanyAccount, CompanyProfile, DiscountMode, Invoice, InvoiceCreate, Ledger, LedgerAddress, Payment, PaymentCreate, Product, DeliveryChallanConversionDraft, Quotation, QuotationConversionDraft, QuotationFields } from '../../types/api';
 import InvoicePreview from '../../components/InvoicePreview';
@@ -24,7 +25,21 @@ import { readInvoiceComposerPrefs, updateInvoiceComposerPrefs } from '../../util
 import { useFY } from '../../context/FYContext';
 import FYDateWarning from '../../components/FYDateWarning';
 import { useShortcuts } from '../../context/ShortcutsContext';
-import { fetchInvoiceById, fetchInvoiceComposerData, fetchLedgerAddresses, fetchTcsSections } from '../../features/invoices/api';
+import { fetchBillsDueToRepeat, fetchInvoiceById, fetchInvoiceComposerData, fetchLedgerAddresses, fetchTcsSections } from '../../features/invoices/api';
+import RepeatControl from './components/RepeatControl';
+import {
+  DUE_CARD_ID,
+  alreadyMadeMessage,
+  composerDueLink,
+  defaultRepeatDay,
+  indiaToday,
+  moreOptionsRepeatPrefix,
+  repeatControlShown,
+  repeatNotice,
+  repeatSavedNote,
+  repeatUntilProblem,
+  type RepeatSource,
+} from '../../utils/invoiceRepeat';
 import { EMPTY_TCS_FORM, buildTcsPayload, effectiveTcsRate, findTcsSection, reconcileTcsSection, tcsFormForCopy, tcsFormFromDocument, tcsFormOnBuyerChange, tcsTotalsInput, type TcsFormState } from './tcsForm';
 import { editingInvoiceTitle } from './editingTitle';
 import { lineNeedsSerials, unserialedProductIds } from './serialLines';
@@ -211,6 +226,16 @@ export default function InvoicesPage() {
   const [dueDateMode, setDueDateMode] = useState<DueDateMode>(initialPrefs.dueDateMode);
   const [dueDate, setDueDate] = useState('');
   const [dueDateDays, setDueDateDays] = useState(initialPrefs.dueDateDays);
+  /* Repeat every month (#1225). A fact about one invoice, never a remembered pref:
+     every new bill starts with it off. */
+  const [repeatOn, setRepeatOn] = useState(false);
+  /** null: the invoice date's day. A number: the day the user picked, which a date change leaves alone. */
+  const [repeatDayPicked, setRepeatDayPicked] = useState<number | null>(null);
+  const [repeatUntil, setRepeatUntil] = useState('');
+  /** The due bill this one is made from (?repeat=<id>), shown in the notice and sent on save. */
+  const [repeatSource, setRepeatSource] = useState<RepeatSource | null>(null);
+  /** Another tab or login made this month's bill first (a 409), or the link is stale. */
+  const [repeatAlreadyMade, setRepeatAlreadyMade] = useState<string | null>(null);
   const [items, setItems] = useState<InvoiceFormItem[]>([createItem(1)]);
   const [nextItemId, setNextItemId] = useState(2);
   const [flashItemId, setFlashItemId] = useState<number | null>(null);
@@ -369,7 +394,7 @@ export default function InvoicesPage() {
   // A fresh composer starts with nobody chosen, even if the last session left a ledger in the
   // store. Opening a saved invoice or quotation sets its own ledger once it loads.
   useEffect(() => {
-    const opensSavedDocument = ['edit', 'duplicate', 'edit_quotation', 'from_quotation', 'from_challan'].some((key) => searchParams.has(key));
+    const opensSavedDocument = ['edit', 'duplicate', 'repeat', 'edit_quotation', 'from_quotation', 'from_challan'].some((key) => searchParams.has(key));
     if (!opensSavedDocument) setSelectedLedgerId('');
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mount only
   }, []);
@@ -452,6 +477,16 @@ export default function InvoicesPage() {
     fetchInvoiceById(Number(duplicateId))
       .then(startDuplicatingInvoice)
       .catch(() => setError('Unable to load invoice for duplication.'));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
+
+  // Handle ?repeat=<id> (#1225) — "Create bill" on a bill due to repeat: a copy dated today
+  useEffect(() => {
+    const repeatId = searchParams.get('repeat');
+    if (!repeatId || editingInvoiceId) return;
+    fetchInvoiceById(Number(repeatId))
+      .then(startRepeatingInvoice)
+      .catch(() => setError('Unable to load this bill to repeat.'));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
 
@@ -621,7 +656,26 @@ export default function InvoicesPage() {
     isSaleLike && !shippingSameAsBilling ? 'shipping address' : '',
     applyRoundOff ? 'round off' : '',
   ].filter(Boolean);
-  const moreOptionsHint = moreOptionsSummary({ voucherType, inUse: advancedInUse });
+  /* Repeat every month (#1225): sales bills only, new or edited. A conversion saves
+     through its own endpoint, so it has none. A serial-tracked line rules it out. */
+  const repeatApplies = repeatControlShown(voucherType, conversion !== null || challanConversion !== null);
+  const repeatSerialLines = items.some((item) => Boolean(findProduct(Number(item.productId))?.track_serials));
+  const repeatDay = repeatDayPicked ?? defaultRepeatDay(invoiceDate);
+  const repeatActive = repeatApplies && repeatOn && !repeatSerialLines;
+  const repeatUntilMin = repeatSource ? repeatSource.dueDate : invoiceDate;
+  const repeatUntilError = repeatActive ? repeatUntilProblem(repeatUntil, repeatUntilMin) : null;
+  useEffect(() => {
+    // Ticked first, then a serial-tracked line was added: it unticks, and the hint says why.
+    if (repeatSerialLines && repeatOn) setRepeatOn(false);
+  }, [repeatSerialLines, repeatOn]);
+  const moreOptionsHint = moreOptionsRepeatPrefix(repeatActive ? repeatDay : null)
+    + moreOptionsSummary({ voucherType, inUse: advancedInUse });
+  const { data: dueToRepeat } = useQuery({
+    queryKey: invoiceQueryKeys.dueToRepeat,
+    queryFn: fetchBillsDueToRepeat,
+    enabled: !isQuote,
+  });
+  const dueToRepeatCount = dueToRepeat?.items.length ?? 0;
 
   /* Never hide a setting that is in use: an invoice opened for editing can
      carry any of these, and a closed disclosure would put them out of sight
@@ -1063,6 +1117,11 @@ export default function InvoicesPage() {
     setSelectedShippingAddressId(null);
     setNewShippingLabel('');
     setNewShippingAddress('');
+    setRepeatOn(false);
+    setRepeatDayPicked(null);
+    setRepeatUntil('');
+    setRepeatSource(null);
+    setRepeatAlreadyMade(null);
   }
 
   function changeVoucherType(next: ComposerVoucherType) {
@@ -1349,6 +1408,11 @@ export default function InvoicesPage() {
     setDueDateDays(dueDateState.daysFromInvoice);
 
     setEditUnserialedProductIds(unserialedProductIds(invoice.items));
+    setRepeatOn(Boolean(invoice.repeat_next_date));
+    setRepeatDayPicked(invoice.repeat_day ?? null);
+    setRepeatUntil(invoice.repeat_until ?? '');
+    setRepeatSource(null);
+    setRepeatAlreadyMade(null);
     const nextItems = invoice.items.map((line, index) => ({
       id: index + 1,
       productId: String(line.product_id),
@@ -1379,20 +1443,28 @@ export default function InvoicesPage() {
     }
   }
 
-  function startDuplicatingInvoice(invoice: Invoice) {
+  /** Fills the form with a copy dated today. False when the invoice can't be copied (the error says why). */
+  function startDuplicatingInvoice(invoice: Invoice, { announce = true }: { announce?: boolean } = {}): boolean {
     if (!invoice.ledger_id) {
       setError('This invoice is missing its ledger and cannot be duplicated.');
-      return;
+      return false;
     }
 
     if (!invoice.items || invoice.items.length === 0) {
       setError('This invoice has no line items and cannot be duplicated.');
-      return;
+      return false;
     }
 
     setError('');
-    setSuccess('Invoice data loaded. Review and click Create Invoice to save.');
+    // A bill made from a series says so in its own notice that stays (#1225), not a toast.
+    setSuccess(announce ? 'Invoice data loaded. Review and click Create Invoice to save.' : '');
     setEditingInvoiceId(null);
+    // A copy is a new bill: it starts with the monthly repeat off.
+    setRepeatOn(false);
+    setRepeatDayPicked(null);
+    setRepeatUntil('');
+    setRepeatSource(null);
+    setRepeatAlreadyMade(null);
     setVoucherType(invoice.voucher_type);
     setSupplierInvoiceNumber(invoice.supplier_invoice_number ?? '');
     setReferenceNotes(invoice.voucher_type === 'sales' ? (invoice.reference_notes ?? '') : '');
@@ -1450,6 +1522,34 @@ export default function InvoicesPage() {
     if (searchParams.has('duplicate')) {
       setSearchParams((prev) => { prev.delete('duplicate'); return prev; }, { replace: true });
     }
+    return true;
+  }
+
+  /**
+   * "Create bill" on a bill due to repeat (#1225): a copy dated today (India date)
+   * with the repeat ticked as the source had it. Nothing is saved until Create invoice.
+   */
+  function startRepeatingInvoice(invoice: Invoice) {
+    if (searchParams.has('repeat')) {
+      setSearchParams((prev) => { prev.delete('repeat'); return prev; }, { replace: true });
+    }
+    if (invoice.status !== 'active' || !invoice.repeat_next_date || !invoice.repeat_day) {
+      // A stale link or a second tab: the series has already moved on from this bill.
+      resetInvoiceForm();
+      setRepeatAlreadyMade(alreadyMadeMessage(invoice.invoice_number));
+      return;
+    }
+    if (!startDuplicatingInvoice(invoice, { announce: false })) return;
+    setInvoiceDate(indiaToday());
+    setRepeatOn(true);
+    setRepeatDayPicked(invoice.repeat_day);
+    setRepeatUntil(invoice.repeat_until ?? '');
+    setRepeatSource({
+      id: invoice.id,
+      number: invoice.invoice_number,
+      customer: invoice.ledger?.name || invoice.ledger_name || 'this customer',
+      dueDate: invoice.repeat_next_date,
+    });
   }
 
   async function handleSubmitInvoice(event: React.FormEvent<HTMLFormElement>) {
@@ -1463,7 +1563,9 @@ export default function InvoicesPage() {
       ? items.filter((item) => isTrackedLine(item) && item.serials.length === 0)
       : [];
     setSerialBlockIds(missingSerials.map((item) => item.id));
-    if (!fieldsValid || missingSerials.length > 0) {
+    // A stop date before the bill: the message is under the field, so open More options to show it.
+    if (repeatUntilError) setShowMoreOptions(true);
+    if (!fieldsValid || missingSerials.length > 0 || repeatUntilError) {
       /* Once the messages, the serial notices and the strip are drawn. */
       window.setTimeout(revealFirstProblem, 0);
       return;
@@ -1554,15 +1656,22 @@ export default function InvoicesPage() {
         })),
       };
 
+      /* Sent only for a sale; null turns an edit's repeat off (#1225). */
+      const repeatFields: Pick<InvoiceCreate, 'repeat'> = repeatApplies
+        ? { repeat: repeatActive ? { day: repeatDay, until: repeatUntil || null } : null }
+        : {};
+      const madeFromSeries = repeatSource !== null;
+
       if (editingInvoiceId) {
-        const res = await api.put<Invoice>(`/invoices/${editingInvoiceId}`, payload);
+        const res = await api.put<Invoice>(`/invoices/${editingInvoiceId}`, { ...payload, ...repeatFields });
+        const repeatNote = repeatSavedNote(res.data.repeat_next_date, false, repeatActive);
         setSuccess(invoiceToastMessage({
           action: 'edit',
           voucherType: voucherType === 'purchase' ? 'purchase' : 'sales',
           number: res.data.invoice_number,
           lines: payload.items,
           products,
-        }));
+        }) + (repeatNote ? ` ${repeatNote}` : ''));
         setPreviewInvoice(res.data);
         if (searchParams.has('edit')) {
           setSearchParams((prev) => { prev.delete('edit'); return prev; }, { replace: true });
@@ -1587,14 +1696,19 @@ export default function InvoicesPage() {
         clearQuotationParams();
         await queryClient.invalidateQueries({ queryKey: quotationQueryKeys.all });
       } else {
-        const res = await api.post<Invoice>('/invoices/', payload);
+        const res = await api.post<Invoice>('/invoices/', {
+          ...payload,
+          ...repeatFields,
+          ...(repeatSource ? { repeat_from_invoice_id: repeatSource.id } : {}),
+        });
+        const repeatNote = repeatSavedNote(res.data.repeat_next_date, madeFromSeries, repeatActive);
         const baseMsg = invoiceToastMessage({
           action: 'create',
           voucherType: voucherType === 'purchase' ? 'purchase' : 'sales',
           number: res.data.invoice_number,
           lines: payload.items,
           products,
-        });
+        }) + (repeatNote ? ` ${repeatNote}` : '');
         const warningNote =
           res.data.warnings?.includes('invoice_date_outside_fy') && activeFY
             ? ` ⚠️ Date is outside the active financial year (${activeFY.label}).`
@@ -1609,6 +1723,15 @@ export default function InvoicesPage() {
       resetInvoiceForm();
       await refreshInvoicesAfterMutation();
     } catch (err) {
+      if (repeatSource && !editingInvoiceId && axios.isAxiosError(err) && err.response?.status === 409) {
+        /* Another tab or login made this month's bill first: nothing to fix on this
+           form. The notice turns into the error; in this order, as reset clears it. */
+        const sourceNumber = repeatSource.number;
+        resetInvoiceForm();
+        setRepeatAlreadyMade(alreadyMadeMessage(sourceNumber));
+        await queryClient.invalidateQueries({ queryKey: invoiceQueryKeys.all });
+        return;
+      }
       const challanAlreadyInvoicedError = challanConversion ? readChallanAlreadyInvoiced(err) : null;
       if (challanAlreadyInvoicedError) {
         /* In this order: resetting the form clears the banner. */
@@ -1687,7 +1810,7 @@ export default function InvoicesPage() {
     const focus = shouldAutofocusCustomer({
       finePointer: hasFinePointer(),
       loaded: composerLoaded,
-      opensSavedDocument: conversion !== null || challanConversion !== null || editingQuotation !== null || editingInvoiceId !== null,
+      opensSavedDocument: conversion !== null || challanConversion !== null || editingQuotation !== null || editingInvoiceId !== null || repeatSource !== null,
       customerChosen: Boolean(useInvoiceComposerStore.getState().selectedLedgerId),
       urlBlocks: urlBlocksFocus,
       walkthroughRunning: useFirstInvoiceTourStore.getState().phase === 'running',
@@ -1776,6 +1899,15 @@ export default function InvoicesPage() {
         <div className="status-chip composer-hide-phone">{plural(invoiceTotal, 'invoice')} listed</div>
       </section>
 
+      {/* Bills due to repeat (#1225): one line to the card in Invoice Feed. Not while
+          editing or while one of them is already open here. */}
+      {dueToRepeatCount > 0 && !isQuote && !editingInvoiceId && !repeatSource ? (
+        <Link className="link-button link-button--tap composer-repeat-link" to={`/invoices-view#${DUE_CARD_ID}`}>
+          <Repeat size={16} aria-hidden="true" />
+          {composerDueLink(dueToRepeatCount)}
+        </Link>
+      ) : null}
+
       <StatusToasts
         error={feedbackError || error}
         success={success || feedbackSuccess}
@@ -1809,6 +1941,28 @@ export default function InvoicesPage() {
           )}
 
           <p className="muted-text composer-billing-line" data-testid="composer-billing-line">{billingAsLine(company?.name, company?.gst)}</p>
+
+          {repeatAlreadyMade ? (
+            <div className="repeat-notice repeat-notice--error" role="alert" data-testid="repeat-already-made">
+              <p className="repeat-notice__body">{repeatAlreadyMade}</p>
+              <Link className="link-button link-button--tap" to={`/invoices-view#${DUE_CARD_ID}`}>Open Invoice Feed →</Link>
+            </div>
+          ) : null}
+
+          {repeatSource ? (() => {
+            const notice = repeatNotice(repeatSource, repeatDay);
+            return (
+              <div className="repeat-notice" role="status" data-testid="repeat-notice">
+                <p className="repeat-notice__title">
+                  <Repeat size={16} aria-hidden="true" />
+                  {notice.title}
+                </p>
+                <p className="repeat-notice__body">
+                  {notice.before}<strong>{notice.action}</strong>{notice.after}
+                </p>
+              </div>
+            );
+          })() : null}
 
           <ComposerNextStep
             isNewSalesInvoice={!isQuote && voucherType === 'sales' && isDefaultEntryTitle}
@@ -2675,6 +2829,20 @@ export default function InvoicesPage() {
                     </div>
                   ) : null}
                 </div>
+
+                {repeatApplies ? (
+                  <RepeatControl
+                    checked={repeatOn}
+                    serialLines={repeatSerialLines}
+                    day={repeatDay}
+                    until={repeatUntil}
+                    untilMin={repeatUntilMin}
+                    untilError={repeatUntilError}
+                    onCheckedChange={setRepeatOn}
+                    onDayChange={setRepeatDayPicked}
+                    onUntilChange={setRepeatUntil}
+                  />
+                ) : null}
 
                 <div className="stack" style={{ gap: '8px' }}>
                   <div className="field" style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: 0 }}>

@@ -31,7 +31,7 @@ export function isFirstRun(hasInvoice: boolean | null | undefined): boolean {
 }
 
 /** URL params that pick a document to open or make. They keep today's dropdown. */
-export const COMPOSER_DOCUMENT_PARAMS = ['new', 'edit', 'duplicate', 'edit_quotation', 'from_quotation', 'from_challan'] as const;
+export const COMPOSER_DOCUMENT_PARAMS = ['new', 'edit', 'duplicate', 'repeat', 'edit_quotation', 'from_quotation', 'from_challan'] as const;
 
 export function hasComposerDocumentParam(params: Pick<URLSearchParams, 'has'>): boolean {
   return COMPOSER_DOCUMENT_PARAMS.some((key) => params.has(key));

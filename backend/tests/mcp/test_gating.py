@@ -151,5 +151,7 @@ def test_tool_list_stays_inside_a_sane_token_budget(mcp_call, company, writes_on
     monkeypatch.setattr(settings, "MCP_DEFAULT_PROFILE", "all")
     all_bytes = len(json.dumps(mcp_call.list_tools(principal=principal)).encode())
     # 151k since the company's default PDF paper (a4/a5/thermal80/thermal58)
-    # joined the company create and update tools.
-    assert all_bytes < 151_000, f"full profile grew to {all_bytes} bytes"
+    # joined the company create and update tools. 151.5k since the monthly repeat
+    # (#1225: `repeat` and `repeat_from_invoice_id`) joined invoices_create and
+    # invoices_update, about 450 bytes; its three list/skip/stop routes are excluded.
+    assert all_bytes < 151_500, f"full profile grew to {all_bytes} bytes"

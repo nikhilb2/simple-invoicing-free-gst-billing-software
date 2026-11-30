@@ -7,7 +7,7 @@
 export const FINE_POINTER_QUERY = '(hover: hover) and (pointer: fine)';
 
 /** URL parameters that mean the page was opened for something other than a blank new invoice. */
-const BLOCKING_PARAMS = ['add', 'focus', 'edit', 'duplicate', 'edit_quotation', 'from_quotation', 'from_challan', 'new'];
+const BLOCKING_PARAMS = ['add', 'focus', 'edit', 'duplicate', 'repeat', 'edit_quotation', 'from_quotation', 'from_challan', 'new'];
 
 /** Read once at mount: `?add=` is removed from the URL once it is applied. */
 export function urlBlocksCustomerAutofocus(params: Pick<URLSearchParams, 'has'>): boolean {

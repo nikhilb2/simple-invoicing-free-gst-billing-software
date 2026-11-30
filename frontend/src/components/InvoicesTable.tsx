@@ -2,6 +2,7 @@ import type { Invoice } from '../types/api';
 import formatCurrency from '../utils/formatting';
 import { formatInvoiceDateLabel } from '../utils/invoiceDueDate.ts';
 import OverdueBadge from './OverdueBadge';
+import RepeatChip from './RepeatChip';
 
 interface InvoicesTableProps {
   invoices: Invoice[];
@@ -39,6 +40,7 @@ export default function InvoicesTable({ invoices, currencyCode, onRowClick }: In
               >
                 <td className="invoice-feed-table__invoice-number">
                   {invoice.invoice_number}
+                  {invoice.repeat_next_date ? <> <RepeatChip invoice={invoice} /></> : null}
                 </td>
                 <td>
                   {formatInvoiceDateLabel(invoice.invoice_date)}

@@ -446,6 +446,28 @@ export type Invoice = {
   source_challan_date?: string | null;
   // TDS (#768, #770)
   tds_amount?: number;
+  /** Monthly repeat (#1225), set only on the newest bill of a series: 1-28, or 31 for the last day. */
+  repeat_day?: number | null;
+  repeat_until?: string | null;
+  /** When the next bill is due. Null: the bill does not repeat. */
+  repeat_next_date?: string | null;
+};
+
+/** A bill that repeats every month (#1225). No next date: the series has ended. */
+export type InvoiceRepeat = {
+  id: number;
+  invoice_number: string | null;
+  ledger_name: string | null;
+  total_amount: number;
+  repeat_day: number | null;
+  repeat_until: string | null;
+  repeat_next_date: string | null;
+};
+
+export type DueToRepeat = {
+  /** The server's India date: labels say "Due today" by it, never by the browser's clock. */
+  as_of_date: string;
+  items: InvoiceRepeat[];
 };
 
 export type OutstandingInvoice = {
@@ -861,6 +883,10 @@ export type InvoiceCreate = {
   tcs_section_id?: number | null;
   tcs_rate?: number | null;
   tcs_amount?: number | null;
+  /** Monthly repeat (#1225). On an edit, left out keeps it and null turns it off. */
+  repeat?: { day: number; until: string | null } | null;
+  /** Create only: the due bill this one is made from; its repeat moves to the new bill. */
+  repeat_from_invoice_id?: number | null;
   items: InvoiceItemInput[];
 };
 

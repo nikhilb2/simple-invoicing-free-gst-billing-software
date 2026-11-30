@@ -82,6 +82,13 @@ class InvoiceItemCreate(BaseModel):
     serial_numbers: list[str] | None = None
 
 
+class InvoiceRepeatIn(BaseModel):
+    # Repeat a sales bill every month (#1225). day: 1-28, or 31 for the month's last
+    # day. A comment, not a docstring: a docstring would join the MCP tool schemas.
+    day: int
+    until: date | None = None
+
+
 class InvoiceCreate(BaseModel):
     ledger_id: int
     voucher_type: Literal["sales", "purchase"] = "sales"
@@ -108,6 +115,11 @@ class InvoiceCreate(BaseModel):
     tcs_section_id: int | None = None
     tcs_rate: float | None = Field(default=None, allow_inf_nan=False)
     tcs_amount: float | None = Field(default=None, allow_inf_nan=False)
+    # Repeat every month (#1225). On an edit, left out keeps the repeat as it is and
+    # null turns it off. repeat_from_invoice_id (create only): the due bill this one
+    # is made from; the repeat moves from that bill to this one.
+    repeat: InvoiceRepeatIn | None = None
+    repeat_from_invoice_id: int | None = None
     items: List[InvoiceItemCreate]
 
     @field_validator("tcs_rate")
@@ -232,6 +244,10 @@ class InvoiceOut(BaseModel):
     source_challan_id: int | None = None
     source_challan_number: str | None = None
     source_challan_date: date | None = None
+    # Monthly repeat (#1225): set only on the newest bill of a series.
+    repeat_day: int | None = None
+    repeat_until: date | None = None
+    repeat_next_date: date | None = None
     warnings: List[str] = Field(default_factory=list)
     created_at: datetime
     items: list[InvoiceItemOut] = Field(default_factory=list)
@@ -260,6 +276,26 @@ class PaginatedInvoiceOut(BaseModel):
     page_size: int
     total_pages: int
     summary: SummaryMeta
+
+
+class InvoiceRepeatOut(BaseModel):
+    """A bill that repeats every month (#1225). No next date: the series has ended."""
+    id: int
+    invoice_number: str | None = None
+    ledger_name: str | None = None
+    total_amount: float
+    repeat_day: int | None = None
+    repeat_until: date | None = None
+    repeat_next_date: date | None = None
+
+    class Config:
+        from_attributes = True
+
+
+class DueToRepeatOut(BaseModel):
+    # The server's India date, so the UI says "Due today" by it, never the browser's.
+    as_of_date: date
+    items: list[InvoiceRepeatOut]
 
 
 class DuesAgeingBucketOut(BaseModel):

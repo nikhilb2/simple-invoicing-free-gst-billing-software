@@ -58,6 +58,12 @@ EXCLUDED_OPERATIONS: frozenset[tuple[str, str]] = frozenset(
         # was the agreed cut. The UI page and API are unchanged.
         ("GET", "/api/reports/tcs-collected"),
         ("GET", "/api/reports/tcs-collected/export-csv"),
+        # Monthly repeat (#1225): the "Bills due to repeat" card and its Skip and Stop
+        # are UI-only in v1, kept out so the tool list stays inside its byte budget.
+        # The repeat itself is a field on invoices_create and invoices_update.
+        ("GET", "/api/invoices/due-to-repeat"),
+        ("POST", "/api/invoices/{invoice_id}/repeat/skip"),
+        ("POST", "/api/invoices/{invoice_id}/repeat/stop"),
     }
 )
 
