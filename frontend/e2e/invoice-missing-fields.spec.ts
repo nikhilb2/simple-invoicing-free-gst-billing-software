@@ -36,7 +36,7 @@ test.describe('Create invoice with missing fields', () => {
     const ledger = page.locator('#invoice-ledger');
     const product = page.locator('#invoice-product-1');
     await expect(ledger).toHaveAttribute('aria-invalid', 'true');
-    await expect(page.locator('#invoice-ledger-error')).toHaveText('Choose or add a customer first');
+    await expect(page.locator('#invoice-ledger-error')).toHaveText('Choose a customer, or type a new name');
     await expect(product).toHaveAttribute('aria-invalid', 'true');
     await expect(page.locator('#invoice-product-1-error')).toHaveText('Pick a product from the list');
     // The strip by the button names the first problem and counts the rest.
