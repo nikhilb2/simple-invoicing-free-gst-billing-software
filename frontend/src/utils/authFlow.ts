@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { apiBaseURL, getApiErrorMessage } from '../api/client';
+import { getAnonymousId } from '../lib/analytics';
 import { getStoredUtm, type UtmParams } from '../lib/utm';
 import { SESSION_EXPIRED_REASON, sanitizeNextPath } from './nextPath';
 
@@ -18,9 +19,15 @@ export function oauthLoginUrl(
   providerId: string,
   next: string | null | undefined,
   utm: UtmParams = getStoredUtm(),
+  anonymousId: string | null = getAnonymousId(),
 ): string {
   const base = apiBaseURL.replace(/\/+$/, '');
   const params = new URLSearchParams({ next: sanitizeNextPath(next), ...utm });
+  // So the sign-up event can merge this visit into the new person, even when the
+  // return trip ends in another browser. Absent when analytics is off.
+  if (anonymousId) {
+    params.set('anon_id', anonymousId);
+  }
   return `${base}/auth/oauth/${encodeURIComponent(providerId)}/login?${params.toString()}`;
 }
 

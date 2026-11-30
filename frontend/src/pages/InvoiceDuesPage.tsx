@@ -467,6 +467,8 @@ export default function InvoiceDuesPage() {
           ledgerName={paymentInvoice.ledger_name || 'customer'}
           currencyCode={paymentInvoice.company_currency_code || currencyCode}
           invoiceId={paymentInvoice.id}
+          invoiceNumber={paymentInvoice.invoice_number}
+          amountDue={paymentInvoice.remaining_amount}
           onClose={() => setPaymentInvoice(null)}
           onSuccess={handlePaymentRecorded}
           onError={(message) => setError(message)}

@@ -9,6 +9,7 @@ import { useAuthStore } from './useAuthStore';
 
 vi.mock('../lib/analytics', () => ({
   identifyUser: vi.fn(), resetAnalyticsUser: vi.fn(), getSessionId: () => null,
+  getAnonymousId: () => null,
 }));
 
 /* The store reads localStorage the moment its module loads, so the in-memory

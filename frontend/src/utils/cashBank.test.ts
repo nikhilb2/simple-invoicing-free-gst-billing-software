@@ -1,5 +1,5 @@
-import { expect, test } from 'vitest';
-import { buildCashBankEditPayload, defaultPaymentAccountId, inRegisterPeriod, openingBalanceAt } from './cashBank';
+import { describe, expect, test } from 'vitest';
+import { accountForPaymentMode, buildCashBankEditPayload, defaultPaymentAccountId, inRegisterPeriod, openingBalanceAt } from './cashBank';
 
 const account = { id: 3, account_type: 'bank' };
 const form = { entryType: 'credit' as const, amount: 500, date: '2026-10-29', description: 'Fixed date' };
@@ -141,4 +141,35 @@ test('a new receipt starts on the first cash account, else the first account, el
   expect(defaultPaymentAccountId([bank, cash])).toBe(9);
   expect(defaultPaymentAccountId([bank])).toBe(4);
   expect(defaultPaymentAccountId([])).toBeNull();
+});
+
+describe('accountForPaymentMode (#1170)', () => {
+  const cash = { id: 1, account_type: 'cash' as const };
+  const hdfc = { id: 2, account_type: 'bank' as const };
+  const sbi = { id: 3, account_type: 'bank' as const };
+
+  test('Cash goes to the Cash account', () => {
+    expect(accountForPaymentMode([hdfc, cash], 'cash')).toBe(1);
+  });
+
+  test('UPI, bank transfer and cheque go to the only bank account', () => {
+    expect(accountForPaymentMode([cash, hdfc], 'upi')).toBe(2);
+    expect(accountForPaymentMode([cash, hdfc], 'bank')).toBe(2);
+    expect(accountForPaymentMode([cash, hdfc], 'cheque')).toBe(2);
+  });
+
+  test('with several banks it is the remembered one, else the first bank', () => {
+    expect(accountForPaymentMode([cash, hdfc, sbi], 'upi', 3)).toBe(3);
+    expect(accountForPaymentMode([cash, hdfc, sbi], 'cheque', 2)).toBe(2);
+    expect(accountForPaymentMode([cash, hdfc, sbi], 'upi', 99)).toBe(2);
+    expect(accountForPaymentMode([cash, hdfc, sbi], 'upi')).toBe(2);
+    expect(accountForPaymentMode([cash, hdfc, sbi], 'cash', 3)).toBe(1);
+  });
+
+  test('with no bank account, or an unknown mode, the account is left as it is', () => {
+    expect(accountForPaymentMode([cash], 'upi')).toBeNull();
+    expect(accountForPaymentMode([cash], 'upi', 3)).toBeNull();
+    expect(accountForPaymentMode([hdfc], 'cash')).toBeNull();
+    expect(accountForPaymentMode([cash, hdfc], '')).toBeNull();
+  });
 });

@@ -468,6 +468,7 @@ export default function ProductFormModal({
               <span>HSN / SAC code (optional)</span>
               <input
                 id="product-hsn"
+                aria-describedby="product-hsn-hint"
                 className="input"
                 inputMode="numeric"
                 value={form.hsn_sac}
@@ -476,7 +477,7 @@ export default function ProductFormModal({
                   setError(errorAfterHsnEdit);
                 }}
               />
-              <p className="field-hint">4, 6 or 8 digits. Needed for GST returns; you can add it later.</p>
+              <p className="field-hint" id="product-hsn-hint">4, 6 or 8 digits, on your supplier's bill. You can add it later.</p>
             </label>
 
             <label className="field" htmlFor="product-unit">

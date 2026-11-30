@@ -766,6 +766,8 @@ export default function InvoicesAdvancedView() {
           ledgerName={paymentInvoice.ledger?.name || paymentInvoice.ledger_name || 'customer'}
           currencyCode={paymentInvoice.company_currency_code || 'INR'}
           invoiceId={paymentInvoice.id}
+          invoiceNumber={paymentInvoice.invoice_number}
+          amountDue={paymentInvoice.remaining_amount}
           onClose={() => setPaymentInvoice(null)}
           onSuccess={handlePaymentRecorded}
           onError={setActionError}

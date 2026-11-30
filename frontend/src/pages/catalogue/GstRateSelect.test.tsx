@@ -19,4 +19,16 @@ describe('GstRateSelect error (issue 1153)', () => {
     expect(html).not.toContain('aria-invalid');
     expect(html).toMatch(/<select[^>]*aria-describedby="gst-note"/);
   });
+
+  test('the non-zero hint says where the rate comes from (issue 1205)', () => {
+    const html = renderToStaticMarkup(<GstRateSelect id="gst" value="18" onChange={() => {}} />);
+    expect(html).toContain('Usually the rate on your supplier&#x27;s bill. Not sure? Ask your CA.');
+    expect(html).toMatch(/<select[^>]*aria-describedby="gst-note"/);
+  });
+
+  test('the zero-percent note remains unchanged', () => {
+    const html = renderToStaticMarkup(<GstRateSelect id="gst" value="0" onChange={() => {}} />);
+    expect(html).toContain('You are charging no GST on this product');
+    expect(html).not.toContain('supplier&#x27;s bill');
+  });
 });

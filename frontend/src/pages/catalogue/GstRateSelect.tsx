@@ -73,7 +73,7 @@ export default function GstRateSelect({ id, value, onChange, error }: GstRateSel
         </p>
       ) : null}
       <p className="field-hint" id={noteId} data-testid={noteId} role={isZero ? 'status' : undefined}>
-        {isZero ? GST_ZERO_NOTE : 'The tax you charge customers on this product.'}
+        {isZero ? GST_ZERO_NOTE : "Usually the rate on your supplier's bill. Not sure? Ask your CA."}
       </p>
     </>
   );

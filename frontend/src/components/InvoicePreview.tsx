@@ -360,6 +360,8 @@ export default function InvoicePreview({ invoice, onClose, onError, onPaymentRec
           ledgerName={invoice.ledger?.name || invoice.ledger_name || 'customer'}
           currencyCode={invoice.company_currency_code || 'INR'}
           invoiceId={invoice.id}
+          invoiceNumber={invoice.invoice_number}
+          amountDue={invoice.remaining_amount}
           onClose={() => setShowPaymentModal(false)}
           onSuccess={(message) => {
             setShowPaymentModal(false);

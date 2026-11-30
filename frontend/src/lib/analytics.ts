@@ -113,6 +113,19 @@ export function getDistinctId(): string | null {
 }
 
 /**
+ * The anonymous id of a browser PostHog has not identified yet, else null (also
+ * null when analytics is off). An identified browser must not be sent as
+ * "anonymous": merging it into a new person would join two people.
+ */
+export function getAnonymousId(): string | null {
+  if (!ready) {
+    return null;
+  }
+
+  return posthog.get_property('$user_state') === 'anonymous' ? posthog.get_distinct_id() || null : null;
+}
+
+/**
  * Binds the recording to a known operator. Called by the shared setSession path
  * after login, email verification or an OAuth exchange, where the email is
  * the stable identifier the backend already keys accounts by -- the two sides

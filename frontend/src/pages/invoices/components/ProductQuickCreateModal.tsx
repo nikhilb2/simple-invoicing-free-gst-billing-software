@@ -262,14 +262,18 @@ export default function ProductQuickCreateModal({ countsStockByDefault }: Produc
             />
           </div>
           <div className="field">
-            <label htmlFor="modal-product-hsn-sac">HSN/SAC</label>
+            <label htmlFor="modal-product-hsn-sac">HSN / SAC code (optional)</label>
             <input
               id="modal-product-hsn-sac"
               className="input"
+              inputMode="numeric"
+              aria-describedby="modal-product-hsn-sac-hint"
               value={productForm.hsn_sac}
               onChange={(event) => setProductForm((current) => ({ ...current, hsn_sac: event.target.value }))}
-              placeholder="8471 or 9983"
             />
+            <p className="field-hint" id="modal-product-hsn-sac-hint">
+              4, 6 or 8 digits, on your supplier's bill. You can add it later.
+            </p>
           </div>
           <div className="field">
             <label htmlFor="modal-product-price">Unit price <RequiredMark /></label>

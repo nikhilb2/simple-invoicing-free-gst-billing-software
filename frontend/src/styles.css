@@ -1262,6 +1262,14 @@ input[type='radio'] {
   color: var(--accent);
 }
 
+/* Phone-sized chip for a choice made inside a form ("How did they pay?",
+   #1170), like .link-button--tap for a link on its own line. */
+.scope-preset--tap {
+  min-height: 44px;
+  padding: 0 18px;
+  font-size: 0.95rem;
+}
+
 /* ── Step rail ────────────────────────────────────────────────────── */
 /* Where you are in a multi-step return. As a tab inside the tax ledger the
    GSTR-1 wizard had no such marker at all: each step replaced the one before
@@ -10041,6 +10049,17 @@ a.ledger-chip:focus-visible {
 .modal-panel--ledger-delete > .panel__header {
   flex-wrap: nowrap;
   margin-bottom: 0;
+}
+
+/* "Payment received" on one bill (#1170): the customer and bill number wrap
+   under the title while the 44px close button stays beside them. */
+.modal-panel--payment-sheet > .panel > .panel__header {
+  flex-wrap: nowrap;
+}
+
+.modal-panel--payment-sheet .panel__header .button--icon {
+  width: 44px;
+  height: 44px;
 }
 
 .ledger-delete__effects {

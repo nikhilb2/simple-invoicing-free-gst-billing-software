@@ -58,7 +58,7 @@ from src.core.security import (
     verify_password_constant_time,
 )
 from src.api.deps import get_current_user, get_session_user
-from src.core.analytics import distinct_id_for, track
+from src.core.analytics import alias_anonymous, distinct_id_for, track
 from src.services import auth_providers, platform_mail
 
 logger = logging.getLogger(__name__)
@@ -648,6 +648,19 @@ _OAUTH_NEXT_SESSION_KEY = "oauth_next"
 # The session is a 4 KB cookie, so only a handful of tags are kept.
 _OAUTH_UTM_SESSION_KEY = "oauth_utm"
 _OAUTH_MAX_UTM_KEYS = 5
+# The browser's anonymous PostHog id, sent on the login URL so the sign-up event
+# can merge that visit's pageviews into the new person even when the return trip
+# lands in another browser. Untrusted: only an id-shaped string is kept.
+_OAUTH_ANON_SESSION_KEY = "oauth_anon"
+_ANON_ID = re.compile(r"^[A-Za-z0-9_$:.-]{8,100}$")
+
+
+def clean_anon_id(value: object) -> str | None:
+    """The anonymous id if it looks like a PostHog distinct id, else None."""
+    if isinstance(value, str) and _ANON_ID.match(value):
+        return value
+    return None
+
 # sha256 of the one-time code, kept in the same browser's session cookie, so the
 # code can only be exchanged by the browser that went through the flow. Without
 # it an attacker could finish a sign-in to THEIR account, stop at the redirect,
@@ -706,6 +719,11 @@ async def oauth_login(provider: str, request: Request, next: str | None = None):
         request.session[_OAUTH_UTM_SESSION_KEY] = utm
     else:
         request.session.pop(_OAUTH_UTM_SESSION_KEY, None)
+    anon_id = clean_anon_id(request.query_params.get("anon_id"))
+    if anon_id:
+        request.session[_OAUTH_ANON_SESSION_KEY] = anon_id
+    else:
+        request.session.pop(_OAUTH_ANON_SESSION_KEY, None)
     try:
         return await client.authorize_redirect(request, auth_providers.redirect_uri(provider))
     except Exception:
@@ -821,7 +839,11 @@ def _mint_login_code(db: Session, user: User) -> str:
 
 
 def _complete_oauth(
-    db: Session, provider: str, userinfo: dict, utm: dict[str, str] | None = None
+    db: Session,
+    provider: str,
+    userinfo: dict,
+    utm: dict[str, str] | None = None,
+    anon_id: str | None = None,
 ) -> tuple[str | None, str | None]:
     """Resolve the user and mint a login code. Returns (code, None) or (None, error_code)."""
     try:
@@ -847,6 +869,9 @@ def _complete_oauth(
         # Attribution is for the sign-up only; a returning login is not a new touch.
         properties.update(utm_event_properties(clean_utm(utm)))
     track("user_signed_up" if created else "user_logged_in", distinct_id_for(user), properties)
+    if created:
+        # Merges the browser's pre-sign-up visit into this new person.
+        alias_anonymous(anon_id, distinct_id_for(user))
     return _mint_login_code(db, user), None
 
 
@@ -859,6 +884,7 @@ async def oauth_callback(provider: str, request: Request, db: Session = Depends(
 
     next_path = safe_next_path(request.session.pop(_OAUTH_NEXT_SESSION_KEY, "/"))
     utm = clean_utm(request.session.pop(_OAUTH_UTM_SESSION_KEY, None), max_keys=_OAUTH_MAX_UTM_KEYS)
+    anon_id = clean_anon_id(request.session.pop(_OAUTH_ANON_SESSION_KEY, None))
     try:
         # Raises on a missing or mismatched state (CSRF / replay), on the user
         # declining consent (?error=...), on a failed code exchange, and on an ID
@@ -876,7 +902,7 @@ async def oauth_callback(provider: str, request: Request, db: Session = Depends(
         logger.warning("OAuth callback for provider %s returned no ID token", provider)
         return _login_error("oauth_failed")
 
-    code, error = await run_in_threadpool(_complete_oauth, db, provider, dict(userinfo), utm)
+    code, error = await run_in_threadpool(_complete_oauth, db, provider, dict(userinfo), utm, anon_id)
     if error:
         return _login_error(error)
     request.session[_OAUTH_CODE_SESSION_KEY] = _hash_code(code)

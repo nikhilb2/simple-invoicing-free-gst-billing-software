@@ -49,8 +49,13 @@ describe('oauthLoginUrl', () => {
     });
   });
 
+  it('sends the anonymous analytics id so the sign-up event can merge the visit', () => {
+    const url = new URL(oauthLoginUrl('google', '/', {}, 'anon-1234'), 'https://app.example');
+    expect(Object.fromEntries(url.searchParams)).toEqual({ next: '/', anon_id: 'anon-1234' });
+  });
+
   it('adds nothing when there are no tags', () => {
-    expect(oauthLoginUrl('google', '/', {})).toBe('/api/auth/oauth/google/login?next=%2F');
+    expect(oauthLoginUrl('google', '/', {}, null)).toBe('/api/auth/oauth/google/login?next=%2F');
   });
 });
 

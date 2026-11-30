@@ -254,6 +254,23 @@ def track(
         logger.debug("PostHog capture failed for %s", event, exc_info=True)
 
 
+def alias_anonymous(anonymous_id: Optional[str], distinct_id: Optional[str]) -> None:
+    """Merges a browser's anonymous person into a known one (PostHog `alias`).
+
+    Used once, at sign-up, so the pageviews, UTM tags and replay of the visit that
+    started the sign-up join the new person even when the sign-up finishes in
+    another browser. PostHog only merges a person that is not identified yet, so
+    an id that already belongs to someone is left alone.
+    """
+    client = _get_client()
+    if client is None or not anonymous_id or not distinct_id or anonymous_id == distinct_id:
+        return
+    try:
+        client.alias(previous_id=anonymous_id, distinct_id=distinct_id)
+    except Exception:
+        logger.debug("PostHog alias failed", exc_info=True)
+
+
 def track_anonymous(
     event: str,
     group_key: str,

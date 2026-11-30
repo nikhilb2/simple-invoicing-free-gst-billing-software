@@ -34,12 +34,16 @@ APP = "https://app.si.test"
 class RecordingClient:
     def __init__(self):
         self.captured = []
+        self.aliases = []
 
     def capture(self, event, distinct_id=None, properties=None, disable_geoip=None):
         self.captured.append((event, distinct_id, properties or {}))
 
     def set(self, distinct_id=None, properties=None):
         pass
+
+    def alias(self, previous_id=None, distinct_id=None, **kwargs):
+        self.aliases.append((previous_id, distinct_id))
 
     def capture_exception(self, *args, **kwargs):
         pass
@@ -253,6 +257,24 @@ def test_new_google_user_is_attributed_to_the_utm_tags_on_the_login_url(client, 
     assert props["utm_campaign"] == "gst"
     assert props["$set_once"] == {"$initial_utm_source": "google", "$initial_utm_campaign": "gst"}
     assert "gclid" not in props and "junk" not in props
+
+
+def test_new_google_user_is_merged_with_the_anonymous_id_from_the_login_url(client, db_session, shared, google, events):
+    _sign_in(client, anon_id="0192f3a4-aaaa-7bbb-8ccc-0123456789ab")
+
+    (_, distinct_id, _), = _find(events, "user_signed_up")
+    assert events.aliases == [("0192f3a4-aaaa-7bbb-8ccc-0123456789ab", distinct_id)]
+
+
+def test_a_malformed_or_returning_anonymous_id_is_not_merged(client, db_session, shared, google, events):
+    _sign_in(client, anon_id="not valid <script>")
+    assert events.aliases == []
+
+    _user(db_session, email="second@gmail.com")
+    google.userinfo = {**google.userinfo, "sub": "google-sub-2", "email": "second@gmail.com"}
+    _sign_in(client, anon_id="0192f3a4-aaaa-7bbb-8ccc-0123456789ab")
+    _find(events, "user_logged_in")
+    assert events.aliases == []
 
 
 def test_google_signup_without_utm_has_no_attribution(client, db_session, shared, google, events):
