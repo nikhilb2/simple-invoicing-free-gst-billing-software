@@ -34,7 +34,7 @@ The **Receivables ageing** strip groups the money into not yet due, 1 to 30, 31 
 
 Each row has these buttons:
 
-- **Record payment**: records money received against this invoice.
+- **Payment received**: records money received against this invoice. See [Money received for one bill](./cash-bank#money-received-for-one-bill).
 - **WhatsApp**: opens a chat with a polite reminder ready to send. It appears when the ledger has a usable phone number.
 - **Ledger**: opens the party's statement, where **Send Reminder** emails one party.
 - **View**: previews the invoice.
