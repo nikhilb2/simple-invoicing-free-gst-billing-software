@@ -11,13 +11,20 @@ export function savedDocumentsLabel(isQuote: boolean): string {
   return isQuote ? 'Saved quotations →' : 'Saved invoices →';
 }
 
-/** The muted line that replaces the Billing company card on phones. */
-export function billingAsLine(companyName?: string | null): string {
+/** The one muted line that replaces the Billing company card (#976, #1213). Plain text: no link. */
+export function billingAsLine(companyName?: string | null, gst?: string | null): string {
   const name = companyName?.trim();
-  return name ? `Billing as ${name}` : 'Billing company not set';
+  if (!name) return 'Billing as: business name not set';
+  const gstin = gst?.trim();
+  return gstin ? `Billing as ${name} · GSTIN ${gstin}` : `Billing as ${name}`;
 }
 
 /** Left side of the sticky bar. `amount` is already formatted with its currency. */
 export function totalBarLabel(amount: string): string {
   return `Total ${amount}`;
+}
+
+/** True for a new document: the "Order entry" header is left out, and only Editing / Converting titles show (#1213). */
+export function isDefaultEntry(state: { editingInvoiceId?: unknown; editingQuotation?: unknown; conversion?: unknown; challanConversion?: unknown }): boolean {
+  return !state.editingInvoiceId && !state.editingQuotation && !state.conversion && !state.challanConversion;
 }
