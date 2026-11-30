@@ -23,6 +23,24 @@ Only admins and managers can record, edit or delete receipts and payments. Staff
 
 Accounts cannot be deleted. **Deactivate** hides one from new receipts and payments. The form is only editable by admins.
 
+## Money received for one bill
+
+When a customer pays a bill, record it from the bill itself. Use **Payment received** on the bill's row in [Invoice Dues](./dues), or **Record payment** on its card in the [Invoice Feed](./invoice-feed) or in its [preview](./sending). A short **Payment received** sheet opens for that bill.
+
+1. **Amount received** starts at the full amount still due. Change it if they paid part.
+2. Under **How did they pay?**, choose **Cash**, **UPI**, **Bank transfer** or **Cheque**. Next time the sheet starts on the one you chose.
+3. The date is today. To change it, click **Change date**.
+4. Click **Save payment**.
+
+Above the button, a line tells you what is left, such as "After this, nothing is due on this bill." After saving, a message shows the amount received and what is still due, or that the bill is paid.
+
+The money goes to the account that matches how they paid. **Cash** goes to your Cash account. **UPI**, **Bank transfer** and **Cheque** go to the bank account you used last, or your first bank account. To choose another account, click **More details: account, reference, note, other bills** and change **Money went to**. You can also add a **Reference (optional)**, such as a UPI or cheque number, and a **Note (optional)** there.
+
+The payment is allocated to this bill, so its balance on [Invoice Dues](./dues) goes down straight away.
+
+- **Paid more than the bill?** The sheet says how much more. The extra stays with the customer as advance.
+- **One payment for several bills?** Under **More details**, click **Settle other bills of this customer**. This shows the same allocation list as the full receipt form below.
+
 ## Record a receipt against invoices
 
 A receipt is money you receive. You can start one from a [ledger's page](../ledgers/) with **Record Receipt / Payment**, or by choosing **Receipt** as the voucher type on the Invoices page.

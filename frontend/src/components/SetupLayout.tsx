@@ -3,8 +3,9 @@ import { CircleHelp } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import BrandMark from './BrandMark';
 import UpdateAvailableToast from './UpdateAvailableToast';
+import { GUIDE_URL } from '../utils/guideUrl';
 
-export const GUIDE_URL = 'https://guide.gstbill.in';
+export { GUIDE_URL };
 
 /**
  * The frame around "Add your business" while the user has no company (#963).
