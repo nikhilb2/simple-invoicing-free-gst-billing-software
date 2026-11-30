@@ -10050,6 +10050,22 @@ a.ledger-chip:focus-visible {
   font-size: inherit;
 }
 
+/* The dot and "Change" never split across lines. */
+.composer-nowrap { white-space: nowrap; }
+
+/* 44px tap target for the inline Change links. The negative margin keeps the
+   line about as tall as before. */
+@media (pointer: coarse), (max-width: 767px) {
+  .composer-pos-line .link-button,
+  .composer-items-note .link-button {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    min-width: 44px;
+    margin: -10px 0;
+  }
+}
+
 /* "Prices include GST · Change" on the right of the Items header. */
 .composer-items-note {
   font-size: 0.82rem;
