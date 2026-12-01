@@ -8,10 +8,12 @@ type PaperSizePickerProps = {
   reportOnly?: boolean;
   /** Sit in a page toolbar instead of a preview menu. */
   inline?: boolean;
+  /** The kind of document ("invoice"): adds the note that the pick is for this view only. */
+  viewOf?: string;
 };
 
 /** Which paper the PDF is laid out for. Changing it refetches the preview. */
-export default function PaperSizePicker({ value, onChange, reportOnly = false, inline = false }: PaperSizePickerProps) {
+export default function PaperSizePicker({ value, onChange, reportOnly = false, inline = false, viewOf }: PaperSizePickerProps) {
   const options = reportOnly ? REPORT_PAPERS : (Object.keys(PAPER_LABELS) as PdfPaper[]);
   return (
     <label className={inline ? 'paper-picker paper-picker--inline' : 'copies-stepper paper-picker'}>
@@ -26,6 +28,11 @@ export default function PaperSizePicker({ value, onChange, reportOnly = false, i
           <option key={paper} value={paper}>{PAPER_LABELS[paper]}</option>
         ))}
       </select>
+      {viewOf && !inline ? (
+        <span className="muted-text paper-picker__note">
+          For this {viewOf} view only. Set the default in Settings → Company.
+        </span>
+      ) : null}
     </label>
   );
 }

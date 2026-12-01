@@ -4,6 +4,7 @@ import { useEscapeClose } from '../hooks/useEscapeClose';
 import { fetchDeliveryChallanPdf } from '../features/deliveryChallans/api';
 import CopiesStepper from './CopiesStepper';
 import PaperSizePicker from './PaperSizePicker';
+import PrintPaperStrip from './PrintPaperStrip';
 import { usePaperChoice } from '../hooks/usePaperChoice';
 import PreviewToolbar, { type PreviewAction } from './PreviewToolbar';
 import type { DeliveryChallan } from '../types/api';
@@ -117,7 +118,7 @@ export default function DeliveryChallanPreview({ challan, menuActions = [], meta
               title: 'Print delivery challan',
             },
           ]}
-          menuExtra={<><CopiesStepper value={copies} onChange={setCopies} max={MAX_CHALLAN_COPIES} /><PaperSizePicker value={paper} onChange={setPaper} /></>}
+          menuExtra={<><CopiesStepper value={copies} onChange={setCopies} max={MAX_CHALLAN_COPIES} /><PaperSizePicker value={paper} onChange={setPaper} viewOf="challan" /></>}
           menu={[
             ...menuActions,
             {
@@ -132,6 +133,8 @@ export default function DeliveryChallanPreview({ challan, menuActions = [], meta
           onClose={onClose}
           closeLabel="Close delivery challan preview"
         />
+
+        <PrintPaperStrip paper={paper} menuOpen={menuOpen} onOpenMenu={() => setMenuOpen(true)} />
 
         <div className="invoice-pdf-viewer" aria-live="polite">
           {loadingPdf ? <p className="muted-text">Loading PDF preview...</p> : null}

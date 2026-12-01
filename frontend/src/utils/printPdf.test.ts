@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { printPdf } from './printPdf';
+import { lastPrintOpenedNewTab, printPdf } from './printPdf';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -45,5 +45,19 @@ describe('printPdf', () => {
     expect(viewer.focus).not.toHaveBeenCalled();
     expect(viewer.print).not.toHaveBeenCalled();
     expect(open).not.toHaveBeenCalled();
+  });
+});
+
+describe('lastPrintOpenedNewTab', () => {
+  const url = 'blob:https://example.test/document';
+
+  it('is false after the viewer printed, true after the new-tab fallback, and resets on the next print', () => {
+    vi.stubGlobal('window', { open: vi.fn() });
+    printPdf({ contentWindow: { focus: vi.fn(), print: vi.fn() } }, url);
+    expect(lastPrintOpenedNewTab()).toBe(false);
+    printPdf(null, url);
+    expect(lastPrintOpenedNewTab()).toBe(true);
+    printPdf({ contentWindow: { focus: vi.fn(), print: vi.fn() } }, url);
+    expect(lastPrintOpenedNewTab()).toBe(false);
   });
 });

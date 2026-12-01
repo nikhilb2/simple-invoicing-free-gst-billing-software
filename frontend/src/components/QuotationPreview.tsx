@@ -5,6 +5,7 @@ import { fetchQuotationPdf } from '../api/quotationPdf';
 import ShareModal from './ShareModal';
 import PreviewToolbar, { type PreviewAction } from './PreviewToolbar';
 import PaperSizePicker from './PaperSizePicker';
+import PrintPaperStrip from './PrintPaperStrip';
 import { usePaperChoice } from '../hooks/usePaperChoice';
 import type { Quotation } from '../types/api';
 import { QUOTATION_DOCUMENT_LABELS, allowedQuotationActions } from '../utils/quotationStatus';
@@ -103,7 +104,7 @@ export default function QuotationPreview({ quotation, menuActions = [], meta, on
     <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="quotation-preview-title">
       <div className="modal-panel modal-panel--invoice-preview">
         <PreviewToolbar
-          menuExtra={<PaperSizePicker value={paper} onChange={setPaper} />}
+          menuExtra={<PaperSizePicker value={paper} onChange={setPaper} viewOf="quotation" />}
           eyebrow={`${label} preview`}
           titleId="quotation-preview-title"
           title={title}
@@ -142,6 +143,8 @@ export default function QuotationPreview({ quotation, menuActions = [], meta, on
           onClose={onClose}
           closeLabel={`Close ${label.toLowerCase()} preview`}
         />
+
+        <PrintPaperStrip paper={paper} menuOpen={menuOpen} onOpenMenu={() => setMenuOpen(true)} />
 
         <div className="invoice-pdf-viewer" aria-live="polite">
           {loadingPdf ? <p className="muted-text">Loading PDF preview...</p> : null}

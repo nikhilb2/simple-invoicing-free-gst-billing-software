@@ -10097,6 +10097,16 @@ a.ledger-chip:focus-visible {
   gap: 8px;
 }
 
+/* Under the select, inside the label so the menu divider logic (:last-child) still holds. */
+.paper-picker:not(.paper-picker--inline) { flex-wrap: wrap; }
+.paper-picker__note {
+  flex: 0 0 100%;
+  max-width: 240px;
+  margin: -8px 0 0;
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+
 /* Invoice composer on phones (#976): the form starts in the first screen and
    the total and the save button stay in a bar at the bottom. */
 .composer-show-phone { display: none; }
@@ -10868,4 +10878,63 @@ a.ledger-chip:focus-visible {
     flex-wrap: nowrap;
     gap: 16px;
   }
+}
+
+/* Under a document preview's toolbar: which paper Print uses, and what to set in the
+   browser's print window (#1253). Sits in the page flow, so no z-index of its own. */
+.print-paper-strip {
+  display: grid;
+  gap: 4px;
+  margin: 12px 0 0;
+  min-width: 0;
+}
+
+.print-paper-strip__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.9rem;
+}
+
+.print-paper-strip__paper { color: var(--text); }
+
+.print-paper-strip .link-button { font-size: 0.85rem; }
+
+.print-paper-strip__hint {
+  margin: 0;
+  min-width: 0;
+  font-size: 0.78rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.print-paper-strip__hint-short { display: none; }
+
+@media (max-width: 767px) {
+  .print-paper-strip .link-button { min-height: 44px; }
+  .print-paper-strip__hint-long { display: none; }
+  .print-paper-strip__hint-short { display: inline; }
+}
+
+.print-tips { max-width: 420px; }
+
+.print-tips__steps {
+  margin: 12px 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 8px;
+  list-style: decimal;
+}
+
+.print-tips__note {
+  margin: 0 0 16px;
+  font-size: 0.85rem;
+}
+
+.print-tips__footer { justify-content: flex-end; }
+
+@media (max-width: 767px) {
+  .print-tips__footer .button { width: 100%; min-height: 48px; }
 }

@@ -1474,7 +1474,7 @@ export default function CompanyPage() {
                     ))}
                   </select>
                   <small className="field-hint">
-                    The paper used for downloads, emails and share links. Thermal applies to bills, receipts, notes, challans and quotations; reports fall back to A4.
+                    The paper used when you open a bill, and for downloads, emails and share links. You can change it for one bill in the bill's preview.
                   </small>
                 </div>
 

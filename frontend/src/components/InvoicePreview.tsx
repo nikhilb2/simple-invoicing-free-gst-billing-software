@@ -14,6 +14,7 @@ import ShareModal from './ShareModal';
 import PreviewToolbar from './PreviewToolbar';
 import CopiesStepper from './CopiesStepper';
 import PaperSizePicker from './PaperSizePicker';
+import PrintPaperStrip from './PrintPaperStrip';
 import { usePaperChoice } from '../hooks/usePaperChoice';
 import ReceiptModal from './ReceiptModal';
 import { canRecordPayment } from '../utils/invoicePayment';
@@ -291,12 +292,14 @@ export default function InvoicePreview({ invoice, onClose, onError, onPaymentRec
               overflowOnPhone: true,
             }] : []),
           ]}
-          menuExtra={<><CopiesStepper value={copies} onChange={setCopies} /><PaperSizePicker value={paper} onChange={setPaper} /></>}
+          menuExtra={<><CopiesStepper value={copies} onChange={setCopies} /><PaperSizePicker value={paper} onChange={setPaper} viewOf="invoice" /></>}
           menuOpen={menuOpen}
           onMenuOpenChange={setMenuOpen}
           onClose={onClose}
           closeLabel="Close invoice preview"
         />
+
+        <PrintPaperStrip paper={paper} menuOpen={menuOpen} onOpenMenu={() => setMenuOpen(true)} />
 
         {missingBank ? <BankDetailsNotice /> : null}
 

@@ -1,6 +1,6 @@
 ---
 title: "Printing on A5 and thermal printers"
-description: "Choose A4, A5, Thermal 80mm or Thermal 58mm paper for your GST invoices and other PDFs, and set up your printer so the bill prints at the right size."
+description: "Choose A4, A5, 80 mm roll or 58 mm roll paper for your GST invoices and other PDFs, and set up your printer so the bill prints at the right size."
 ---
 
 # Printing on A5 and thermal printers
@@ -9,8 +9,8 @@ Your PDFs can print on four paper sizes:
 
 - **A4**
 - **A5**
-- **Thermal 80mm**
-- **Thermal 58mm**
+- **80 mm roll**
+- **58 mm roll**
 
 ## Choose a default
 
@@ -42,8 +42,8 @@ Reports come in **A4** and **A5** only. These are the ledger statement, Day Book
 
 | Size | Printer | Good for |
 |---|---|---|
-| **Thermal 80mm** | The counter billing printer | A shop counter |
-| **Thermal 58mm** | The small handheld or Bluetooth printer | Billing on the move |
+| **80 mm roll** | The counter billing printer | A shop counter |
+| **58 mm roll** | The small handheld or Bluetooth printer | Billing on the move |
 
 Pick the size that matches the roll in your printer.
 

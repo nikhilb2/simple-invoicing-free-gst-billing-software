@@ -5,6 +5,7 @@ import api, { getApiErrorMessage } from '../api/client';
 import ShareModal from './ShareModal';
 import PreviewToolbar from './PreviewToolbar';
 import PaperSizePicker from './PaperSizePicker';
+import PrintPaperStrip from './PrintPaperStrip';
 import { usePaperChoice } from '../hooks/usePaperChoice';
 import { noteDocumentFileName, type NoteDocumentLabel } from '../utils/noteDocument';
 import { printPdf } from '../utils/printPdf';
@@ -143,7 +144,7 @@ export default function CreditNotePreview({
     <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="credit-note-preview-title">
       <div className="modal-panel modal-panel--invoice-preview">
         <PreviewToolbar
-          menuExtra={<PaperSizePicker value={paper} onChange={setPaper} />}
+          menuExtra={<PaperSizePicker value={paper} onChange={setPaper} viewOf="credit note" />}
           eyebrow={`${nounAtStart} preview`}
           titleId="credit-note-preview-title"
           title={`${documentLabel} ${label}`}
@@ -185,6 +186,8 @@ export default function CreditNotePreview({
           onClose={onClose}
           closeLabel={`Close ${noun} preview`}
         />
+
+        <PrintPaperStrip paper={paper} menuOpen={menuOpen} onOpenMenu={() => setMenuOpen(true)} />
 
         <div className="invoice-pdf-viewer" aria-live="polite">
           {loadingPdf ? <p className="muted-text">Loading PDF preview...</p> : null}
