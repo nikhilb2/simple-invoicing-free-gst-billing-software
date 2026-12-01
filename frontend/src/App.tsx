@@ -57,6 +57,7 @@ import SettingsLayout from './pages/settings/SettingsLayout';
 import SettingsOverviewPage from './pages/settings/SettingsOverviewPage';
 import { LEGACY_REDIRECTS } from './config/navigation';
 import Layout from './components/Layout';
+import ScrollToTop from './components/ScrollToTop';
 import SetupLayout from './components/SetupLayout';
 import WhatsAppSupportBubble from './components/WhatsAppSupportBubble';
 
@@ -416,6 +417,7 @@ export default function App() {
         <FYProvider>
           <ShortcutsProvider>
             <SessionEndedBridge />
+            <ScrollToTop />
             <AppRoutes />
             <WhatsAppSupportBubble />
           </ShortcutsProvider>
