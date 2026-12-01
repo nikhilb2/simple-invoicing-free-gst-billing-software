@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { saveFirstInvoiceTourStatus } from '../api/auth';
-import { guideFor, type ComposerFacts, FirstInvoiceTourStatus } from '../features/firstInvoiceTour/tourSteps';
+import { guideFor, type ComposerFacts, type FirstInvoiceTourStatus } from '../features/firstInvoiceTour/tourSteps';
 import { useAuthStore } from './useAuthStore';
 
 /** Keeps a running walkthrough alive through a page reload in this tab. Whose it is stops it following a sign-out. */
