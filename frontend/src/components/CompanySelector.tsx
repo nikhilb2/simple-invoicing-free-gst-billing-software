@@ -38,7 +38,7 @@ export default function CompanySelector({ onDialogOpen, onDialogClose }: {
   const [newCompanySubmitting, setNewCompanySubmitting] = useState(false);
   const [newCompanyError, setNewCompanyError] = useState('');
   const companyDropdownRef = useRef<HTMLDivElement>(null);
-
+  const [companyDropdownMaxHeight, setCompanyDropdownMaxHeight] = useState(320);
   const companiesQuery = useQuery({
     queryKey: ['sidebar-companies'],
     queryFn: async () => {
@@ -141,11 +141,33 @@ export default function CompanySelector({ onDialogOpen, onDialogClose }: {
           data-testid="company-switcher"
           ref={switcherRef}
           style={{ width: '100%', textAlign: 'left', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
-          onClick={() => setCompanyDropdownOpen((v) => !v)}
+         onClick={() => {
+            if (companyDropdownOpen) {
+              setCompanyDropdownOpen(false);
+              return;
+            }
+
+            const switcherBottom =
+              switcherRef.current?.getBoundingClientRect().bottom ?? 0;
+
+            const availableHeight =
+              window.innerHeight - switcherBottom - 4 - 16;
+
+            setCompanyDropdownMaxHeight(
+              Math.max(0, Math.min(320, availableHeight))
+            );
+
+            setCompanyDropdownOpen(true);
+          }}
           aria-haspopup="listbox"
           aria-expanded={companyDropdownOpen}
         >
-          <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          <span style={{
+  minWidth: 0,
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  whiteSpace: 'nowrap',
+}}>
             {activeCompany?.name?.trim() || 'Select company'}
           </span>
           <span style={{ fontSize: '0.75rem', opacity: 0.8 }}>▾</span>
@@ -163,7 +185,8 @@ export default function CompanySelector({ onDialogOpen, onDialogClose }: {
               borderRadius: '0.75rem',
               boxShadow: '0 4px 24px rgb(var(--rgb-shadow) / 0.45)',
               zIndex: 100,
-              overflow: 'hidden',
+              overflowY: 'auto',
+maxHeight: `${companyDropdownMaxHeight}px`,
               color: 'var(--text)',
             }}
           >
@@ -173,35 +196,64 @@ export default function CompanySelector({ onDialogOpen, onDialogClose }: {
             {!companiesQuery.isLoading && companyList.length === 0 && (
               <p style={{ padding: '0.5rem 0.75rem', fontSize: '0.85rem', opacity: 0.8 }}>No companies found</p>
             )}
-            {companyList.map((company) => (
-              <button
-                key={company.id}
-                role="option"
-                aria-selected={company.is_active}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.5rem',
-                  width: '100%',
-                  textAlign: 'left',
-                  padding: '0.5rem 0.75rem',
-                  background: 'none',
-                  border: 'none',
-                  cursor: companySwitchingId === null ? 'pointer' : 'wait',
-                  fontWeight: company.is_active ? 700 : 500,
-                  fontSize: '0.875rem',
-                  color: 'inherit',
-                }}
-                disabled={companySwitchingId !== null}
-                onClick={() => {
-                  void handleCompanySwitch(company.id);
-                  setCompanyDropdownOpen(false);
-                }}
-              >
-                <span style={{ width: '1rem' }}>{company.is_active ? '✓' : ''}</span>
-                {company.name || `Company #${company.id}`}
-              </button>
-            ))}
+           {companyList.map((company) => (
+                  <button
+                    key={company.id}
+                    role="option"
+                    aria-selected={company.is_active}
+                    aria-current={company.is_active ? 'true' : undefined}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.5rem',
+                      width: '100%',
+                      minHeight: '44px',
+                      textAlign: 'left',
+                      padding: '0.5rem 0.75rem',
+                      background: 'none',
+                      border: 'none',
+                      cursor: companySwitchingId === null ? 'pointer' : 'wait',
+                      fontWeight: company.is_active ? 700 : 500,
+                      fontSize: '0.875rem',
+                      color: 'inherit',
+                    }}
+                    disabled={companySwitchingId !== null}
+                    onClick={() => {
+                      if (company.is_active) {
+                        // Already in this company: close dropdown without API call.
+                        setCompanyDropdownOpen(false);
+                        switcherRef.current?.focus();
+                        return;
+                      }
+
+                      // Switch only when a different company is selected.
+                      void handleCompanySwitch(company.id);
+                      setCompanyDropdownOpen(false);
+                    }}
+                  >
+                    <span style={{ width: '1rem', flexShrink: 0 }}>
+                      {company.is_active ? '✓' : ''}
+                    </span>
+
+                    <span style={{ flex: 1, minWidth: 0 }}>
+                      {company.name || `Company #${company.id}`}
+                    </span>
+
+                    {company.is_active && (
+                      <span
+                        style={{
+                          color: 'var(--muted)',
+                          fontSize: '0.75rem',
+                          fontWeight: 500,
+                          marginLeft: 'auto',
+                          flexShrink: 0,
+                        }}
+                      >
+                        Current
+                      </span>
+                    )}
+                  </button>
+                ))}
             {canCreateCompany && (
               <>
                 <hr style={{ margin: '0.25rem 0', border: 'none', borderTop: '1px solid var(--line)' }} />
