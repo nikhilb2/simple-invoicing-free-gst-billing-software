@@ -69,6 +69,8 @@ describe('line field rules', () => {
     expect(quantityProblem('0', false)).toBe('quantity-min');
     expect(quantityProblem('-2', false)).toBe('quantity-min');
     expect(quantityProblem('1.5', false)).toBe('quantity-whole');
+    expect(quantityProblem('0.5', false)).toBe('quantity-whole');
+    expect(quantityProblem('0.001', false)).toBe('quantity-whole');
     expect(quantityProblem('3', false)).toBeNull();
     expect(quantityProblem('0.5', true)).toBeNull();
     expect(quantityProblem('0', true)).toBe('quantity-positive');
@@ -181,7 +183,7 @@ describe('the whole-number message names the product and the way out (#1243)', (
     expect(composerSubmitReason([{ kind: 'quantity-whole', line: 1, product: rice }]))
       .toBe('Line 1: Basmati Rice 5kg bag is sold in whole Pieces. Use a whole number or allow decimals.');
     expect(composerSubmitReason([{ kind: 'quantity-whole', line: 2, product: rice }, { kind: 'price-min', line: 2 }]))
-      .toBe('Line 2: Basmati Rice 5kg bag is sold in whole Pieces. Use a whole number or allow decimals, and 1 more to fix.');
+      .toBe('Line 2: Basmati Rice 5kg bag is sold in whole Pieces. Use a whole number or allow decimals. 1 more to fix.');
   });
 
   it('words the bar for serial-tracked and no-rights lines without promising a fix they cannot use', () => {
@@ -189,6 +191,22 @@ describe('the whole-number message names the product and the way out (#1243)', (
       .toBe('Line 1: Basmati Rice 5kg bag is counted in whole Pieces because it tracks serial numbers.');
     expect(composerSubmitReason([{ kind: 'quantity-whole', line: 1, product: { ...rice, canEdit: false } }]))
       .toBe('Line 1: Basmati Rice 5kg bag is sold in whole Pieces. Use a whole number or ask your admin to allow decimals.');
+  });
+
+  it('gives the count its own sentence after a two-sentence lead, and keeps ", and" after one sentence (#1257)', () => {
+    const more = { kind: 'price-min' as const, line: 1 };
+    expect(composerSubmitReason([{ kind: 'quantity-whole', line: 1, product: { ...rice, canEdit: false } }, more]))
+      .toBe('Line 1: Basmati Rice 5kg bag is sold in whole Pieces. Use a whole number or ask your admin to allow decimals. 1 more to fix.');
+    expect(composerSubmitReason([{ kind: 'quantity-whole', line: 1, product: { ...rice, trackSerials: true } }, more]))
+      .toBe('Line 1: Basmati Rice 5kg bag is counted in whole Pieces because it tracks serial numbers, and 1 more to fix.');
+    expect(composerSubmitReason([{ kind: 'quantity-whole', line: 1 }, more]))
+      .toBe('Use a whole number for line 1, and 1 more to fix.');
+  });
+
+  it('half a kilo on a whole-number product gets the whole-number message, not "1 or more" (#1257)', () => {
+    expect(quantityProblem('0.5', false)).toBe('quantity-whole');
+    expect(composerSubmitReason([{ kind: quantityProblem('0.5', false)!, line: 1, product: rice }]))
+      .toBe('Line 1: Basmati Rice 5kg bag is sold in whole Pieces. Use a whole number or allow decimals.');
   });
 
   it('falls back to the old bar sentence with no product', () => {

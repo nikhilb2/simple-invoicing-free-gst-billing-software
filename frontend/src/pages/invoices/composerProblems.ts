@@ -87,7 +87,9 @@ export function quantityProblem(value: string, allowDecimal: boolean): ComposerP
   if (allowDecimal) {
     if (quantity <= 0) return 'quantity-positive';
   } else {
-    if (quantity < 1) return 'quantity-min';
+    // Any non-whole quantity above 0 (0.5 included) gets the whole-number
+    // message and its "Allow decimals" offer; 0 and below need 1 or more (#1257).
+    if (quantity <= 0) return 'quantity-min';
     if (!Number.isInteger(quantity)) return 'quantity-whole';
   }
   if (quantity >= QUANTITY_LIMIT) return 'quantity-max';
@@ -234,5 +236,8 @@ export function composerSubmitReason(problems: ComposerProblem[], noun = 'custom
     sentence = stripSentence(first, noun);
   }
   const more = ordered.length - covered;
-  return more > 0 ? `${sentence}, and ${more} more to fix.` : `${sentence}.`;
+  if (more === 0) return `${sentence}.`;
+  // The whole-number strip is already two sentences, so the count gets its own (#1257).
+  const twoSentences = first.kind === 'quantity-whole' && first.product !== undefined && !first.product.trackSerials;
+  return twoSentences ? `${sentence}. ${more} more to fix.` : `${sentence}, and ${more} more to fix.`;
 }
