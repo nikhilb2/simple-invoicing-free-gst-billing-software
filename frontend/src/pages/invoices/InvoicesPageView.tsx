@@ -100,6 +100,8 @@ import { lineDroppedOnSave, lineEnterAction, lineEnterField, linesToSave } from 
 import { LineDetailsToggle, MORE_OPTIONS_ID, MoreOptionsToggle, PlaceOfSupplyLine, PricesIncludeGstNote } from './components/ComposerDisclosures';
 import { FieldError, useFormFieldErrors } from '../../hooks/useFormFieldErrors';
 import { createItem, type InvoiceFormItem } from './types';
+import { allowDecimalsPayload, canEditProducts } from './allowDecimals';
+import { useAuth } from '../../context/AuthContext';
 import { defaultPaymentAccountId } from '../../utils/cashBank';
 import {
   billDiscountProblem,
@@ -110,8 +112,11 @@ import {
   priceProblem,
   quantityProblem,
   type ComposerProblem,
+  offersAllowDecimals,
+  wholeQuantityAdminNote,
   type ComposerProblemKind,
   type LineField,
+  type ProblemProduct,
 } from './composerProblems';
 
 const LINE_FIELDS: LineField[] = ['product', 'quantity', 'price', 'discount'];
@@ -162,6 +167,13 @@ export default function InvoicesPage() {
   const composerBarRef = useComposerBarHeight();
   const { activeFY } = useFY();
   const queryClient = useQueryClient();
+  const { companyRole, userRole } = useAuth();
+  const mayEditProducts = canEditProducts(companyRole ?? userRole);
+  /* "Allow decimals for this product" (#1243): the line being saved, the line whose save failed,
+     and the line that was just changed (its product, for the hint under Qty). */
+  const [allowingItemId, setAllowingItemId] = useState<number | null>(null);
+  const [allowFailedItemId, setAllowFailedItemId] = useState<number | null>(null);
+  const [decimalsHint, setDecimalsHint] = useState<{ itemId: number; productId: string; name: string } | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
   /* First run (#1134): read once at mount, because ?new= is removed from the URL once applied. */
   const [urlPicksDocument] = useState(() => hasComposerDocumentParam(searchParams));
@@ -778,6 +790,32 @@ export default function InvoicesPage() {
     return isTrackedLine(item) ? item.serials.length : Number(item.quantity);
   }
 
+  /** What the whole-number message says about a line's product. Undefined until a product is chosen. */
+  function problemProduct(item: InvoiceFormItem): ProblemProduct | undefined {
+    const product = findProduct(Number(item.productId));
+    if (!product) return undefined;
+    return { name: product.name, unit: product.unit || 'Pieces', trackSerials: Boolean(product.track_serials), canEdit: mayEditProducts };
+  }
+
+  /** Saves the product with decimals allowed and keeps the rest as it was (#1243). */
+  async function allowDecimalsFor(item: InvoiceFormItem) {
+    const product = findProduct(Number(item.productId));
+    if (!product || allowingItemId !== null) return;
+    setAllowingItemId(item.id);
+    setAllowFailedItemId(null);
+    try {
+      const res = await api.put<Product>(`/products/${product.id}`, allowDecimalsPayload(product));
+      const saved: Product = { ...product, ...res.data, allow_decimal: true };
+      setProducts((current) => current.map((entry) => (entry.id === saved.id ? saved : entry)));
+      setDecimalsHint({ itemId: item.id, productId: item.productId, name: saved.name });
+      void queryClient.invalidateQueries({ queryKey: invoiceQueryKeys.all });
+    } catch {
+      setAllowFailedItemId(item.id);
+    } finally {
+      setAllowingItemId(null);
+    }
+  }
+
   /** What is wrong with one field of a line, read from the form state. */
   function lineFieldProblem(item: InvoiceFormItem, field: LineField): ComposerProblemKind | null {
     const product = findProduct(Number(item.productId));
@@ -801,7 +839,7 @@ export default function InvoicesPage() {
   items.forEach((item, index) => {
     LINE_FIELDS.forEach((field) => {
       const kind = shownLineProblem(item, field);
-      if (kind) submitProblems.push({ kind, line: index + 1 });
+      if (kind) submitProblems.push({ kind, line: index + 1, product: kind === 'quantity-whole' ? problemProduct(item) : undefined });
     });
     if (serialBlockIds.includes(item.id) && isTrackedLine(item) && item.serials.length === 0) {
       submitProblems.push({ kind: 'serial', line: index + 1 });
@@ -2293,16 +2331,54 @@ export default function InvoicesPage() {
                      screens (styles.css, .line-item__error). */
                   const lineError = (field: LineField) => {
                     const kind = shownLineProblem(item, field);
+                    const whole = field === 'quantity' && kind === 'quantity-whole' ? problemProduct(item) : undefined;
+                    if (whole && fieldErrors.errors[lineFieldId(field, item.id)]) {
+                      const adminNote = wholeQuantityAdminNote(whole);
+                      const saving = allowingItemId === item.id;
+                      return (
+                        <div
+                          id={`${lineFieldId(field, item.id)}-error`}
+                          className="field-error field-error--block line-item__error line-item__error--quantity line-item__error--rich"
+                          role="alert"
+                        >
+                          <span>{fieldProblemMessage('quantity-whole', '', whole)}</span>
+                          {offersAllowDecimals(whole) ? (
+                            <button
+                              type="button"
+                              className="link-button link-button--tap line-item__fix"
+                              disabled={allowingItemId !== null}
+                              onClick={() => void allowDecimalsFor(item)}
+                            >
+                              {saving ? 'Saving…' : 'Allow decimals for this product'}
+                            </button>
+                          ) : null}
+                          {adminNote ? <span className="line-item__fix-note">{adminNote}</span> : null}
+                          {allowFailedItemId === item.id && !saving ? (
+                            <span className="line-item__fix-note">Couldn&apos;t change the product. Try again, or change it in Catalogue.</span>
+                          ) : null}
+                        </div>
+                      );
+                    }
+                    if (field === 'quantity' && !kind && decimalsHint?.itemId === item.id && decimalsHint.productId === item.productId && selectedProduct?.allow_decimal) {
+                      return (
+                        <p className="field-hint line-item__error line-item__error--quantity line-item__error--rich" role="status">
+                          Decimals allowed for {decimalsHint.name}.
+                        </p>
+                      );
+                    }
                     return (
                       <FieldError
                         id={lineFieldId(field, item.id)}
                         errors={fieldErrors.errors}
-                        text={kind ? fieldProblemMessage(kind) : null}
+                        text={kind ? fieldProblemMessage(kind, '', whole) : null}
                         className={`line-item__error line-item__error--${field}`}
                       />
                     );
                   };
                   const serialBlocked = serialBlockIds.includes(item.id);
+                  /* The Qty message (#1243) runs under Price, so a Price message moves down a row. */
+                  const qtyHelpShown = shownLineProblem(item, 'quantity') === 'quantity-whole'
+                    || (decimalsHint?.itemId === item.id && decimalsHint.productId === item.productId && Boolean(selectedProduct?.allow_decimal));
                   /* Discount and description wait behind "+ Discount or note" (#1214),
                      and show open on a line that already uses them, or when the
                      last tap left them open (#1219). */
@@ -2322,7 +2398,7 @@ export default function InvoicesPage() {
                     <div
                       key={item.id}
                       id={`invoice-line-${item.id}`}
-                      className={`line-item composer-line${detailsOpen ? ' composer-line--open' : ''}`}
+                      className={`line-item composer-line${detailsOpen ? ' composer-line--open' : ''}${qtyHelpShown ? ' composer-line--qty-help' : ''}`}
                       data-flash={flashItemId === item.id ? 'on' : undefined}
                       onKeyDown={(event) => handleLineKeyDown(event, index)}
                     >

@@ -10257,6 +10257,18 @@ a.ledger-chip:focus-visible {
    sidebar open, so it follows the width of the lines, not of the screen. */
 .composer-lines { container: composer-lines / inline-size; }
 
+/* The whole-number message and its fix (#1243) run under Qty and Price, as there
+   is no room for them in the narrow Qty column. */
+.composer-line > .line-item__error--rich { grid-column: 1 / -1; }
+.line-item__error--rich { font-size: 0.82rem; }
+.line-item__error--rich > span,
+.line-item__error--rich > .line-item__fix { display: block; }
+.line-item__error--rich > .line-item__fix { text-align: left; justify-content: flex-start; padding: 0; }
+.line-item__error--rich > .line-item__fix:disabled { opacity: 0.6; cursor: default; }
+.line-item__error--rich > .line-item__fix-note { margin-top: 4px; }
+.field-hint.line-item__error--rich { margin: 4px 0 0; }
+.composer-line--qty-help > .line-item__error--price { grid-row: 5; }
+
 @container composer-lines (min-width: 760px) {
   .line-item.composer-line {
     grid-template-columns: 28px minmax(0, 1.8fr) minmax(0, 112px) minmax(0, 124px) minmax(min-content, 56px) minmax(min-content, 120px) 44px;
@@ -10279,6 +10291,8 @@ a.ledger-chip:focus-visible {
   .composer-line > .line-item__error--product { grid-column: 2; grid-row: 2; }
   .composer-line > .line-item__error--quantity { grid-column: 3; grid-row: 2; }
   .composer-line > .line-item__error--price { grid-column: 4 / -1; grid-row: 2; }
+  .composer-line > .line-item__error--rich { grid-column: 3 / -1; }
+  .composer-line--qty-help > .line-item__error--price { grid-row: 3; }
   .composer-line > .serial-line { grid-column: 2 / -1; grid-row: 3; }
   .composer-line > .line-item__discount { grid-column: 2; grid-row: 5; }
   .composer-line > .composer-line__description { grid-column: 3 / -1; grid-row: 5; }

@@ -13,6 +13,9 @@ export type Product = {
   /* Set when the code isn't on GST's HSN/SAC list. The product still saves. */
   hsn_warning?: string | null;
   price: number;
+  /* Sent by the API; the composer's catalogue read carries them so a product can be saved back unchanged. */
+  purchase_price?: number;
+  reorder_level?: number;
   gst_rate: number;
   unit: string;
   allow_decimal: boolean;
@@ -32,6 +35,8 @@ export type ProductCreate = {
   description: string;
   hsn_sac: string;
   price: number;
+  purchase_price?: number;
+  reorder_level?: number;
   gst_rate: number;
   unit: string;
   allow_decimal: boolean;

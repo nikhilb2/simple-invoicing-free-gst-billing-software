@@ -7,7 +7,10 @@ import {
   inPageOrder,
   priceProblem,
   quantityProblem,
+  offersAllowDecimals,
+  wholeQuantityAdminNote,
   type ComposerProblem,
+  type ProblemProduct,
 } from './composerProblems';
 
 describe('composerSubmitReason', () => {
@@ -140,5 +143,55 @@ describe('the bill discount in the totals block (#1154)', () => {
     expect(inPageOrder(problems).map((problem) => problem.kind)).toEqual(['customer', 'price-min', 'bill-discount-max']);
     expect(composerSubmitReason([{ kind: 'bill-discount-max' }, { kind: 'serial', line: 2 }]))
       .toMatch(/^Line 2 has no serial number yet.*, and 1 more to fix\.$/);
+  });
+});
+
+describe('the whole-number message names the product and the way out (#1243)', () => {
+  const rice: ProblemProduct = { name: 'Basmati Rice 5kg bag', unit: 'Pieces', trackSerials: false, canEdit: true };
+
+  it('says why, with the product name and unit', () => {
+    expect(fieldProblemMessage('quantity-whole', '', rice)).toBe('Basmati Rice 5kg bag is sold in whole Pieces.');
+    expect(fieldProblemMessage('quantity-whole', '', { ...rice, name: 'Cloth', unit: 'Metres' })).toBe('Cloth is sold in whole Metres.');
+  });
+
+  it('keeps the short wording when no product is known', () => {
+    expect(fieldProblemMessage('quantity-whole')).toBe('Use a whole number');
+  });
+
+  it('offers the button only to someone who can change products, on a product that can take decimals', () => {
+    expect(offersAllowDecimals(rice)).toBe(true);
+    expect(wholeQuantityAdminNote(rice)).toBeNull();
+  });
+
+  it('a serial-tracked product says so, with no button and no admin note', () => {
+    const phone = { ...rice, name: 'Phone X', unit: 'Pieces', trackSerials: true };
+    expect(fieldProblemMessage('quantity-whole', '', phone)).toBe('Phone X is counted in whole Pieces because it tracks serial numbers.');
+    expect(offersAllowDecimals(phone)).toBe(false);
+    expect(wholeQuantityAdminNote(phone)).toBeNull();
+  });
+
+  it('without rights: no button, and the admin is named', () => {
+    const staff = { ...rice, canEdit: false };
+    expect(fieldProblemMessage('quantity-whole', '', staff)).toBe('Basmati Rice 5kg bag is sold in whole Pieces.');
+    expect(offersAllowDecimals(staff)).toBe(false);
+    expect(wholeQuantityAdminNote(staff)).toBe('Ask your admin to allow decimals for this product.');
+  });
+
+  it('words the bar by Create invoice', () => {
+    expect(composerSubmitReason([{ kind: 'quantity-whole', line: 1, product: rice }]))
+      .toBe('Line 1: Basmati Rice 5kg bag is sold in whole Pieces. Use a whole number or allow decimals.');
+    expect(composerSubmitReason([{ kind: 'quantity-whole', line: 2, product: rice }, { kind: 'price-min', line: 2 }]))
+      .toBe('Line 2: Basmati Rice 5kg bag is sold in whole Pieces. Use a whole number or allow decimals, and 1 more to fix.');
+  });
+
+  it('words the bar for serial-tracked and no-rights lines without promising a fix they cannot use', () => {
+    expect(composerSubmitReason([{ kind: 'quantity-whole', line: 1, product: { ...rice, trackSerials: true } }]))
+      .toBe('Line 1: Basmati Rice 5kg bag is counted in whole Pieces because it tracks serial numbers.');
+    expect(composerSubmitReason([{ kind: 'quantity-whole', line: 1, product: { ...rice, canEdit: false } }]))
+      .toBe('Line 1: Basmati Rice 5kg bag is sold in whole Pieces. Use a whole number or ask your admin to allow decimals.');
+  });
+
+  it('falls back to the old bar sentence with no product', () => {
+    expect(composerSubmitReason([{ kind: 'quantity-whole', line: 1 }])).toBe('Use a whole number for line 1.');
   });
 });

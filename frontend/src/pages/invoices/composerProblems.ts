@@ -31,7 +31,22 @@ export type ComposerProblemKind =
  * ('bill-discount-subtotal'). The bill discount kinds have no line: they sit in
  * the totals block under the lines (#1154), so they come after every line.
  */
-export type ComposerProblem = { kind: ComposerProblemKind; line?: number; subtotal?: string };
+export type ComposerProblem = {
+  kind: ComposerProblemKind;
+  line?: number;
+  subtotal?: string;
+  /** The line's product, for the kinds that name it ('quantity-whole', #1243). */
+  product?: ProblemProduct;
+};
+
+/** What the whole-number message says about the line's product (#1243). */
+export type ProblemProduct = {
+  name: string;
+  unit: string;
+  trackSerials: boolean;
+  /** The person may change the product (admin or manager), so they can be offered the fix. */
+  canEdit: boolean;
+};
 
 export type BillDiscountProblemKind = Extract<ComposerProblemKind, `bill-discount-${string}`>;
 
@@ -119,7 +134,8 @@ export function checkProblem(field: LineField): ComposerProblemKind {
 }
 
 /** The message directly under the field. Null for the kinds that have their own (customer, serial) or keep the browser's (check). */
-export function fieldProblemMessage(kind: ComposerProblemKind, subtotal = ''): string | null {
+export function fieldProblemMessage(kind: ComposerProblemKind, subtotal = '', product?: ProblemProduct): string | null {
+  if (kind === 'quantity-whole' && product) return wholeQuantityMessage(product);
   switch (kind) {
     case 'product': return 'Pick a product from the list';
     case 'quantity-missing': return 'Enter a quantity';
@@ -138,6 +154,29 @@ export function fieldProblemMessage(kind: ComposerProblemKind, subtotal = ''): s
   }
 }
 
+/** Why a product takes whole numbers only (#1243). Serial-tracked products can never take decimals. */
+export function wholeQuantityMessage(product: ProblemProduct): string {
+  return product.trackSerials
+    ? `${product.name} is counted in whole ${product.unit} because it tracks serial numbers.`
+    : `${product.name} is sold in whole ${product.unit}.`;
+}
+
+/** The line under the message when the person can't allow decimals themselves. Null when they can, or when it is impossible. */
+export function wholeQuantityAdminNote(product: ProblemProduct): string | null {
+  return product.trackSerials || product.canEdit ? null : 'Ask your admin to allow decimals for this product.';
+}
+
+/** True when the message is followed by the "Allow decimals for this product" button. */
+export function offersAllowDecimals(product: ProblemProduct): boolean {
+  return !product.trackSerials && product.canEdit;
+}
+
+function wholeQuantityStrip(line: number, product: ProblemProduct): string {
+  const lead = `Line ${line}: ${wholeQuantityMessage(product)}`;
+  if (product.trackSerials) return lead.replace(/\.$/, '');
+  return `${lead} Use a whole number or ${product.canEdit ? 'allow decimals' : 'ask your admin to allow decimals'}`;
+}
+
 function stripSentence(problem: ComposerProblem, noun: string): string {
   const line = problem.line ?? 1;
   switch (problem.kind) {
@@ -146,7 +185,7 @@ function stripSentence(problem: ComposerProblem, noun: string): string {
     case 'quantity-missing': return `Enter a quantity for line ${line}`;
     case 'quantity-min': return `Enter a quantity of 1 or more for line ${line}`;
     case 'quantity-positive': return `Enter a quantity of more than 0 for line ${line}`;
-    case 'quantity-whole': return `Use a whole number for line ${line}`;
+    case 'quantity-whole': return problem.product ? wholeQuantityStrip(line, problem.product) : `Use a whole number for line ${line}`;
     case 'quantity-max': return `Enter a quantity of less than 100 crore for line ${line}`;
     case 'quantity-check': return `Check the quantity for line ${line}`;
     case 'price-missing': return `Enter a price for line ${line}`;
@@ -157,7 +196,7 @@ function stripSentence(problem: ComposerProblem, noun: string): string {
     case 'discount-check': return `Check the discount for line ${line}`;
     case 'serial': return missingSerialsMessage([line]).replace(/\.$/, '');
     case 'bill-discount-check': return 'Check the discount';
-    default: return fieldProblemMessage(problem.kind, problem.subtotal) ?? 'Check the discount';
+    default: return fieldProblemMessage(problem.kind, problem.subtotal, problem.product) ?? 'Check the discount';
   }
 }
 
