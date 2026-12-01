@@ -92,6 +92,14 @@ export function formatQuantity(value: number, allowDecimal: boolean): string {
   return allowDecimal ? String(Number(value.toFixed(3))) : String(Math.round(value));
 }
 
+/** Which input the row editor puts the caret in when it opens. */
+export type RowEditField = 'name' | 'selling_price';
+
+/** Esc leaves the row editor, except while its save is in flight. */
+export function cancelsRowEdit(key: string, saving: boolean): boolean {
+  return key === 'Escape' && !saving;
+}
+
 /** The subset of a row that quick row-edit exposes as fields. */
 export type RowEdit = {
   name: string;

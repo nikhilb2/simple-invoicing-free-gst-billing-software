@@ -25,6 +25,7 @@ import BulkUpdateModal from './catalogue/BulkUpdateModal';
 import ImportModal from './catalogue/ImportModal';
 import { exportCatalogueCsv, exportCataloguePdf } from './catalogue/exports';
 import { isLowStock, isSerialFilter, rowEditFrom } from './catalogue/types';
+import type { RowEditField } from './catalogue/types';
 import { pageAfterOutOfRange } from '../utils/pagination';
 import type {
   CatalogueRow,
@@ -98,6 +99,9 @@ export default function CataloguePage() {
   const [formRow, setFormRow] = useState<CatalogueRow | null>(null);
   const [formTemplate, setFormTemplate] = useState<CatalogueRow | null>(null);
   const [formOpen, setFormOpen] = useState(false);
+  // Set when a cell ("Turn on") opened the form to land on one control.
+  const [formFocus, setFormFocus] = useState<'stock' | null>(null);
+  const [editFocus, setEditFocus] = useState<RowEditField>('name');
   const [adjustRow, setAdjustRow] = useState<CatalogueRow | null>(null);
   const [serialsRow, setSerialsRow] = useState<CatalogueRow | null>(null);
   const [bomTarget, setBomTarget] = useState<{ id: number; name: string } | null>(null);
@@ -282,8 +286,9 @@ export default function CataloguePage() {
 
   const lowStockCount = useMemo(() => rows.filter(isLowStock).length, [rows]);
 
-  function startEdit(row: CatalogueRow) {
+  function startEdit(row: CatalogueRow, field: RowEditField = 'name') {
     setRowError('');
+    setEditFocus(field);
     setEditingId(row.id);
     setEditValues(rowEditFrom(row));
   }
@@ -403,6 +408,7 @@ export default function CataloguePage() {
             onClick={() => {
               setFormRow(null);
               setFormTemplate(null);
+              setFormFocus(null);
               setFormOpen(true);
             }}
           >
@@ -533,6 +539,7 @@ export default function CataloguePage() {
                 onClick: () => {
                   setFormRow(null);
                   setFormTemplate(null);
+                  setFormFocus(null);
                   setFormOpen(true);
                 },
               }}
@@ -559,14 +566,17 @@ export default function CataloguePage() {
               onAdjustStock={setAdjustRow}
               onOpenSerials={setSerialsRow}
               onConfigureBom={(row) => setBomTarget({ id: row.id, name: row.name })}
-              onOpenFullEdit={(row) => {
+              editFocus={editFocus}
+              onOpenFullEdit={(row, focus) => {
                 setFormRow(row);
                 setFormTemplate(null);
+                setFormFocus(focus ?? null);
                 setFormOpen(true);
               }}
               onDuplicate={(row) => {
                 setFormRow(null);
                 setFormTemplate(row);
+                setFormFocus(null);
                 setFormOpen(true);
               }}
               onDelete={setDeleteRow}
@@ -590,6 +600,7 @@ export default function CataloguePage() {
         <ProductFormModal
           row={formRow}
           template={formTemplate}
+          initialFocus={formFocus}
           countsStock={countsStock}
           onCancel={() => setFormOpen(false)}
           onSaved={(message) => {

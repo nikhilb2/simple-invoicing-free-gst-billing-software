@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import type { ReactElement } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -14,8 +15,8 @@ import {
 import formatCurrency, { formatDate } from '../../utils/formatting';
 import { deepLinkClass } from '../../utils/deepLink';
 import PublishToMarketplaceButton from '../../components/PublishToMarketplaceButton';
-import { formatQuantity, isLowStock } from './types';
-import type { CatalogueRow, RowEdit, SortKey, SortOrder } from './types';
+import { cancelsRowEdit, formatQuantity, isLowStock } from './types';
+import type { CatalogueRow, RowEdit, RowEditField, SortKey, SortOrder } from './types';
 
 /**
  * The catalogue grid.
@@ -65,13 +66,16 @@ type CatalogueTableProps = {
   savingId: number | null;
   rowError: string;
   onEditChange: (next: RowEdit) => void;
-  onStartEdit: (row: CatalogueRow) => void;
+  /** Which input the editor focuses when it opens (the name unless a cell asked otherwise). */
+  editFocus?: RowEditField;
+  onStartEdit: (row: CatalogueRow, field?: RowEditField) => void;
   onCancelEdit: () => void;
   onSaveEdit: () => void;
   onAdjustStock: (row: CatalogueRow) => void;
   onOpenSerials: (row: CatalogueRow) => void;
   onConfigureBom: (row: CatalogueRow) => void;
-  onOpenFullEdit: (row: CatalogueRow) => void;
+  /** Opens the full product form; 'stock' lands focus on the stock-counting checkbox. */
+  onOpenFullEdit: (row: CatalogueRow, focus?: 'stock') => void;
   onDuplicate: (row: CatalogueRow) => void;
   onDelete: (row: CatalogueRow) => void;
 };
@@ -88,6 +92,7 @@ export default function CatalogueTable({
   editValues,
   savingId,
   rowError,
+  editFocus = 'name',
   onEditChange,
   onStartEdit,
   onCancelEdit,
@@ -100,10 +105,18 @@ export default function CatalogueTable({
   onDelete,
 }: CatalogueTableProps) {
   const firstEditRef = useRef<HTMLInputElement | null>(null);
+  const priceEditRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    if (editingId !== null) firstEditRef.current?.focus();
-  }, [editingId]);
+    if (editingId === null) return;
+    if (editFocus === 'selling_price') {
+      // Select the amount so typing replaces it, the same as tabbing into it.
+      priceEditRef.current?.focus();
+      priceEditRef.current?.select();
+    } else {
+      firstEditRef.current?.focus();
+    }
+  }, [editingId, editFocus]);
 
   return (
     <div className="catalogue-table-wrap">
@@ -185,6 +198,9 @@ export default function CatalogueTable({
                         highlightId === row.id,
                         'catalogue-row catalogue-row--editing',
                       )}
+                      onKeyDown={(e) => {
+                        if (cancelsRowEdit(e.key, saving)) onCancelEdit();
+                      }}
                     >
                       <td>
                         <div className="catalogue-edit-pair">
@@ -212,6 +228,7 @@ export default function CatalogueTable({
                       </td>
                       <td className="catalogue-table__num">
                         <input
+                          ref={priceEditRef}
                           className="input input--grid"
                           type="number"
                           step="0.01"
@@ -307,7 +324,7 @@ export default function CatalogueTable({
                   >
                     <td>
                       <div className="catalogue-cell__product">
-                        <span className="catalogue-cell__name">{row.name}</span>
+                        <NameButton row={row} onOpen={onOpenFullEdit} />
                         <span className="catalogue-cell__tags">
                           <span className="catalogue-sku">{row.sku}</span>
                           {/* The API calls this "inactive", but the flag behind
@@ -328,7 +345,7 @@ export default function CatalogueTable({
                       </div>
                     </td>
 
-                    <td className="catalogue-table__num">
+                    <td className="catalogue-table__num catalogue-table__stock">
                       {row.maintain_inventory ? (
                         <button
                           type="button"
@@ -350,14 +367,16 @@ export default function CatalogueTable({
                           {low ? <span className="catalogue-stock__flag">Low</span> : null}
                         </button>
                       ) : (
-                        <span className="catalogue-table__locked" title="Stock is not maintained">
-                          Not tracked
-                        </span>
+                        <TurnOnStockButton row={row} onOpen={onOpenFullEdit} />
                       )}
                     </td>
 
                     <td className="catalogue-table__num catalogue-table__figure">
-                      {formatCurrency(row.selling_price, currencyCode)}
+                      <PriceButton
+                        row={row}
+                        amount={formatCurrency(row.selling_price, currencyCode)}
+                        onStartEdit={onStartEdit}
+                      />
                     </td>
                     <td className="catalogue-table__num catalogue-table__col--secondary">
                       {formatCurrency(row.purchase_price, currencyCode)}
@@ -448,5 +467,70 @@ export default function CatalogueTable({
         </tbody>
       </table>
     </div>
+  );
+}
+
+/*
+ * The three cells that used to be dead text. None of them edits in place: the
+ * price starts the row editor, the other two open the full form. They are
+ * exported, and hook-free, so a test can read their markup and call their
+ * handlers without a DOM.
+ */
+
+/** The selling price. Opens the row editor with the amount selected. */
+export function PriceButton({
+  row,
+  amount,
+  onStartEdit,
+}: {
+  row: CatalogueRow;
+  amount: string;
+  onStartEdit: (row: CatalogueRow, field?: RowEditField) => void;
+}): ReactElement {
+  return (
+    <button
+      type="button"
+      className="catalogue-cell-button catalogue-price-button"
+      onClick={() => onStartEdit(row, 'selling_price')}
+      aria-label={`Edit selling price for ${row.name}, currently ${amount}`}
+    >
+      <span>{amount}</span>
+      <Pencil size={14} className="catalogue-price-button__pencil" aria-hidden="true" />
+    </button>
+  );
+}
+
+/** "Not tracked": a product nobody counts. Opens the full form at the stock checkbox. */
+export function TurnOnStockButton({
+  row,
+  onOpen,
+}: {
+  row: CatalogueRow;
+  onOpen: (row: CatalogueRow, focus?: 'stock') => void;
+}): ReactElement {
+  return (
+    <button
+      type="button"
+      className="catalogue-cell-button catalogue-turn-on"
+      onClick={() => onOpen(row, 'stock')}
+      aria-label={`Turn on stock counting for ${row.name}`}
+    >
+      Not tracked · <strong>Turn on</strong>
+    </button>
+  );
+}
+
+/** The product name. Opens the full form, the same as All settings. */
+export function NameButton({
+  row,
+  onOpen,
+}: {
+  row: CatalogueRow;
+  onOpen: (row: CatalogueRow) => void;
+}): ReactElement {
+  return (
+    <button type="button" className="catalogue-cell__name" onClick={() => onOpen(row)}>
+      {row.name}
+    </button>
   );
 }

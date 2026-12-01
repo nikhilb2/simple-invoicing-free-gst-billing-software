@@ -54,6 +54,11 @@ type ProductFormModalProps = {
   row: CatalogueRow | null;
   /** When creating, an existing product to start from (the row's Duplicate action). */
   template?: CatalogueRow | null;
+  /**
+   * 'stock' opens the form scrolled to, and focused on, the "Keep count of
+   * stock" checkbox (the "Not tracked · Turn on" cell). Otherwise the first field.
+   */
+  initialFocus?: 'stock' | null;
   onCancel: () => void;
   onSaved: (message: string) => void;
   /**
@@ -164,6 +169,7 @@ function RequiredMark() {
 export default function ProductFormModal({
   row,
   template = null,
+  initialFocus = null,
   onCancel,
   onSaved,
   onNeedsSerialBackfill,
@@ -191,6 +197,7 @@ export default function ProductFormModal({
   const [saveFailed, setSaveFailed] = useState(false);
   const [prefs, setPrefs] = useState(readProductFormPrefs);
   const firstFieldRef = useRef<HTMLInputElement | null>(null);
+  const stockCheckRef = useRef<HTMLInputElement | null>(null);
 
   useEscapeClose(onCancel);
 
@@ -201,7 +208,15 @@ export default function ProductFormModal({
   // Opening a dialog should land the caret in it, not leave focus behind on the
   // button that summoned it.
   useEffect(() => {
+    const stockCheck = stockCheckRef.current;
+    if (initialFocus === 'stock' && stockCheck && !stockCheck.disabled) {
+      stockCheck.focus({ preventScroll: true });
+      stockCheck.scrollIntoView({ block: 'center' });
+      return;
+    }
     firstFieldRef.current?.focus();
+    // Only on open: later renders must not pull focus back.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   function update<K extends keyof FormState>(key: K, value: FormState[K]) {
@@ -667,6 +682,7 @@ export default function ProductFormModal({
                   <>
                     <label className="inline-check">
                       <input
+                        ref={stockCheckRef}
                         type="checkbox"
                         checked={form.maintain_inventory}
                         disabled={form.track_serials}

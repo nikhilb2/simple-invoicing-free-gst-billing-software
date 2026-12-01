@@ -8635,6 +8635,56 @@ a.ledger-chip:focus-visible {
   font-size: 0.85rem;
 }
 
+/* ── Cell buttons (#1254) ────────────────────────────────────────────────
+   The price, "Not tracked · Turn on" and the product name used to be dead text
+   that looked editable. Each is a real button now. The focus ring is the global
+   :focus-visible one. */
+.catalogue-cell-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-height: 34px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.catalogue-cell-button:hover {
+  background: rgb(var(--rgb-accent) / 0.08);
+}
+
+/* The pencil keeps its space at rest so the amount does not shift on hover. */
+.catalogue-price-button__pencil {
+  flex: none;
+  color: var(--accent-deep);
+  opacity: 0;
+}
+
+.catalogue-price-button:hover .catalogue-price-button__pencil,
+.catalogue-price-button:focus-visible .catalogue-price-button__pencil {
+  opacity: 1;
+}
+
+.catalogue-turn-on {
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 400;
+}
+
+.catalogue-turn-on strong {
+  color: var(--accent-deep);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .catalogue-table__skeleton {
   display: block;
   height: 16px;
@@ -8658,6 +8708,12 @@ a.ledger-chip:focus-visible {
    only signal was the state of an icon you had to hover to read. */
 .catalogue-row--inactive td {
   opacity: 0.55;
+}
+
+/* The stock and price cells hold buttons: dimmed, they read as disabled. */
+.catalogue-row--inactive td.catalogue-table__stock,
+.catalogue-row--inactive td.catalogue-table__figure {
+  opacity: 1;
 }
 
 /* The pinned cell stays opaque; its content is dimmed instead of the cell. */
@@ -8698,9 +8754,23 @@ a.ledger-chip:focus-visible {
 }
 
 .catalogue-cell__name {
+  justify-self: start;
+  min-height: 34px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
   font-weight: 700;
   color: var(--text);
+  text-align: left;
   overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.catalogue-cell__name:hover,
+.catalogue-cell__name:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .catalogue-cell__tags {
@@ -8935,6 +9005,24 @@ a.ledger-chip:focus-visible {
 @media (max-width: 1100px) {
   .catalogue-table__col--secondary {
     display: none;
+  }
+}
+
+/* Touch: the pencil is always on, and every cell button is a 44px target. */
+@media (max-width: 767px), (hover: none) {
+  .catalogue-price-button__pencil {
+    opacity: 1;
+  }
+}
+
+@media (max-width: 767px) {
+  .catalogue-cell-button,
+  .catalogue-cell__name {
+    min-height: 44px;
+  }
+
+  .catalogue-cell-button {
+    min-width: 44px;
   }
 }
 

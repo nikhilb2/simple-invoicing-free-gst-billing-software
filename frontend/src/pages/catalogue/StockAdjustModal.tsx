@@ -199,7 +199,7 @@ export default function StockAdjustModal({ row, onCancel, onAdjusted }: StockAdj
             <p className="stock-adjust__notice">
               <PackageX size={16} aria-hidden="true" />
               <span>
-                Stock is not maintained for {row.name}. Turn on Maintain inventory in the product's
+                Stock is not maintained for {row.name}. Turn on Keep count of stock in the product's
                 settings to track and adjust its quantity.
               </span>
             </p>
