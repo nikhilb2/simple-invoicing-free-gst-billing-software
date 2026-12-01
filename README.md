@@ -4,13 +4,13 @@
 
 # Simple Invoicing: Free GST Billing Software for India
 
-**Open-source GST billing, invoicing and accounting software for Indian small businesses**
+### Make GST bills, get paid by UPI and export your GSTR-1. Free and open source, on your phone or laptop.
 
-Make GST invoices, quotations, credit notes and e-way bills, and download them as PDF. Export your GSTR-1 JSON for the GST portal, and manage inventory, ledgers and UPI payments. It works in the browser on a laptop or phone, with staff logins for your team and [an MCP server](#connect-ai-assistants-mcp) for Claude, ChatGPT and other AI assistants.
+[![Try it free](https://img.shields.io/badge/Try_it_free-app.gstbill.in-2ea44f?style=for-the-badge)](https://app.gstbill.in/register?utm_source=github&utm_medium=readme&utm_campaign=readme)
+[![Self-host with Docker](https://img.shields.io/badge/Self--host-with_Docker-2496ED?style=for-the-badge&logo=docker&logoColor=white)](#quick-start)
+[![User guide](https://img.shields.io/badge/User_guide-guide.gstbill.in-555555?style=for-the-badge)](https://guide.gstbill.in)
 
-A free, open-source **invoice maker** and **Tally alternative** for shops, traders, manufacturers, freelancers and service businesses.
-
-**[Try the hosted app](https://app.gstbill.in/register?utm_source=github&utm_medium=readme&utm_campaign=readme)** (free, nothing to install) · **[Self-host it free](#quick-start)** · **[User guide](https://guide.gstbill.in)** · **[Website](https://gstbill.in)**
+Free hosted app: no credit card, no time limit, nothing to install. · [Website](https://gstbill.in)
 
 [![GitHub stars](https://img.shields.io/github/stars/nikhilb2/simple-invoicing-free-gst-billing-software?style=social)](https://github.com/nikhilb2/simple-invoicing-free-gst-billing-software/stargazers)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -24,24 +24,36 @@ A free, open-source **invoice maker** and **Tally alternative** for shops, trade
 
 ---
 
+Simple Invoicing is open-source GST billing, invoicing and accounting software for Indian small businesses: shops, kirana stores, traders, manufacturers, freelancers and service businesses. Make GST invoices, quotations, credit notes and delivery challans as PDF, keep stock and party ledgers, record payments, and export the GSTR-1 JSON for the GST portal. It works in the browser, with staff logins for your team and [an MCP server](#connect-ai-assistants-mcp) for Claude, ChatGPT and other AI assistants.
+
+A free **invoice maker** and **Tally alternative**, and an open-source alternative to Vyapar, myBillBook and Zoho Invoice.
+
 ## Screenshots
 
 These show a made-up demo business.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/dashboard.png" alt="Dashboard with sales, outstanding and overdue totals, a 12-month trend chart and payment status"><br><sub><b>Dashboard</b>: sales, receivables, stock and trends at a glance.</sub></td>
-    <td width="50%"><img src="docs/screenshots/invoice-composer.png" alt="Invoice form with company details, ledger, line items and automatic CGST and SGST"><br><sub><b>Create invoices</b>: GST is worked out as you add each line.</sub></td>
-  </tr>
-  <tr>
+    <td width="50%"><img src="docs/screenshots/invoice-composer.png" alt="Invoice composer with a customer, three items with quantity, price and GST rate, and the taxable value, CGST, SGST and total worked out below"><br><sub><b>Make a GST bill</b>: pick the customer, add items, and GST is worked out as you type.</sub></td>
     <td width="50%"><img src="docs/screenshots/invoice-pdf.png" alt="Tax invoice PDF with HSN codes, CGST and SGST split, bank details, a pay-by-UPI QR code and total due"><br><sub><b>PDF tax invoice</b>: HSN codes, tax breakup and a QR code to pay by UPI.</sub></td>
-    <td width="50%"><img src="docs/screenshots/gstr1-summary.png" alt="GSTR-1 filing summary with B2B, B2CL and B2CS categories and JSON, CSV and PDF export buttons"><br><sub><b>GSTR-1</b>: review each return category, then export JSON, CSV or PDF.</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/products.png" alt="Products and stock table with prices, reorder levels, GST rates and low-stock badges"><br><sub><b>Products and stock</b>: prices, GST rates and low-stock alerts.</sub></td>
-    <td width="50%"><img src="docs/screenshots/analytics.png" alt="Analytics page with a month-wise sales chart and a table of sales, taxable value and GST collected"><br><sub><b>Analytics</b>: sales and GST by month, product and period.</sub></td>
+    <td width="50%"><img src="docs/screenshots/dashboard.png" alt="Dashboard with net sales, outstanding, overdue and this-month totals, stock value, low stock, a monthly sales and receipts chart and paid, partial and unpaid invoices"><br><sub><b>Dashboard</b>: sales, money owed to you, stock and trends at a glance.</sub></td>
+    <td width="50%"><img src="docs/screenshots/gstr1-summary.png" alt="GSTR-1 filing summary with B2B and B2CS return categories, an HSN summary and JSON, CSV and PDF export buttons"><br><sub><b>GSTR-1</b>: check each return category, then export JSON, CSV or PDF.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/products.png" alt="Products and stock table with prices, GST rates, reorder levels and low-stock badges"><br><sub><b>Products and stock</b>: prices, GST rates and low-stock alerts.</sub></td>
+    <td width="50%"><img src="docs/screenshots/analytics.png" alt="Analytics page with a month-wise sales chart and a table of monthly sales"><br><sub><b>Analytics</b>: sales and GST by month, product and period.</sub></td>
   </tr>
 </table>
+
+## Why free?
+
+- **The code is open source (MIT).** Every line is in this repository. You can read it, change it and run it yourself.
+- **The [hosted app](https://app.gstbill.in/register?utm_source=github&utm_medium=readme&utm_campaign=readme) is free**, with no credit card and no time limit.
+- **Self-hosting is free** on your own server with Docker, for any number of users and invoices.
+- **Your data stays yours.** Export invoices, ledgers, products and reports as CSV, JSON or PDF at any time.
+- The only paid option is a dedicated server of your own, for people who don't want to run one themselves (see the [FAQ](#faq)).
 
 ## Features
 
@@ -348,29 +360,28 @@ See the [Makefile](Makefile) for all available commands.
 
 ## Roadmap
 
+We build what users ask for. Every Friday a "What shipped" [release](https://github.com/nikhilb2/simple-invoicing-free-gst-billing-software/releases) lists the week's changes, with the issue that asked for each one.
+
 **Shipped recently**
 
+- [x] Repeat a bill every month, with a "Bills due to repeat" list ([#1225](https://github.com/nikhilb2/simple-invoicing-free-gst-billing-software/issues/1225))
+- [x] A simpler invoice screen: items first, the rest under More options ([#1214](https://github.com/nikhilb2/simple-invoicing-free-gst-billing-software/issues/1214))
+- [x] A bill discount taken before GST, so GST is on the discounted price ([#1154](https://github.com/nikhilb2/simple-invoicing-free-gst-billing-software/issues/1154))
+- [x] Delivery challans, asked for by [vighnaharent18-boop](https://github.com/vighnaharent18-boop) ([#840](https://github.com/nikhilb2/simple-invoicing-free-gst-billing-software/issues/840))
 - [x] Quotations and proforma invoices
 - [x] E-way bill JSON for the portal's bulk upload
 - [x] GSTR-3B worksheet, estimated from your books
-- [x] Self sign-up and Google sign-in on the hosted app
-- [x] A guided walkthrough to your first invoice
-- [x] Light, dark and follow-your-device themes
-- [x] Layouts that work on a phone
-- [x] Email delivery, dashboard charts and CSV export
+- [x] Self sign-up, Google sign-in and a guided walkthrough to your first invoice
+- [x] Layouts that work on a phone, and light, dark and follow-your-device themes
 
 **Next**
 
-- [ ] Type your own invoice number ([#832](https://github.com/nikhilb2/simple-invoicing-free-gst-billing-software/issues/832))
-- [ ] Invoices without GST for businesses that are not GST-registered ([#833](https://github.com/nikhilb2/simple-invoicing-free-gst-billing-software/issues/833))
-- [ ] Services as items without a unit ([#834](https://github.com/nikhilb2/simple-invoicing-free-gst-billing-software/issues/834))
-- [ ] Recurring invoices
-- [ ] An audit log of who changed what
-- [ ] Excel (.xlsx) export
-- [ ] Invoices in foreign currencies
-- [ ] Balance sheet
+- [ ] Keep a half-filled form when you leave a page and come back ([#870](https://github.com/nikhilb2/simple-invoicing-free-gst-billing-software/issues/870), a community contributor is on it)
+- [ ] Choose which serials to keep when you turn on serial tracking ([#972](https://github.com/nikhilb2/simple-invoicing-free-gst-billing-software/issues/972))
+- [ ] A one-command Docker install for self-hosters
+- Later, not started yet: an audit log of who changed what, Excel (.xlsx) export, invoices in foreign currencies, a balance sheet
 
-Want to work on one of these, or something else? Open an issue to talk it through, or go straight to a PR. You don't need to ask first or be assigned. Issues labelled **good first issue** are a good place to start, and [#532](https://github.com/nikhilb2/simple-invoicing-free-gst-billing-software/issues/532) explains how to report a bug or suggest an idea.
+**Need something?** [Open an issue](https://github.com/nikhilb2/simple-invoicing-free-gst-billing-software/issues/new) and tell us what you do today and what gets in the way. Want to build one yourself? Go straight to a PR: you don't need to ask first or be assigned. Issues labelled **good first issue** are a good place to start, and [#532](https://github.com/nikhilb2/simple-invoicing-free-gst-billing-software/issues/532) explains how to report a bug or suggest an idea.
 
 ## FAQ
 
@@ -399,6 +410,10 @@ More answers are in the [user guide](https://guide.gstbill.in) and its [troubles
 We welcome contributions of all kinds! Whether it's bug fixes, new features, documentation, or tests — every contribution matters.
 
 Please read our [Contributing Guide](CONTRIBUTING.md) to get started. Open the repository Issues tab for ideas on where to begin.
+
+## Search terms
+
+If you searched for one of these, you're in the right place: free GST billing software · free Tally alternative · Vyapar alternative open source · myBillBook alternative · Zoho Invoice alternative · free invoice maker India · GST invoice generator · GSTR-1 JSON export · e-way bill JSON · open-source accounting software India · self-hosted billing software · billing software for kirana stores.
 
 ## License
 
