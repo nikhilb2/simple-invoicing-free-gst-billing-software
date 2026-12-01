@@ -9652,6 +9652,8 @@ a.ledger-chip:focus-visible {
    page's own flow, so it scrolls away with the page and never covers a button. */
 .tour-coach--strip {
   position: static;
+  /* .tour-coach's 1300 would still apply in the grid page frame and paint over dialogs (.modal-overlay is 400). */
+  z-index: auto;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px 16px;

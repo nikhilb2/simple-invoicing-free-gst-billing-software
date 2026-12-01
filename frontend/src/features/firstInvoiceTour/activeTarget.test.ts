@@ -63,6 +63,12 @@ describe('walkthrough card buttons', () => {
     expect(strip).not.toMatch(/fixed|sticky/);
   });
 
+  test('the paused strip drops the card\'s z-index, so dialogs cover it', () => {
+    const strip = css.match(/\n\.tour-coach--strip \{[^}]*\}/)?.[0] ?? '';
+    expect(css).toMatch(/\n\.tour-coach \{[^}]*z-index:\s*1300/);
+    expect(strip).toMatch(/z-index:\s*auto;/);
+  });
+
   test('the highlight is the target\'s own 2px accent outline at 4px, replacing its focus ring', () => {
     expect(css).toMatch(/\[data-tour-active\]\[data-tour-active\]:focus-visible\s*\{[^}]*outline:\s*2px solid rgb\(var\(--rgb-accent\)\)[^}]*outline-offset:\s*4px/);
     expect(css).not.toContain('.tour-ring');
