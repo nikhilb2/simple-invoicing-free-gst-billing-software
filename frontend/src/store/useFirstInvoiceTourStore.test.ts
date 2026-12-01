@@ -54,3 +54,19 @@ describe('the first-invoice walkthrough can be started again', () => {
     expect(saved).toEqual(['skipped', 'completed']);
   });
 });
+
+describe('lastStep', () => {
+  it('keeps the step the invoice page last showed after it stops reporting', () => {
+    useFirstInvoiceTourStore.getState().start();
+    useFirstInvoiceTourStore.getState().report({
+      ledgerCount: 1, productCount: 0, ledgerChosen: false, productChosen: false, isSales: true,
+      stockShortage: false, ledgerFormOpen: false, productFormOpen: false, stockFormOpen: false,
+    });
+    const step = useFirstInvoiceTourStore.getState().lastStep;
+    expect(step).toBeGreaterThan(1);
+    useFirstInvoiceTourStore.getState().report(null);
+    expect(useFirstInvoiceTourStore.getState().lastStep).toBe(step);
+    useFirstInvoiceTourStore.getState().start();
+    expect(useFirstInvoiceTourStore.getState().lastStep).toBe(1);
+  });
+});

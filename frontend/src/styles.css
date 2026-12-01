@@ -9644,8 +9644,26 @@ a.ledger-chip:focus-visible {
   padding: 16px;
   border: 1px solid var(--line-strong);
   border-radius: 16px;
-  background: linear-gradient(180deg, rgb(var(--rgb-panel-top) / 0.99) 0%, rgb(var(--rgb-panel) / 0.99) 100%);
+  background: rgb(var(--rgb-panel));
   box-shadow: var(--shadow);
+}
+
+/* Off the invoice page the walkthrough waits here instead: the first thing in the
+   page's own flow, so it scrolls away with the page and never covers a button. */
+.tour-coach--strip {
+  position: static;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 16px;
+  width: auto;
+  margin-bottom: 20px;
+  padding: 14px 16px;
+  box-shadow: none;
+}
+
+.tour-coach--strip .tour-coach__actions {
+  flex-wrap: nowrap;
+  margin-top: 0;
 }
 
 .tour-coach--top {
@@ -9731,6 +9749,30 @@ a.ledger-chip:focus-visible {
     gap: 6px;
     width: auto;
     padding: 10px 16px;
+  }
+
+  /* The paused strip stays in the page: stacked, two half-width buttons, no body line. */
+  .tour-coach--strip {
+    right: auto;
+    bottom: auto;
+    left: auto;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    margin-bottom: 16px;
+    padding: 12px 16px;
+  }
+
+  .tour-coach--strip .tour-coach__body {
+    display: none;
+  }
+
+  .tour-coach--strip .tour-coach__actions {
+    margin-top: 0;
+  }
+
+  .tour-coach--strip .tour-coach__button {
+    flex: 1 1 0;
+    min-width: 0;
   }
 
   /* On the composer the fixed Create invoice bar sits at the bottom; the card rides

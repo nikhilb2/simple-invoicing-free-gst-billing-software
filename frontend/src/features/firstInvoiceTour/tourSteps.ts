@@ -204,12 +204,19 @@ export const LOADING_GUIDE: Guide = {
   body: 'Just a moment.',
 };
 
-export const AWAY_GUIDE: Guide = {
-  id: 'away',
-  step: 1,
+/** The words of the strip that stands in for the card off the invoice page. */
+export const PAUSED_STRIP = {
+  eyebrowSuffix: 'Walkthrough paused',
   title: 'Your invoice is waiting',
-  body: 'You left the invoice page. Go back to carry on from where you stopped.',
-};
+  body: "You left the invoice page. Carry on whenever you're ready.",
+  back: 'Back to the invoice',
+  exit: 'Exit walkthrough',
+} as const;
+
+/** Whether the paused strip shows: the walkthrough is running for this person, away from the invoice page. */
+export function showsPausedStrip(running: boolean, pathname: string): boolean {
+  return running && pathname !== INVOICE_PATH;
+}
 
 /** The next thing to do, worked out from what exists rather than from a saved position. */
 export function guideFor(facts: ComposerFacts | null): Guide {

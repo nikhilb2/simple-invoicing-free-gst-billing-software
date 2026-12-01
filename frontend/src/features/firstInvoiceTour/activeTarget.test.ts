@@ -46,13 +46,21 @@ describe('walkthrough card buttons', () => {
   const css = readFileSync(new URL('../../styles.css', import.meta.url), 'utf8');
 
   test('Exit walkthrough, Back to the invoice and Finish use the 44px button class', async () => {
-    const { CoachCard } = await import('../../components/FirstInvoiceTourCoach');
-    const html = renderToStaticMarkup(
-      createElement(CoachCard, { step: 1, title: 't', body: 'b', onExit: () => {}, onBackToInvoice: () => {}, onFinish: () => {} }),
-    );
-    expect(html.match(/tour-coach__button/g)).toHaveLength(3);
+    const { CoachCard, PausedStripView } = await import('../../components/FirstInvoiceTourCoach');
+    const html =
+      renderToStaticMarkup(createElement(CoachCard, { step: 1, title: 't', body: 'b', onExit: () => {}, onFinish: () => {} })) +
+      renderToStaticMarkup(createElement(PausedStripView, { step: 1, onBack: () => {}, onExit: () => {} }));
+    expect(html.match(/tour-coach__button/g)).toHaveLength(4);
     expect(html).not.toContain('button--small');
     expect(css).toMatch(/\.tour-coach__button\s*\{[^}]*min-height:\s*44px/);
+  });
+
+  test('the card is solid, and the paused strip is static in the page flow', () => {
+    expect(css).toMatch(/\n\.tour-coach \{[^}]*background:\s*rgb\(var\(--rgb-panel\)\);/);
+    const strip = css.match(/\n\.tour-coach--strip \{[^}]*\}/)?.[0] ?? '';
+    expect(strip).toMatch(/position:\s*static/);
+    expect(strip).toMatch(/box-shadow:\s*none/);
+    expect(strip).not.toMatch(/fixed|sticky/);
   });
 
   test('the highlight is the target\'s own 2px accent outline at 4px, replacing its focus ring', () => {

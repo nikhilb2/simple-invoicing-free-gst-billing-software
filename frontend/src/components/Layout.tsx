@@ -10,7 +10,7 @@ import { useMarketplaceSync } from '../features/marketplace/useMarketplaceSync';
 import { useSidebarStore } from '../store/useSidebarStore';
 import Sidebar from './Sidebar';
 import FeedbackDialog from './FeedbackDialog';
-import FirstInvoiceTourCoach from './FirstInvoiceTourCoach';
+import FirstInvoiceTourCoach, { TourPausedStrip } from './FirstInvoiceTourCoach';
 import GitHubStarButton from './GitHubStarButton';
 import HeaderHelpMenu from './HeaderHelpMenu';
 import InvoiceCancelDialog from './InvoiceCancelDialog';
@@ -131,6 +131,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           transition={{ duration: 0.28, ease: 'easeOut' }}
           className="page-frame"
         >
+          <TourPausedStrip />
           <PageErrorBoundary key={location.pathname}>{children}</PageErrorBoundary>
         </motion.main>
       </div>

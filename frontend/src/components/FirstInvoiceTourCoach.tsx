@@ -2,11 +2,12 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
-  AWAY_GUIDE,
   forPointer,
   guideFor,
   INVOICE_PATH,
+  PAUSED_STRIP,
   pickTarget,
+  showsPausedStrip,
   TOUR_STEPS,
   type FieldState,
   type Guide,
@@ -163,12 +164,11 @@ export type CoachCardProps = {
   done?: boolean;
   onExit?: () => void;
   onFinish?: () => void;
-  onBackToInvoice?: () => void;
   cardRef?: React.Ref<HTMLElement>;
   placeOnTop?: boolean;
 };
 
-export function CoachCard({ step, title, body, done, onExit, onFinish, onBackToInvoice, cardRef, placeOnTop }: CoachCardProps) {
+export function CoachCard({ step, title, body, done, onExit, onFinish, cardRef, placeOnTop }: CoachCardProps) {
   return (
     <section
       ref={cardRef}
@@ -187,11 +187,6 @@ export function CoachCard({ step, title, body, done, onExit, onFinish, onBackToI
         <p className="tour-coach__body">{body}</p>
       </div>
       <div className="tour-coach__actions">
-        {onBackToInvoice ? (
-          <button type="button" className="button button--primary tour-coach__button" onClick={onBackToInvoice}>
-            Back to the invoice
-          </button>
-        ) : null}
         {onFinish ? (
           <button type="button" className="button button--primary tour-coach__button" onClick={onFinish}>
             Finish
@@ -205,6 +200,50 @@ export function CoachCard({ step, title, body, done, onExit, onFinish, onBackToI
       </div>
     </section>
   );
+}
+
+export type PausedStripProps = {
+  step: number;
+  onBack: () => void;
+  onExit: () => void;
+};
+
+/** The strip's markup alone, so it renders the same wherever it is called from. */
+export function PausedStripView({ step, onBack, onExit }: PausedStripProps) {
+  return (
+    <section className="tour-coach tour-coach--strip" aria-label="First invoice walkthrough" data-testid="tour-paused-strip">
+      <div className="tour-coach__text">
+        <p className="eyebrow">{`Step ${step} of ${TOUR_STEPS} \u00b7 ${PAUSED_STRIP.eyebrowSuffix}`}</p>
+        <h2 className="tour-coach__title">{PAUSED_STRIP.title}</h2>
+        <p className="tour-coach__body">{PAUSED_STRIP.body}</p>
+      </div>
+      <div className="tour-coach__actions">
+        <button type="button" className="button button--primary tour-coach__button" onClick={onBack}>
+          {PAUSED_STRIP.back}
+        </button>
+        <button type="button" className="button button--ghost tour-coach__button" onClick={onExit}>
+          {PAUSED_STRIP.exit}
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * Off the invoice page the walkthrough waits as a strip at the top of the page,
+ * in the page's own flow, so it can never cover a button the way a floating card does.
+ */
+export function TourPausedStrip() {
+  const phase = useFirstInvoiceTourStore((state) => state.phase);
+  const owner = useFirstInvoiceTourStore((state) => state.owner);
+  const lastStep = useFirstInvoiceTourStore((state) => state.lastStep);
+  const exit = useFirstInvoiceTourStore((state) => state.exit);
+  const userEmail = useAuthStore((state) => state.userEmail);
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+
+  if (!showsPausedStrip(phase === 'running' && owner === userEmail, pathname)) return null;
+  return <PausedStripView step={lastStep} onBack={() => navigate(INVOICE_PATH)} onExit={exit} />;
 }
 
 /**
@@ -223,11 +262,10 @@ export default function FirstInvoiceTourCoach() {
   const close = useFirstInvoiceTourStore((state) => state.close);
   const userEmail = useAuthStore((state) => state.userEmail);
   const { pathname } = useLocation();
-  const navigate = useNavigate();
 
   const mine = owner === userEmail;
   const onInvoicePage = pathname === INVOICE_PATH;
-  const guide = phase === 'running' && mine ? (onInvoicePage ? guideFor(facts) : AWAY_GUIDE) : null;
+  const guide = phase === 'running' && mine ? (onInvoicePage ? guideFor(facts) : null) : null;
   const target = useTarget(guide);
 
   const cardRef = useRef<HTMLElement>(null);
@@ -332,7 +370,6 @@ export default function FirstInvoiceTourCoach() {
       body={forPointer(target?.body ?? guide.body, coarse)}
       placeOnTop={placeOnTop}
       onExit={exit}
-      onBackToInvoice={onInvoicePage ? undefined : () => navigate(INVOICE_PATH)}
     />,
     document.body,
   );

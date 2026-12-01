@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { saveFirstInvoiceTourStatus } from '../api/auth';
-import type { ComposerFacts, FirstInvoiceTourStatus } from '../features/firstInvoiceTour/tourSteps';
+import { guideFor, type ComposerFacts, FirstInvoiceTourStatus } from '../features/firstInvoiceTour/tourSteps';
 import { useAuthStore } from './useAuthStore';
 
 /** Keeps a running walkthrough alive through a page reload in this tab. Whose it is stops it following a sign-out. */
@@ -36,6 +36,8 @@ type TourState = {
   phase: 'idle' | 'running' | 'done';
   owner: string | null;
   facts: ComposerFacts | null;
+  /** The step the invoice page last showed. The paused strip names it once the page (and its facts) is gone. */
+  lastStep: number;
   start: () => void;
   /**
    * Leaving part way counts as skipping. The dashboard's offer card does not come
@@ -56,11 +58,12 @@ export const useFirstInvoiceTourStore = create<TourState>((set, get) => ({
   phase: runningFor ? 'running' : 'idle',
   owner: runningFor,
   facts: null,
+  lastStep: 1,
 
   start: () => {
     const owner = useAuthStore.getState().userEmail;
     writeRunningFor(owner);
-    set({ phase: 'running', owner });
+    set({ phase: 'running', owner, lastStep: 1 });
   },
 
   exit: () => {
@@ -78,5 +81,5 @@ export const useFirstInvoiceTourStore = create<TourState>((set, get) => ({
 
   close: () => set({ phase: 'idle', owner: null }),
 
-  report: (facts) => set({ facts }),
+  report: (facts) => set(facts ? { facts, lastStep: guideFor(facts).step } : { facts }),
 }));
