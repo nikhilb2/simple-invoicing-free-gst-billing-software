@@ -13,6 +13,7 @@ import StatusToasts from '../../components/StatusToasts';
 import ProductCombobox from '../../components/ProductCombobox';
 import LedgerCombobox from '../../components/LedgerCombobox';
 import TaxInclusiveToggle from '../../components/TaxInclusiveToggle';
+import { prefersReducedMotion, revealComposerSetting } from '../../utils/composerSettingTarget';
 import formatCurrency, { plural } from '../../utils/formatting';
 import { computeInvoiceTotals, computeLineTotal, gstHeads, priceColumnLabel, priceIncludesGstExample, type InvoiceTotalLine } from '../../utils/invoiceTotals';
 import { tcsLabel } from '../../utils/tcs';
@@ -288,6 +289,15 @@ export default function InvoicesPage() {
     document.getElementById(focusTargetId)?.focus();
     setFocusTargetId(null);
   }, [focusTargetId]);
+  /** The price-includes-GST "Change" tapped (counts taps): once More options has rendered, the
+   *  setting is centred, flashed and focused with a ring (#1238). */
+  const [taxInclusiveReveal, setTaxInclusiveReveal] = useState(0);
+  useEffect(() => {
+    if (taxInclusiveReveal === 0) return;
+    const row = document.getElementById('invoice-tax-inclusive-row');
+    const input = document.getElementById('invoice-tax-inclusive');
+    if (row && input) revealComposerSetting(row, input, prefersReducedMotion());
+  }, [taxInclusiveReveal]);
   // Shipping address state (sales invoices only)
   const [ledgerAddresses, setLedgerAddresses] = useState<LedgerAddress[]>([]);
   const [shippingSameAsBilling, setShippingSameAsBilling] = useState(true);
@@ -2241,7 +2251,7 @@ export default function InvoicesPage() {
                     <PricesIncludeGstNote
                       onChange={() => {
                         openMoreOptions();
-                        setFocusTargetId('invoice-tax-inclusive');
+                        setTaxInclusiveReveal((n) => n + 1);
                       }}
                     />
                   ) : null}
@@ -2876,6 +2886,7 @@ export default function InvoicesPage() {
                     updateInvoiceComposerPrefs({ taxInclusive: checked });
                   }}
                   example={firstLineGstExample}
+                  rowClassName="composer-setting-target"
                 />
 
                 <button type="button" className="link-button link-button--tap composer-more-options__stock" onClick={() => openStockUpdateModal()}>
