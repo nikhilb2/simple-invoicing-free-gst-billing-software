@@ -123,3 +123,24 @@ describe('half-up money rounding', () => {
     expect(roundMoney(value)).toBe(expected);
   });
 });
+
+describe('a line discount the composer leaves out (#1277)', () => {
+  const toorDal = { unitPrice: 150, quantity: 1, gstRate: 5, taxInclusive: false };
+
+  it('shows the line as if no discount was typed, never 0 and never negative', () => {
+    const bare = computeLineTotal(toorDal);
+    expect(bare.lineTotal).toBe(157.5);
+    expect(computeLineTotal({ ...toorDal, discountType: 'net', discountValue: undefined })).toEqual(bare);
+    expect(computeLineTotal({ ...toorDal, discountType: 'percentage', discountValue: undefined })).toEqual(bare);
+    const totals = computeInvoiceTotals([{ ...toorDal, discountType: 'net' }], {
+      taxInclusive: false, applyRoundOff: false, interstateSupply: true,
+    });
+    expect(totals.taxableAmount).toBe(150);
+    expect(totals.total).toBe(157.5);
+  });
+
+  it('still takes a valid flat discount off: 100 gives 52.50, 150 gives 0', () => {
+    expect(computeLineTotal({ ...toorDal, discountType: 'net', discountValue: 100 }).lineTotal).toBe(52.5);
+    expect(computeLineTotal({ ...toorDal, discountType: 'net', discountValue: 150 }).lineTotal).toBe(0);
+  });
+});

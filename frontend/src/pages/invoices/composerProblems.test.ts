@@ -12,6 +12,7 @@ import {
   type ComposerProblem,
   type ProblemProduct,
 } from './composerProblems';
+import { computeLineTotal } from '../../utils/invoiceTotals';
 
 describe('composerSubmitReason', () => {
   it('is empty when nothing stops the save', () => {
@@ -103,6 +104,55 @@ describe('line field rules', () => {
     expect(discountProblem('-1', 'net')).toBe('discount-min');
     expect(discountProblem('120', 'percentage')).toBe('discount-max');
     expect(discountProblem('120', 'net')).toBeNull();
+  });
+
+  describe('a flat line discount against the line amount (#1277)', () => {
+    it('refuses a flat amount over the line, and allows equal and just under', () => {
+      expect(discountProblem('200', 'net', 150)).toBe('discount-line');
+      expect(discountProblem('150.01', 'net', 150)).toBe('discount-line');
+      expect(discountProblem('150', 'net', 150)).toBeNull();
+      expect(discountProblem('149.99', 'net', 150)).toBeNull();
+      expect(discountProblem('100', 'net', 80)).toBe('discount-line');
+    });
+
+    it('compares in paise, with the amount before GST of a tax-inclusive line', () => {
+      // Price 150 incl. 5% GST: the line before GST is 142.86.
+      const before = computeLineTotal({ unitPrice: 150, quantity: 1, gstRate: 5, taxInclusive: true }).taxableAmount;
+      expect(before).toBe(142.86);
+      expect(discountProblem('145', 'net', before)).toBe('discount-line');
+      expect(discountProblem('142.87', 'net', before)).toBe('discount-line');
+      expect(discountProblem('142.86', 'net', before)).toBeNull();
+      // Binary floats: 0.1 + 0.2 is a hair over 0.3, but the same paise.
+      expect(discountProblem('0.3', 'net', 0.1 + 0.2)).toBeNull();
+    });
+
+    it('leaves a percentage, an unknown line amount and a blank value to the other rules', () => {
+      expect(discountProblem('50', 'percentage', 10)).toBeNull();
+      expect(discountProblem('150', 'percentage', 150)).toBe('discount-max');
+      expect(discountProblem('200', 'net', null)).toBeNull();
+      expect(discountProblem('', 'net', 0)).toBeNull();
+      expect(discountProblem('-1', 'net', 150)).toBe('discount-min');
+    });
+
+    it('words the message and the strip, with and without a count', () => {
+      expect(fieldProblemMessage('discount-line', '', undefined, '₹150.00')).toBe("Discount can't be more than the line amount (₹150.00)");
+      const one: ComposerProblem[] = [{ kind: 'discount-line', line: 1, lineAmount: '₹150.00' }];
+      expect(composerSubmitReason(one)).toBe("Discount can't be more than the line amount (₹150.00) for line 1.");
+      const more: ComposerProblem[] = [...one, { kind: 'price-min', line: 2 }, { kind: 'discount-max', line: 2 }];
+      expect(composerSubmitReason(more)).toBe("Discount can't be more than the line amount (₹150.00) for line 1, and 2 more to fix.");
+    });
+
+    it('puts the discount after the quantity of the same line, and the quantity of line 1 first', () => {
+      const problems: ComposerProblem[] = [
+        { kind: 'discount-line', line: 2, lineAmount: '₹80.00' },
+        { kind: 'discount-line', line: 1, lineAmount: '₹150.00' },
+        { kind: 'quantity-min', line: 1 },
+      ];
+      expect(inPageOrder(problems).map((problem) => `${problem.kind}:${problem.line}`))
+        .toEqual(['quantity-min:1', 'discount-line:1', 'discount-line:2']);
+      expect(composerSubmitReason([problems[0], problems[2]]))
+        .toBe('Enter a quantity of 1 or more for line 1, and 1 more to fix.');
+    });
   });
 
   it('words the message under each field', () => {

@@ -19,6 +19,7 @@ export type ComposerProblemKind =
   | 'price-check'
   | 'discount-min'
   | 'discount-max'
+  | 'discount-line'
   | 'discount-check'
   | 'serial'
   | 'bill-discount-min'
@@ -35,6 +36,8 @@ export type ComposerProblem = {
   kind: ComposerProblemKind;
   line?: number;
   subtotal?: string;
+  /** The formatted line amount before GST a flat line discount went over ('discount-line', #1277). */
+  lineAmount?: string;
   /** The line's product, for the kinds that name it ('quantity-whole', #1243). */
   product?: ProblemProduct;
 };
@@ -67,6 +70,7 @@ const FIELD_RANK: Record<ComposerProblemKind, number> = {
   'price-check': 3,
   'discount-min': 4,
   'discount-max': 4,
+  'discount-line': 4,
   'discount-check': 4,
   serial: 5,
   'bill-discount-min': 6,
@@ -105,11 +109,19 @@ export function priceProblem(value: string, catalogPrice: number | null): Compos
   return Number(value) < 0 ? 'price-min' : null;
 }
 
-export function discountProblem(value: string, type: string): ComposerProblemKind | null {
+/**
+ * A line's discount (#1277). A flat amount comes off the line before GST, so it
+ * can't be more than that line amount; equal to it is allowed, as on the server.
+ * `lineAmount` is null while the line can't be worked out yet (no product, a
+ * quantity or price still to fix), when only the other rules apply.
+ */
+export function discountProblem(value: string, type: string, lineAmount: number | null = null): ComposerProblemKind | null {
   if (value.trim() === '') return null;
   const discount = Number(value);
   if (discount < 0) return 'discount-min';
   if (type === 'percentage' && discount > 100) return 'discount-max';
+  // Compared in paise, as the amount is taken to the paisa.
+  if (type === 'net' && lineAmount !== null && Math.round(discount * 100) > Math.round(lineAmount * 100)) return 'discount-line';
   return null;
 }
 
@@ -136,7 +148,7 @@ export function checkProblem(field: LineField): ComposerProblemKind {
 }
 
 /** The message directly under the field. Null for the kinds that have their own (customer, serial) or keep the browser's (check). */
-export function fieldProblemMessage(kind: ComposerProblemKind, subtotal = '', product?: ProblemProduct): string | null {
+export function fieldProblemMessage(kind: ComposerProblemKind, subtotal = '', product?: ProblemProduct, lineAmount = ''): string | null {
   if (kind === 'quantity-whole' && product) return wholeQuantityMessage(product);
   switch (kind) {
     case 'product': return 'Pick a product from the list';
@@ -149,6 +161,7 @@ export function fieldProblemMessage(kind: ComposerProblemKind, subtotal = '', pr
     case 'price-min': return "Price can't be less than 0";
     case 'discount-min': return "Discount can't be below 0";
     case 'discount-max': return "Discount can't be more than 100%";
+    case 'discount-line': return `Discount can't be more than the line amount (${lineAmount})`;
     case 'bill-discount-min': return "Discount can't be below 0";
     case 'bill-discount-max': return "Discount can't be more than 100%";
     case 'bill-discount-subtotal': return `Discount can't be more than the subtotal (${subtotal})`;
@@ -195,6 +208,7 @@ function stripSentence(problem: ComposerProblem, noun: string): string {
     case 'price-check': return `Check the price for line ${line}`;
     case 'discount-min': return `Discount can't be below 0 for line ${line}`;
     case 'discount-max': return `Discount can't be more than 100% for line ${line}`;
+    case 'discount-line': return `${fieldProblemMessage('discount-line', '', undefined, problem.lineAmount)} for line ${line}`;
     case 'discount-check': return `Check the discount for line ${line}`;
     case 'serial': return missingSerialsMessage([line]).replace(/\.$/, '');
     case 'bill-discount-check': return 'Check the discount';

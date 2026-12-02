@@ -607,7 +607,8 @@ export default function InvoicesPage() {
       unitPrice: item.unit_price ? Number(item.unit_price) : product.price || 0,
       gstRate: product.gst_rate || 0,
       discountType: item.discount_type,
-      discountValue: Number(item.discount_value),
+      // A discount that can't be saved is left out, so no line is capped at 0 or goes negative (#1277).
+      discountValue: lineFieldProblem(item, 'discount') ? undefined : Number(item.discount_value),
     }];
   });
   const tcsVisible = (voucherType === 'sales' || isQuote) && Boolean(company?.enable_tcs || tcsHadSaved);
@@ -822,7 +823,29 @@ export default function InvoicesPage() {
     if (field === 'product') return item.productId ? null : 'product';
     if (field === 'quantity') return isTrackedLine(item) ? null : quantityProblem(item.quantity, Boolean(product?.allow_decimal));
     if (field === 'price') return priceProblem(item.unit_price, product ? Number(product.price) : null);
-    return discountProblem(item.discount_value, item.discount_type);
+    return discountProblem(item.discount_value, item.discount_type, lineAmountBeforeGst(item));
+  }
+
+  /**
+   * What a line comes to before GST and before its own discount: the number the
+   * server compares a flat discount with (#1277). Null while it can't be worked
+   * out, so a missing product, quantity or price is reported on its own.
+   */
+  function lineAmountBeforeGst(item: InvoiceFormItem): number | null {
+    const product = findProduct(Number(item.productId));
+    if (!product) return null;
+    if (isTrackedLine(item) ? item.serials.length === 0 : quantityProblem(item.quantity, Boolean(product.allow_decimal))) return null;
+    if (priceProblem(item.unit_price, Number(product.price))) return null;
+    return computeLineTotal({
+      unitPrice: item.unit_price ? Number(item.unit_price) : product.price || 0,
+      quantity: lineQuantity(item),
+      gstRate: product.gst_rate || 0,
+      taxInclusive,
+    }).taxableAmount;
+  }
+
+  function lineAmountText(item: InvoiceFormItem) {
+    return formatCurrency(lineAmountBeforeGst(item) ?? 0, activeCurrencyCode);
   }
 
   /** A field's problem once a save was refused for it, for as long as it lasts. */
@@ -839,7 +862,14 @@ export default function InvoicesPage() {
   items.forEach((item, index) => {
     LINE_FIELDS.forEach((field) => {
       const kind = shownLineProblem(item, field);
-      if (kind) submitProblems.push({ kind, line: index + 1, product: kind === 'quantity-whole' ? problemProduct(item) : undefined });
+      if (kind) {
+        submitProblems.push({
+          kind,
+          line: index + 1,
+          product: kind === 'quantity-whole' ? problemProduct(item) : undefined,
+          lineAmount: kind === 'discount-line' ? lineAmountText(item) : undefined,
+        });
+      }
     });
     if (serialBlockIds.includes(item.id) && isTrackedLine(item) && item.serials.length === 0) {
       submitProblems.push({ kind: 'serial', line: index + 1 });
@@ -2323,7 +2353,7 @@ export default function InvoicesPage() {
                     gstRate,
                     taxInclusive,
                     discountType: item.discount_type,
-                    discountValue: Number(item.discount_value),
+                    discountValue: lineFieldProblem(item, 'discount') ? undefined : Number(item.discount_value),
                     interstateSupply: composerInterstateSupply,
                   });
                   /* Each message follows its own field: right under it on a phone, and
@@ -2370,7 +2400,7 @@ export default function InvoicesPage() {
                       <FieldError
                         id={lineFieldId(field, item.id)}
                         errors={fieldErrors.errors}
-                        text={kind ? fieldProblemMessage(kind, '', whole) : null}
+                        text={kind ? fieldProblemMessage(kind, '', whole, kind === 'discount-line' ? lineAmountText(item) : '') : null}
                         className={`line-item__error line-item__error--${field}`}
                       />
                     );
@@ -2571,6 +2601,8 @@ export default function InvoicesPage() {
                                 updateItem(item.id, 'discount_value', event.target.value);
                               }}
                               placeholder="0"
+                              /* A flat amount over the line is refused on save, like a missing price. */
+                              ref={(input) => input?.setCustomValidity(lineFieldProblem(item, 'discount') === 'discount-line' ? `Discount can't be more than the line amount (${lineAmountText(item)})` : '')}
                             />
                           </div>
                           {lineError('discount')}
