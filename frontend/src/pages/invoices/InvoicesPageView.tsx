@@ -76,7 +76,7 @@ import { useCompanyHasInvoice } from '../../features/firstInvoiceTour/useCompany
 import { FIRST_INVOICE_QUERY_KEY } from '../../features/firstInvoiceTour/tourSteps';
 import { useInvoiceComposerStore } from '../../store/useInvoiceComposerStore';
 import LedgerQuickCreateModal from './components/LedgerQuickCreateModal';
-import ProductQuickCreateModal from './components/ProductQuickCreateModal';
+import ProductQuickCreateModal, { serialAndDecimalOptionsVisible } from './components/ProductQuickCreateModal';
 import { countsStockByDefault } from '../catalogue/productFormRules';
 import SerialChips from './components/SerialChips';
 import SerialPickerModal from './components/SerialPickerModal';
@@ -3044,7 +3044,10 @@ export default function InvoicesPage() {
         />
       ) : null}
 
-      <ProductQuickCreateModal countsStockByDefault={countsStockByDefault(products)} />
+      <ProductQuickCreateModal
+        countsStockByDefault={countsStockByDefault(products)}
+        showSerialAndDecimalOptions={serialAndDecimalOptionsVisible(companyHasInvoice, voucherType)}
+      />
 
       <StockUpdateModal />
 

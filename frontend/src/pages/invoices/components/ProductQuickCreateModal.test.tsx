@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import ProductQuickCreateModal, { SerialTrackingHint } from './ProductQuickCreateModal';
+import ProductQuickCreateModal, { SerialTrackingHint, serialAndDecimalOptionsVisible } from './ProductQuickCreateModal';
 
 /* Server rendering reads a zustand store's initial state, where the dialog is
    closed, so the store is swapped for one that has it open. */
@@ -20,10 +20,10 @@ vi.mock('../../../store/useInvoiceComposerStore', () => {
 });
 
 /* No DOM here, so the open dialog is read back from server-rendered markup. */
-function renderOpenModal(countsStockByDefault: boolean) {
+function renderOpenModal(countsStockByDefault: boolean, showSerialAndDecimalOptions = true) {
   return renderToStaticMarkup(
     <QueryClientProvider client={new QueryClient()}>
-      <ProductQuickCreateModal countsStockByDefault={countsStockByDefault} />
+      <ProductQuickCreateModal countsStockByDefault={countsStockByDefault} showSerialAndDecimalOptions={showSerialAndDecimalOptions} />
     </QueryClientProvider>,
   );
 }
@@ -86,5 +86,35 @@ describe('ProductQuickCreateModal tax hints (issue 1205)', () => {
     expect(input).toContain('inputMode="numeric"');
     expect(input).toContain('aria-describedby="modal-product-hsn-sac-hint"');
     expect(html).toContain('<p class="field-hint" id="modal-product-hsn-sac-hint">4, 6 or 8 digits, on your supplier&#x27;s bill. You can add it later.</p>');
+  });
+});
+
+describe('ProductQuickCreateModal advanced options before the first invoice (issue 1267)', () => {
+  const HINT = 'Serial numbers (IMEI) and decimal quantities can be turned on later in Catalogue → Products &amp; Stock.';
+
+  it('hides both rows and shows the hint when the business has no invoice', () => {
+    const html = renderOpenModal(false, false);
+    expect(html).not.toContain('modal-product-allow-decimal');
+    expect(html).not.toContain('modal-product-track-serials');
+    expect(html).not.toContain('Track serial numbers / IMEI');
+    expect(html).toContain(HINT);
+    expect(html).toContain('modal-product-maintain-inventory');
+  });
+
+  it('shows both rows and no hint once the business has an invoice', () => {
+    const html = renderOpenModal(false, true);
+    expect(html).toContain('modal-product-allow-decimal');
+    expect(html).toContain('modal-product-track-serials');
+    expect(html).not.toContain('can be turned on later');
+  });
+
+  it('wires the prop: hidden while loading or false, shown on true or on a purchase', () => {
+    expect(serialAndDecimalOptionsVisible(undefined, 'sales')).toBe(false);
+    expect(serialAndDecimalOptionsVisible(false, 'sales')).toBe(false);
+    expect(serialAndDecimalOptionsVisible(false, 'quotation')).toBe(false);
+    expect(serialAndDecimalOptionsVisible(false, 'delivery_challan')).toBe(false);
+    expect(serialAndDecimalOptionsVisible(true, 'sales')).toBe(true);
+    expect(serialAndDecimalOptionsVisible(false, 'purchase')).toBe(true);
+    expect(serialAndDecimalOptionsVisible(undefined, 'purchase')).toBe(true);
   });
 });

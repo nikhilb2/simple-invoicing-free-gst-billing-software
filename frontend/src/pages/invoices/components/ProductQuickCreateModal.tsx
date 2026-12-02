@@ -28,7 +28,18 @@ type ProductQuickCreateModalProps = {
    * whose first counted product with 0 in stock would refuse the first invoice.
    */
   countsStockByDefault: boolean;
+  /**
+   * Shows "Allow decimal quantity" and "Track serial numbers / IMEI". Off until
+   * the business has its first invoice (#1267), because a new user who ticks
+   * serials cannot bill the product without serial stock. Purchases keep them.
+   */
+  showSerialAndDecimalOptions: boolean;
 };
+
+/** The advanced rows show once the business has an invoice (not while that is loading) or on a purchase. */
+export function serialAndDecimalOptionsVisible(companyHasInvoice: boolean | undefined, voucherType: string): boolean {
+  return companyHasInvoice === true || voucherType === 'purchase';
+}
 
 const UNIT_OPTIONS = ['Pieces', 'Kg', 'g', 'm', 'l', 'Ounce'];
 const CUSTOM_UNIT_VALUE = '__custom__';
@@ -60,7 +71,7 @@ function createInitialProductForm(countsStock: boolean): ProductFormState {
   return { name: '', sku: '', hsn_sac: '', price: '', gst_rate: '', unit: 'Pieces', allow_decimal: false, maintain_inventory: countsStock, track_serials: false, initial_quantity: '' };
 }
 
-export default function ProductQuickCreateModal({ countsStockByDefault }: ProductQuickCreateModalProps) {
+export default function ProductQuickCreateModal({ countsStockByDefault, showSerialAndDecimalOptions }: ProductQuickCreateModalProps) {
   const queryClient = useQueryClient();
   const showProductCreateModal = useInvoiceComposerStore((state) => state.showProductCreateModal);
   const closeProductCreateModal = useInvoiceComposerStore((state) => state.closeProductCreateModal);
@@ -372,40 +383,50 @@ export default function ProductQuickCreateModal({ countsStockByDefault }: Produc
               />
             </div>
           )}
-          <div className="field field--full" style={{ marginBottom: 0 }}>
-            <label htmlFor="modal-product-allow-decimal" style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: 0 }}>
-              <input
-                id="modal-product-allow-decimal"
-                type="checkbox"
-                checked={productForm.allow_decimal}
-                disabled={productForm.track_serials}
-                onChange={(event) => setProductForm((current) => ({ ...current, allow_decimal: event.target.checked }))}
-              />
-              Allow decimal quantity
-            </label>
-            <small className="field-hint">
-              {productForm.track_serials
-                ? 'Not available while serial numbers are tracked — half a serial number does not exist.'
-                : 'Enable this for fractional stock units like Kg or l.'}
-            </small>
-          </div>
-          <div className="field field--full" style={{ marginBottom: 0 }}>
-            <label htmlFor="modal-product-track-serials" style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: 0 }}>
-              <input
-                id="modal-product-track-serials"
-                type="checkbox"
-                checked={productForm.track_serials}
-                onChange={(event) => setProductForm((current) => ({
-                  ...current,
-                  track_serials: event.target.checked,
-                  allow_decimal: event.target.checked ? false : current.allow_decimal,
-                  maintain_inventory: event.target.checked ? true : current.maintain_inventory,
-                }))}
-              />
-              Track serial numbers / IMEI
-            </label>
-            <SerialTrackingHint tracked={productForm.track_serials} />
-          </div>
+          {showSerialAndDecimalOptions ? (
+            <>
+            <div className="field field--full" style={{ marginBottom: 0 }}>
+              <label htmlFor="modal-product-allow-decimal" style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: 0 }}>
+                <input
+                  id="modal-product-allow-decimal"
+                  type="checkbox"
+                  checked={productForm.allow_decimal}
+                  disabled={productForm.track_serials}
+                  onChange={(event) => setProductForm((current) => ({ ...current, allow_decimal: event.target.checked }))}
+                />
+                Allow decimal quantity
+              </label>
+              <small className="field-hint">
+                {productForm.track_serials
+                  ? 'Not available while serial numbers are tracked — half a serial number does not exist.'
+                  : 'Enable this for fractional stock units like Kg or l.'}
+              </small>
+            </div>
+            <div className="field field--full" style={{ marginBottom: 0 }}>
+              <label htmlFor="modal-product-track-serials" style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: 0 }}>
+                <input
+                  id="modal-product-track-serials"
+                  type="checkbox"
+                  checked={productForm.track_serials}
+                  onChange={(event) => setProductForm((current) => ({
+                    ...current,
+                    track_serials: event.target.checked,
+                    allow_decimal: event.target.checked ? false : current.allow_decimal,
+                    maintain_inventory: event.target.checked ? true : current.maintain_inventory,
+                  }))}
+                />
+                Track serial numbers / IMEI
+              </label>
+              <SerialTrackingHint tracked={productForm.track_serials} />
+            </div>
+            </>
+          ) : (
+            <div className="field field--full" style={{ marginBottom: 0 }}>
+              <small className="field-hint">
+                Serial numbers (IMEI) and decimal quantities can be turned on later in Catalogue → Products &amp; Stock.
+              </small>
+            </div>
+          )}
           </fieldset>
         </form>
       </div>
