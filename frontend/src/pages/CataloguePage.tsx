@@ -14,6 +14,7 @@ import SerialBackfillModal from '../components/SerialBackfillModal';
 import useDebouncedValue from '../hooks/useDebouncedValue';
 import { numericParam, useDeepLinkScroll } from '../utils/deepLink';
 import { parseRowEdit } from '../utils/catalogueRowEdit';
+import { isNoAnswerError, SAVE_FAILED_MESSAGE } from '../utils/saveFeedback';
 import { scanCode } from '../features/serials/api';
 import type { CompanyProfile, Product, ProductCreate } from '../types/api';
 import CatalogueTable from './catalogue/CatalogueTable';
@@ -318,7 +319,10 @@ export default function CataloguePage() {
       cancelEdit();
       await loadData();
     } catch (err) {
-      setRowError(getApiErrorMessage(err, 'Unable to save this row'));
+      // No answer at all: the app's standard line, not axios's "Network Error".
+      setRowError(
+        isNoAnswerError(err) ? SAVE_FAILED_MESSAGE : getApiErrorMessage(err, 'Unable to save this row'),
+      );
     } finally {
       setSavingId(null);
     }

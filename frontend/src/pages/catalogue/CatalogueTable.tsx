@@ -40,12 +40,14 @@ type Column = {
   numeric?: boolean;
   /** Hidden below the wide breakpoint to keep the core columns readable. */
   secondary?: boolean;
+  /** The word on a phone, where the header row is a "Sort:" strip (desktop keeps `label`). */
+  phoneLabel?: string;
 };
 
 const COLUMNS: Column[] = [
   { key: 'product', label: 'Product', sort: 'name' },
   { key: 'stock', label: 'Stock', sort: 'stock', numeric: true },
-  { key: 'selling', label: 'Selling', sort: 'price', numeric: true },
+  { key: 'selling', label: 'Selling', phoneLabel: 'Price', sort: 'price', numeric: true },
   { key: 'purchase', label: 'Purchase', sort: 'purchase_price', numeric: true, secondary: true },
   { key: 'reorder', label: 'Reorder', sort: 'reorder_level', numeric: true, secondary: true },
   { key: 'gst', label: 'GST', sort: 'gst_rate', numeric: true, secondary: true },
@@ -107,12 +109,39 @@ export default function CatalogueTable({
   const firstEditRef = useRef<HTMLInputElement | null>(null);
   const priceEditRef = useRef<HTMLInputElement | null>(null);
 
+  /* The row whose editor closed last: focus goes back to its Price button so a
+     keyboard or screen-reader user is not dropped at the top of the page. */
+  const returnFocusId = useRef<number | null>(null);
+  const prevEditingId = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (prevEditingId.current !== null && editingId === null) {
+      returnFocusId.current = prevEditingId.current;
+    }
+    prevEditingId.current = editingId;
+  }, [editingId]);
+
+  /* After the editing row is replaced by the plain row (Save or Cancel). */
+  useEffect(() => {
+    if (editingId !== null || loading || returnFocusId.current === null) return;
+    const id = returnFocusId.current;
+    returnFocusId.current = null;
+    document
+      .querySelector<HTMLButtonElement>(`#catalogue-row-${id} .catalogue-price-button`)
+      ?.focus();
+  }, [editingId, loading]);
+
   useEffect(() => {
     if (editingId === null) return;
     if (editFocus === 'selling_price') {
       // Select the amount so typing replaces it, the same as tabbing into it.
       priceEditRef.current?.focus();
       priceEditRef.current?.select();
+      // On a phone the keyboard covers the lower half of the screen: put the
+      // field in the middle of what is left.
+      if (window.matchMedia('(max-width: 720px)').matches) {
+        priceEditRef.current?.scrollIntoView({ block: 'center' });
+      }
     } else {
       firstEditRef.current?.focus();
     }
@@ -120,10 +149,10 @@ export default function CatalogueTable({
 
   return (
     <div className="catalogue-table-wrap">
-      <table className="catalogue-table">
+      <table className="catalogue-table" role="table">
         <caption className="sr-only">Products</caption>
-        <thead>
-          <tr>
+        <thead role="rowgroup">
+          <tr role="row">
             {COLUMNS.map((column) => {
               const active = column.sort && sortBy === column.sort;
               const className = [
@@ -136,6 +165,7 @@ export default function CatalogueTable({
                 <th
                   key={column.key}
                   className={className || undefined}
+                  role="columnheader"
                   scope="col"
                   aria-sort={
                     active ? (sortOrder === 'asc' ? 'ascending' : 'descending') : undefined
@@ -147,7 +177,14 @@ export default function CatalogueTable({
                       className={`catalogue-sort${active ? ' catalogue-sort--active' : ''}`}
                       onClick={() => onSort(column.sort as SortKey)}
                     >
-                      {column.label}
+                      {column.phoneLabel ? (
+                        <>
+                          <span className="catalogue-sort__desktop">{column.label}</span>
+                          <span className="catalogue-sort__phone">{column.phoneLabel}</span>
+                        </>
+                      ) : (
+                        column.label
+                      )}
                       {/* The direction has to be visible, not only announced: the
                           old pages showed a bidirectional icon that never changed,
                           so sighted users could not tell asc from desc. */}
@@ -170,13 +207,14 @@ export default function CatalogueTable({
           </tr>
         </thead>
 
-        <tbody>
+        <tbody role="rowgroup">
           {loading
             ? [0, 1, 2, 3, 4].map((index) => (
-                <tr key={`skeleton-${index}`} aria-hidden="true">
+                <tr key={`skeleton-${index}`} role="row" aria-hidden="true">
                   {COLUMNS.map((column) => (
                     <td
                       key={column.key}
+                      role="cell"
                       className={column.secondary ? 'catalogue-table__col--secondary' : undefined}
                     >
                       <span className="skeleton catalogue-table__skeleton" />
@@ -194,6 +232,7 @@ export default function CatalogueTable({
                     <tr
                       key={row.id}
                       id={`catalogue-row-${row.id}`}
+                      role="row"
                       className={deepLinkClass(
                         highlightId === row.id,
                         'catalogue-row catalogue-row--editing',
@@ -202,45 +241,56 @@ export default function CatalogueTable({
                         if (cancelsRowEdit(e.key, saving)) onCancelEdit();
                       }}
                     >
-                      <td>
+                      <td role="cell">
                         <div className="catalogue-edit-pair">
-                          <input
-                            ref={firstEditRef}
-                            className="input input--grid"
-                            value={editValues.name}
-                            aria-label="Product name"
-                            onChange={(e) => onEditChange({ ...editValues, name: e.target.value })}
-                          />
-                          <input
-                            className="input input--grid catalogue-edit-pair__sku"
-                            value={editValues.sku}
-                            aria-label="SKU"
-                            onChange={(e) => onEditChange({ ...editValues, sku: e.target.value })}
-                          />
+                          <label className="catalogue-edit-field">
+                            <span className="catalogue-edit-field__label">Product name</span>
+                            <input
+                              ref={firstEditRef}
+                              className="input input--grid"
+                              value={editValues.name}
+                              aria-label="Product name"
+                              onChange={(e) => onEditChange({ ...editValues, name: e.target.value })}
+                            />
+                          </label>
+                          <label className="catalogue-edit-field">
+                            <span className="catalogue-edit-field__label">SKU</span>
+                            <input
+                              className="input input--grid catalogue-edit-pair__sku"
+                              value={editValues.sku}
+                              aria-label="SKU"
+                              onChange={(e) => onEditChange({ ...editValues, sku: e.target.value })}
+                            />
+                          </label>
                         </div>
                       </td>
-                      <td className="catalogue-table__num">
+                      <td role="cell" className="catalogue-table__num">
                         {/* Stock is never a free-text cell — it moves only through
                             the audited adjustment flow. */}
                         <span className="catalogue-table__locked">
+                          <span className="catalogue-cell-label">Stock </span>
                           {formatQuantity(row.current_stock, row.allow_decimal)}
+                          <span className="catalogue-cell-label"> (changed from the list)</span>
                         </span>
                       </td>
-                      <td className="catalogue-table__num">
-                        <input
-                          ref={priceEditRef}
-                          className="input input--grid"
-                          type="number"
-                          step="0.01"
-                          min="0"
-                          value={editValues.selling_price}
-                          aria-label="Selling price"
-                          onChange={(e) =>
-                            onEditChange({ ...editValues, selling_price: e.target.value })
-                          }
-                        />
+                      <td role="cell" className="catalogue-table__num">
+                        <label className="catalogue-edit-field">
+                          <span className="catalogue-edit-field__label">Selling price (₹)</span>
+                          <input
+                            ref={priceEditRef}
+                            className="input input--grid"
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            value={editValues.selling_price}
+                            aria-label="Selling price"
+                            onChange={(e) =>
+                              onEditChange({ ...editValues, selling_price: e.target.value })
+                            }
+                          />
+                        </label>
                       </td>
-                      <td className="catalogue-table__num catalogue-table__col--secondary">
+                      <td role="cell" className="catalogue-table__num catalogue-table__col--secondary">
                         <input
                           className="input input--grid"
                           type="number"
@@ -253,7 +303,7 @@ export default function CatalogueTable({
                           }
                         />
                       </td>
-                      <td className="catalogue-table__num catalogue-table__col--secondary">
+                      <td role="cell" className="catalogue-table__num catalogue-table__col--secondary">
                         <input
                           className="input input--grid"
                           type="number"
@@ -266,7 +316,7 @@ export default function CatalogueTable({
                           }
                         />
                       </td>
-                      <td className="catalogue-table__num catalogue-table__col--secondary">
+                      <td role="cell" className="catalogue-table__num catalogue-table__col--secondary">
                         <input
                           className="input input--grid"
                           type="number"
@@ -280,10 +330,10 @@ export default function CatalogueTable({
                           }
                         />
                       </td>
-                      <td className="catalogue-table__col--secondary">
+                      <td role="cell" className="catalogue-table__col--secondary">
                         <span className="table-subtext">{formatDate(row.last_sold_at)}</span>
                       </td>
-                      <td>
+                      <td role="cell">
                         <div className="catalogue-row__actions">
                           <button
                             type="button"
@@ -317,12 +367,13 @@ export default function CatalogueTable({
                   <tr
                     key={row.id}
                     id={`catalogue-row-${row.id}`}
+                    role="row"
                     className={deepLinkClass(
                       highlightId === row.id,
                       `catalogue-row${row.status === 'inactive' ? ' catalogue-row--inactive' : ''}`,
                     )}
                   >
-                    <td>
+                    <td role="cell">
                       <div className="catalogue-cell__product">
                         <NameButton row={row} onOpen={onOpenFullEdit} />
                         <span className="catalogue-cell__tags">
@@ -345,7 +396,7 @@ export default function CatalogueTable({
                       </div>
                     </td>
 
-                    <td className="catalogue-table__num catalogue-table__stock">
+                    <td role="cell" className="catalogue-table__num catalogue-table__stock">
                       {row.maintain_inventory ? (
                         <button
                           type="button"
@@ -360,6 +411,7 @@ export default function CatalogueTable({
                             row.allow_decimal,
                           )} ${row.unit}${low ? ', low' : ''}`}
                         >
+                          <span className="catalogue-cell-label">Stock</span>
                           <span className="catalogue-stock__value">
                             {formatQuantity(row.current_stock, row.allow_decimal)}
                           </span>
@@ -371,29 +423,29 @@ export default function CatalogueTable({
                       )}
                     </td>
 
-                    <td className="catalogue-table__num catalogue-table__figure">
+                    <td role="cell" className="catalogue-table__num catalogue-table__figure">
                       <PriceButton
                         row={row}
                         amount={formatCurrency(row.selling_price, currencyCode)}
                         onStartEdit={onStartEdit}
                       />
                     </td>
-                    <td className="catalogue-table__num catalogue-table__col--secondary">
+                    <td role="cell" className="catalogue-table__num catalogue-table__col--secondary">
                       {formatCurrency(row.purchase_price, currencyCode)}
                     </td>
-                    <td className="catalogue-table__num catalogue-table__col--secondary">
+                    <td role="cell" className="catalogue-table__num catalogue-table__col--secondary">
                       {row.reorder_level > 0
                         ? formatQuantity(row.reorder_level, row.allow_decimal)
                         : '—'}
                     </td>
-                    <td className="catalogue-table__num catalogue-table__col--secondary">
+                    <td role="cell" className="catalogue-table__num catalogue-table__col--secondary">
                       {row.gst_rate}%
                     </td>
-                    <td className="catalogue-table__col--secondary">
+                    <td role="cell" className="catalogue-table__col--secondary">
                       <span className="table-subtext">{formatDate(row.last_sold_at)}</span>
                     </td>
 
-                    <td>
+                    <td role="cell">
                       <div className="catalogue-row__actions">
                         <button
                           type="button"
@@ -494,6 +546,7 @@ export function PriceButton({
       onClick={() => onStartEdit(row, 'selling_price')}
       aria-label={`Edit selling price for ${row.name}, currently ${amount}`}
     >
+      <span className="catalogue-cell-label">Price</span>
       <span>{amount}</span>
       <Pencil size={14} className="catalogue-price-button__pencil" aria-hidden="true" />
     </button>

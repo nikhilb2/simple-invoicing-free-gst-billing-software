@@ -9025,6 +9025,13 @@ a.ledger-chip:focus-visible {
   font-size: 0.85rem;
 }
 
+/* Words that only phones need: the column headers do this job on desktop. */
+.catalogue-cell-label,
+.catalogue-edit-field__label,
+.catalogue-sort__phone {
+  display: none;
+}
+
 /* ── Responsive ──────────────────────────────────────────────────────── */
 /* Below the wide breakpoint the secondary figures fold away rather than forcing
    a scroll for every glance. They stay reachable by widening or by opening the
@@ -9094,18 +9101,200 @@ a.ledger-chip:focus-visible {
     gap: 8px;
   }
 
-  .catalogue-scroll-hint {
-    display: block;
-    margin: 0;
-    font-size: 0.82rem;
-  }
-
   .catalogue-toolbar__count {
     margin-left: 0;
   }
 
   .serial-history__movement {
     margin-left: 0;
+  }
+
+  /* Products & Stock as stacked rows (#1278): no sideways scroll, nothing pinned. */
+  /* 1. No sideways scroll: the table stops being a table. */
+  .catalogue-table-wrap {
+    overflow: hidden;
+  }
+  .catalogue-table,
+  .catalogue-table thead,
+  .catalogue-table tbody,
+  .catalogue-table tr,
+  .catalogue-table th,
+  .catalogue-table td {
+    display: block;
+  }
+  .catalogue-table th:first-child,
+  .catalogue-table td:first-child {
+    position: static;
+    min-width: 0;
+    background: none;
+  }
+  .catalogue-table td:first-child {
+    background: none;
+  }
+  .catalogue-table th,
+  .catalogue-table td {
+    padding: 0;
+    border-bottom: 0;
+  }
+  /* display: block above would undo the <=1100px rule that hides these. */
+  .catalogue-table .catalogue-table__col--secondary {
+    display: none;
+  }
+
+  /* 2. The header becomes a "sort by" strip: same buttons, 44px targets. */
+  .catalogue-table thead tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 2px;
+    padding: 0 10px;
+    background: var(--bg-soft);
+    border-bottom: 1px solid var(--line);
+  }
+  .catalogue-table thead tr::before {
+    content: 'Sort:';
+    padding: 0 4px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .catalogue-table thead th,
+  .catalogue-table thead th:first-child {
+    position: static;
+    background: none;
+  }
+  .catalogue-table thead th:last-child {
+    display: none; /* Actions has nothing to sort */
+  }
+  .catalogue-sort {
+    min-height: 44px;
+    padding: 0 4px;
+    letter-spacing: 0.04em;
+  }
+
+  /* 3. One row = one product: name and tags, then Price and Stock, then actions. */
+  .catalogue-table tbody tr.catalogue-row:not(.catalogue-row--editing) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    padding: 6px 14px 8px;
+    border-bottom: 1px solid var(--line);
+  }
+  .catalogue-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .catalogue-row:not(.catalogue-row--editing) td:first-child {
+    flex: 1 1 100%;
+    order: 0;
+  }
+  .catalogue-row:not(.catalogue-row--editing) td.catalogue-table__figure {
+    order: 1;
+  }
+  .catalogue-row:not(.catalogue-row--editing) td.catalogue-table__stock {
+    order: 2;
+  }
+  .catalogue-row:not(.catalogue-row--editing) td:last-child {
+    order: 3;
+    flex: 1 1 100%;
+  }
+  .catalogue-cell-label {
+    display: inline;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--muted);
+  }
+  .catalogue-price-button,
+  .catalogue-turn-on {
+    justify-content: flex-start;
+    padding-left: 0;
+  }
+  .catalogue-cell__product {
+    gap: 0; /* the name is already 44px tall */
+  }
+  .catalogue-stock {
+    min-height: 44px;
+    align-items: center;
+    gap: 4px;
+    padding: 0 10px;
+  }
+  /* A not-stocked row dims its text, not its buttons (they still work). */
+  .catalogue-row--inactive td:last-child {
+    opacity: 1;
+  }
+  .catalogue-row:not(.catalogue-row--editing) .catalogue-row__actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 6px;
+  }
+
+  /* 4. The editor is a short form under the product, full width. */
+  .catalogue-table tbody tr.catalogue-row--editing {
+    display: grid;
+    gap: 10px;
+    padding: 14px;
+    border-bottom: 1px solid var(--line);
+  }
+  .catalogue-table tbody tr.catalogue-row--editing {
+    background: rgb(var(--rgb-accent) / 0.06);
+  }
+  .catalogue-row--editing td,
+  .catalogue-row--editing td:first-child {
+    background: none; /* the row carries the tint; cells would show as patches */
+  }
+  .catalogue-row--editing .catalogue-table__col--secondary {
+    display: none;
+  }
+  .catalogue-row--editing .catalogue-table__num {
+    text-align: left;
+  }
+  .catalogue-edit-pair {
+    min-width: 0;
+  }
+  .catalogue-row--editing .input--grid {
+    min-height: 44px;
+    font-size: 1rem; /* 16px: iOS does not zoom the page on focus */
+  }
+  .catalogue-edit-field {
+    display: grid;
+    gap: 4px;
+  }
+  .catalogue-edit-field__label {
+    display: block;
+    font-size: 0.92rem;
+    font-weight: 700;
+  }
+  .catalogue-row--editing .catalogue-row__actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .catalogue-row--editing .catalogue-row__actions .button {
+    min-height: 44px;
+    justify-content: center;
+  }
+  .catalogue-row__error {
+    text-align: left;
+    font-size: 0.85rem;
+  }
+
+  .catalogue-sort__desktop {
+    display: none;
+  }
+  .catalogue-sort__phone {
+    display: inline;
+  }
+
+  /* The hover tint is on the whole row here, not on cells that no longer line up. */
+  .catalogue-row:hover td,
+  .catalogue-row:hover td:first-child {
+    background: none;
+  }
+  .catalogue-row:not(.catalogue-row--editing):hover {
+    background: rgb(var(--rgb-info) / 0.05);
   }
 }
 

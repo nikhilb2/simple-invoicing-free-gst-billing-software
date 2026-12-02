@@ -6,6 +6,8 @@ import { describe, expect, test, vi } from 'vitest';
 import CatalogueTable, { NameButton, PriceButton, TurnOnStockButton } from './CatalogueTable';
 import ProductFormModal from './ProductFormModal';
 import { cancelsRowEdit } from './types';
+import { isNoAnswerError, SAVE_FAILED_MESSAGE } from '../../utils/saveFeedback';
+import { AxiosError } from 'axios';
 import type { CatalogueRow } from './types';
 
 /* No DOM here, so the cells are read as markup and their handlers are called
@@ -224,5 +226,109 @@ describe('styles', () => {
     );
     // The wrapper itself must not be dimmed, or the child cannot escape it.
     expect(css).not.toMatch(/\.catalogue-row--inactive td:first-child > \*\s*\{/);
+  });
+});
+
+describe('phone rows', () => {
+  const css = readFileSync(new URL('../../styles.css', import.meta.url), 'utf8');
+  const src = readFileSync(new URL('./CatalogueTable.tsx', import.meta.url), 'utf8');
+  const page = readFileSync(new URL('../CataloguePage.tsx', import.meta.url), 'utf8');
+  const editing = {
+    editingId: 7,
+    editFocus: 'selling_price',
+    editValues: {
+      name: 'Cotton Dupatta',
+      sku: 'COTTON-DUPATTA',
+      selling_price: '450',
+      purchase_price: '0',
+      reorder_level: '0',
+      gst_rate: '5',
+    },
+  };
+
+  test('PriceButton shows the word Price and the amount', () => {
+    const html = renderToStaticMarkup(
+      PriceButton({ row: row(), amount: '₹450.00', onStartEdit: noop }),
+    );
+    expect(html).toContain('<span class="catalogue-cell-label">Price</span>');
+    expect(html).toContain('<span>₹450.00</span>');
+    expect(html.indexOf('label">Price</span>')).toBeLessThan(html.indexOf('<span>₹450.00'));
+  });
+
+  test('the stock pill carries the word Stock before the number', () => {
+    const html = renderTable([row({ maintain_inventory: true, status: 'active', current_stock: 12 })]);
+    expect(html).toMatch(
+      /catalogue-cell-label">Stock<\/span><span class="catalogue-stock__value">12<\/span>/,
+    );
+  });
+
+  test('a not-tracked row shows Turn on without an extra Stock word', () => {
+    const html = renderTable([row()]);
+    expect(html).not.toContain('catalogue-cell-label">Stock');
+    expect(html).toContain('Not tracked · <strong>Turn on</strong>');
+  });
+
+  test('the Selling header has a phone word, Price, and keeps Selling on desktop', () => {
+    const html = renderTable([row()]);
+    expect(html).toContain('<span class="catalogue-sort__desktop">Selling</span>');
+    expect(html).toContain('<span class="catalogue-sort__phone">Price</span>');
+  });
+
+  test('the table keeps its roles when the CSS turns it into blocks', () => {
+    const html = renderTable([row()]);
+    expect(html).toContain('<table class="catalogue-table" role="table">');
+    expect(html).toContain('<thead role="rowgroup">');
+    expect(html).toContain('<tbody role="rowgroup">');
+    expect(html).toContain('role="columnheader"');
+    expect(html).toContain('role="row"');
+    expect(html).toContain('role="cell"');
+    expect(html).not.toMatch(/<(td|th|tr)(?![^>]*role=)/);
+  });
+
+  test('the editor fields each have a visible label and keep their aria-labels', () => {
+    const html = renderTable([row()], editing);
+    for (const text of ['Product name', 'SKU', 'Selling price (₹)']) {
+      expect(html).toContain(`<span class="catalogue-edit-field__label">${text}</span>`);
+    }
+    expect(html).toContain('aria-label="Selling price"');
+    expect(html).toContain('Stock </span>0<span class="catalogue-cell-label"> (changed from the list)');
+  });
+
+  test('the error sits under the buttons, as an alert', () => {
+    const html = renderTable([row()], { ...editing, rowError: SAVE_FAILED_MESSAGE });
+    expect(html.indexOf('Cancel')).toBeLessThan(html.indexOf('role="alert"'));
+    expect(html).toContain(SAVE_FAILED_MESSAGE);
+  });
+
+  test('Save reads Saving… and both buttons are disabled while saving', () => {
+    const html = renderTable([row()], { ...editing, savingId: 7 });
+    expect(html).toContain('Saving…');
+    expect(html.match(/disabled=""/g)).toHaveLength(2);
+  });
+
+  test('a request with no answer shows the standard line; a server answer does not', () => {
+    expect(SAVE_FAILED_MESSAGE).toBe('Couldn’t save. Check your internet and try again.');
+    expect(isNoAnswerError(new AxiosError('Network Error'))).toBe(true);
+    expect(isNoAnswerError(new Error('x'))).toBe(false);
+    expect(page).toContain('isNoAnswerError(err) ? SAVE_FAILED_MESSAGE');
+  });
+
+  test('the price input scrolls to the middle on phones, and focus returns to Price', () => {
+    expect(src).toContain("window.matchMedia('(max-width: 720px)').matches");
+    expect(src).toContain("scrollIntoView({ block: 'center' })");
+    expect(src).toContain('.catalogue-price-button');
+  });
+
+  test('phone CSS: stacked rows, 44px editor fields at 16px, labels only on phones', () => {
+    expect(css).toMatch(
+      /\.catalogue-cell-label,\s*\.catalogue-edit-field__label,\s*\.catalogue-sort__phone \{\s*display: none;/,
+    );
+    expect(css).toMatch(/\.catalogue-row--editing \.input--grid \{\s*min-height: 44px;\s*font-size: 1rem;/);
+    expect(css).toMatch(/\.catalogue-row__error \{\s*text-align: left;/);
+    expect(css).toMatch(/\.catalogue-stock \{\s*min-height: 44px;/);
+    expect(css).not.toMatch(/\.catalogue-scroll-hint \{\s*display: block/);
+    expect(css).toMatch(
+      /\.catalogue-row:hover td,\s*\.catalogue-row:hover td:first-child \{\s*background: none;/,
+    );
   });
 });

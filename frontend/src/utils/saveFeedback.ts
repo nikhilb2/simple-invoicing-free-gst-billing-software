@@ -6,6 +6,11 @@ import axios from 'axios';
  */
 export const SAVE_FAILED_MESSAGE = 'Couldn’t save. Check your internet and try again.';
 
+/** The request never got an answer (offline, dropped, timed out). */
+export function isNoAnswerError(error: unknown): boolean {
+  return axios.isAxiosError(error) && !error.response;
+}
+
 /** A network failure (no response at all) or a 5xx: nothing the person typed is wrong. */
 export function isConnectionOrServerError(error: unknown): boolean {
   if (!axios.isAxiosError(error)) return false;
