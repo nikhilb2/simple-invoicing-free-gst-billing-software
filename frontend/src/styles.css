@@ -8663,7 +8663,7 @@ a.ledger-chip:focus-visible {
 /* The pencil keeps its space at rest so the amount does not shift on hover. */
 .catalogue-price-button__pencil {
   flex: none;
-  color: var(--accent-deep);
+  color: var(--accent);
   opacity: 0;
 }
 
@@ -8679,7 +8679,7 @@ a.ledger-chip:focus-visible {
 }
 
 .catalogue-turn-on strong {
-  color: var(--accent-deep);
+  color: var(--accent);
   font-weight: 700;
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -8721,8 +8721,14 @@ a.ledger-chip:focus-visible {
   opacity: 1;
 }
 
-.catalogue-row--inactive td:first-child > * {
+.catalogue-row--inactive td:first-child > *:not(.catalogue-cell__product),
+.catalogue-row--inactive .catalogue-cell__product > * {
   opacity: 0.55;
+}
+
+/* The name's focus ring must not sit inside a dimmed block (2.59:1). */
+.catalogue-row--inactive .catalogue-cell__product > .catalogue-cell__name:focus-visible {
+  opacity: 1;
 }
 
 .catalogue-row--editing td {

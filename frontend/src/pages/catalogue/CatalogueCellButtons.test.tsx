@@ -207,4 +207,22 @@ describe('styles', () => {
       /@media \(max-width: 767px\) \{\s*\.catalogue-cell-button,\s*\.catalogue-cell__name \{\s*min-height: 44px;\s*\}\s*\.catalogue-cell-button \{\s*min-width: 44px;/,
     );
   });
+
+  test('Turn on and the pencil use --accent, not --accent-deep (4.5:1 on dark)', () => {
+    expect(css).toMatch(/\.catalogue-price-button__pencil \{[^}]*color: var\(--accent\);/);
+    expect(css).toMatch(/\.catalogue-turn-on strong \{[^}]*color: var\(--accent\);/);
+    expect(css).not.toMatch(/\.catalogue-price-button__pencil \{[^}]*--accent-deep/);
+    expect(css).not.toMatch(/\.catalogue-turn-on strong \{[^}]*--accent-deep/);
+  });
+
+  test('not-stocked name button is full opacity on focus-visible, dimmed at rest', () => {
+    expect(css).toMatch(
+      /\.catalogue-row--inactive \.catalogue-cell__product > \* \{\s*opacity: 0\.55;/,
+    );
+    expect(css).toMatch(
+      /\.catalogue-row--inactive \.catalogue-cell__product > \.catalogue-cell__name:focus-visible \{\s*opacity: 1;/,
+    );
+    // The wrapper itself must not be dimmed, or the child cannot escape it.
+    expect(css).not.toMatch(/\.catalogue-row--inactive td:first-child > \*\s*\{/);
+  });
 });
