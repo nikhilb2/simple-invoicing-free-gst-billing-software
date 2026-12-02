@@ -417,26 +417,28 @@ describe('delivery challans in the navigation', () => {
 describe('sectionHeaderTarget', () => {
   const sections = visiblePrimaryNav(false, false, false).filter((e) => e.kind === 'section');
 
-  it('sends a closed section header to its first visible page', () => {
+  it('sends another section header to its first visible page', () => {
     expect(sections.length).toBeGreaterThan(0);
     for (const section of sections) {
-      expect(sectionHeaderTarget(section, 'other', 'other')).toBe(section.children[0].to);
-      expect(sectionHeaderTarget(section, null, null)).toBe(section.children[0].to);
+      expect(sectionHeaderTarget(section, 'other')).toBe(section.children[0].to);
+      expect(sectionHeaderTarget(section, null)).toBe(section.children[0].to);
     }
-    const byId = Object.fromEntries(sections.map((s) => [s.id, sectionHeaderTarget(s, null, null)]));
+    const byId = Object.fromEntries(sections.map((s) => [s.id, sectionHeaderTarget(s, null)]));
     expect(byId).toMatchObject({ sales: '/invoices', catalogue: '/catalogue', reports: '/analytics', marketplace: '/marketplace' });
   });
 
   it('does not navigate from the header of the section you are in', () => {
     for (const section of sections) {
-      expect(sectionHeaderTarget(section, section.id, null)).toBeNull();
-      expect(sectionHeaderTarget(section, section.id, section.id)).toBeNull();
+      expect(sectionHeaderTarget(section, section.id)).toBeNull();
     }
   });
 
-  it('does not navigate when the section is already open', () => {
-    for (const section of sections) {
-      expect(sectionHeaderTarget(section, null, section.id)).toBeNull();
-    }
+  it('opens the invoice composer from an open Sales header on Overview (fresh dashboard)', () => {
+    // Sales is open by default on a new business; the tap must not just fold it.
+    const sales = sections.find((s) => s.id === 'sales');
+    expect(sales).toBeDefined();
+    const currentSection = sectionIdForPath('/');
+    expect(currentSection).not.toBe('sales');
+    expect(sectionHeaderTarget(sales!, currentSection)).toBe('/invoices');
   });
 });

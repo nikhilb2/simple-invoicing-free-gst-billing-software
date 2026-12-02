@@ -170,9 +170,10 @@ export default function Sidebar({ isOpen = false, onClose, onOpen }: SidebarProp
                 type="button"
                 className={`sidebar__link sidebar__section-toggle${isCurrent ? ' sidebar__section-toggle--current' : ''}`}
                 onClick={() => {
-                  // A closed section's header opens its first page, like the
-                  // rail. openSectionFor then opens it once the route changes.
-                  const target = sectionHeaderTarget(entry, currentSection, openSection);
+                  // Another section's header opens its first page, like the
+                  // rail, even when it is open; openSectionFor keeps it open
+                  // once the route changes. Only the current section toggles.
+                  const target = sectionHeaderTarget(entry, currentSection);
                   if (target) {
                     navigate(target);
                     onClose?.();

@@ -439,15 +439,15 @@ export const NAV_SHORTCUTS: { action: ActionKey; to: string }[] = NAV_ITEMS.filt
 ).map((item) => ({ action: item.shortcutAction, to: item.to }));
 
 /**
- * Where a click on a section header should go. A closed section's header opens
- * its first visible page, like the collapsed rail does; the header of the
- * section you are already in, or of an open section, only toggles.
+ * Where a click on a section header should go. The header of the section you
+ * are already in only toggles it; any other section's header opens its first
+ * visible page, like the collapsed rail does, whether that section is open or
+ * closed (Sales is open by default on a fresh dashboard).
  */
 export function sectionHeaderTarget(
   section: { id: string; children: NavLeaf[] },
   currentSection: string | null,
-  openSection: string | null,
 ): string | null {
-  if (section.id === currentSection || section.id === openSection) return null;
+  if (section.id === currentSection) return null;
   return section.children[0]?.to ?? null;
 }
