@@ -2,13 +2,13 @@ import { useEffect, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronsLeft, ChevronRight, LogOut } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
-import { Link, NavLink, useLocation } from 'react-router-dom';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import api from '../api/client';
 import type { CompanyProfile } from '../types/api';
 import { COMPANY_SETUP_PATH, isCompanySetupRequired } from '../utils/companySetup';
 import BrandMark from './BrandMark';
 import SidebarFYSwitcher from './SidebarFYSwitcher';
-import { SETTINGS_ENTRY, sectionIdForPath, visiblePrimaryNav, type NavLeaf } from '../config/navigation';
+import { SETTINGS_ENTRY, sectionHeaderTarget, sectionIdForPath, visiblePrimaryNav, type NavLeaf } from '../config/navigation';
 import { useAuth } from '../context/AuthContext';
 import { useSidebarStore } from '../store/useSidebarStore';
 
@@ -26,6 +26,7 @@ export default function Sidebar({ isOpen = false, onClose, onOpen }: SidebarProp
   const { isAdmin, canManagePlatform, userEmail, logout } = useAuth();
   const { collapsed, toggleCollapsed, openSection, toggleSection, openSectionFor } = useSidebarStore();
   const location = useLocation();
+  const navigate = useNavigate();
   const currentSection = sectionIdForPath(location.pathname);
   const restoreDrawerAfterCompanyDialog = useRef(false);
 
@@ -168,7 +169,17 @@ export default function Sidebar({ isOpen = false, onClose, onOpen }: SidebarProp
               <button
                 type="button"
                 className={`sidebar__link sidebar__section-toggle${isCurrent ? ' sidebar__section-toggle--current' : ''}`}
-                onClick={() => toggleSection(entry.id)}
+                onClick={() => {
+                  // A closed section's header opens its first page, like the
+                  // rail. openSectionFor then opens it once the route changes.
+                  const target = sectionHeaderTarget(entry, currentSection, openSection);
+                  if (target) {
+                    navigate(target);
+                    onClose?.();
+                  } else {
+                    toggleSection(entry.id);
+                  }
+                }}
                 aria-expanded={isExpanded}
                 aria-controls={`nav-section-${entry.id}`}
               >

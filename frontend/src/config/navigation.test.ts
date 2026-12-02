@@ -11,6 +11,7 @@ import {
   SETTINGS_GROUPS,
   SETTINGS_ROOT,
   resolveDocumentTitle,
+  sectionHeaderTarget,
   sectionIdForPath,
   visiblePrimaryNav,
   visibleSettingsGroups,
@@ -410,5 +411,32 @@ describe('delivery challans in the navigation', () => {
     expect(pathsOf(false)).toContain('/delivery-challans');
     expect(pathsOf(true)).toContain('/delivery-challans');
     expect(sectionIdForPath('/delivery-challans')).toBe('sales');
+  });
+});
+
+describe('sectionHeaderTarget', () => {
+  const sections = visiblePrimaryNav(false, false, false).filter((e) => e.kind === 'section');
+
+  it('sends a closed section header to its first visible page', () => {
+    expect(sections.length).toBeGreaterThan(0);
+    for (const section of sections) {
+      expect(sectionHeaderTarget(section, 'other', 'other')).toBe(section.children[0].to);
+      expect(sectionHeaderTarget(section, null, null)).toBe(section.children[0].to);
+    }
+    const byId = Object.fromEntries(sections.map((s) => [s.id, sectionHeaderTarget(s, null, null)]));
+    expect(byId).toMatchObject({ sales: '/invoices', catalogue: '/catalogue', reports: '/analytics', marketplace: '/marketplace' });
+  });
+
+  it('does not navigate from the header of the section you are in', () => {
+    for (const section of sections) {
+      expect(sectionHeaderTarget(section, section.id, null)).toBeNull();
+      expect(sectionHeaderTarget(section, section.id, section.id)).toBeNull();
+    }
+  });
+
+  it('does not navigate when the section is already open', () => {
+    for (const section of sections) {
+      expect(sectionHeaderTarget(section, null, section.id)).toBeNull();
+    }
   });
 });

@@ -437,3 +437,17 @@ export function resolveDocumentTitle(pathname: string): string {
 export const NAV_SHORTCUTS: { action: ActionKey; to: string }[] = NAV_ITEMS.filter(
   (item): item is NavLeaf & { shortcutAction: ActionKey } => item.shortcutAction !== undefined,
 ).map((item) => ({ action: item.shortcutAction, to: item.to }));
+
+/**
+ * Where a click on a section header should go. A closed section's header opens
+ * its first visible page, like the collapsed rail does; the header of the
+ * section you are already in, or of an open section, only toggles.
+ */
+export function sectionHeaderTarget(
+  section: { id: string; children: NavLeaf[] },
+  currentSection: string | null,
+  openSection: string | null,
+): string | null {
+  if (section.id === currentSection || section.id === openSection) return null;
+  return section.children[0]?.to ?? null;
+}
