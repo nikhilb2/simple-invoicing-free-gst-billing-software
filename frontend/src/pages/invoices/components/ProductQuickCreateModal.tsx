@@ -71,6 +71,17 @@ function createInitialProductForm(countsStock: boolean): ProductFormState {
   return { name: '', sku: '', hsn_sac: '', price: '', gst_rate: '', unit: 'Pieces', allow_decimal: false, maintain_inventory: countsStock, track_serials: false, initial_quantity: '' };
 }
 
+/* What the sheet's form holds each time it opens. It keeps what was typed when
+   it was closed without saving, but when serials and decimals are hidden (a
+   business with no invoice yet) both are cleared: a box ticked on a purchase
+   quick-add must not be saved from a sales one where the user can't see it. */
+export function productFormOnOpen(form: ProductFormState, countsStockByDefault: boolean, showSerialAndDecimalOptions: boolean): ProductFormState {
+  if (!showSerialAndDecimalOptions) {
+    return { ...form, track_serials: false, allow_decimal: false, maintain_inventory: countsStockByDefault };
+  }
+  return { ...form, maintain_inventory: countsStockByDefault || form.track_serials };
+}
+
 export default function ProductQuickCreateModal({ countsStockByDefault, showSerialAndDecimalOptions }: ProductQuickCreateModalProps) {
   const queryClient = useQueryClient();
   const showProductCreateModal = useInvoiceComposerStore((state) => state.showProductCreateModal);
@@ -99,7 +110,7 @@ export default function ProductQuickCreateModal({ countsStockByDefault, showSeri
     if (showProductCreateModal) {
       submitGuard.release();
       setSaveFailed(false);
-      setProductForm((form) => ({ ...form, maintain_inventory: countsStockByDefault || form.track_serials }));
+      setProductForm((form) => productFormOnOpen(form, countsStockByDefault, showSerialAndDecimalOptions));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showProductCreateModal]);

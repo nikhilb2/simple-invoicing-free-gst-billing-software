@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import ProductQuickCreateModal, { SerialTrackingHint, serialAndDecimalOptionsVisible } from './ProductQuickCreateModal';
+import ProductQuickCreateModal, { SerialTrackingHint, productFormOnOpen, serialAndDecimalOptionsVisible } from './ProductQuickCreateModal';
 
 /* Server rendering reads a zustand store's initial state, where the dialog is
    closed, so the store is swapped for one that has it open. */
@@ -116,5 +116,17 @@ describe('ProductQuickCreateModal advanced options before the first invoice (iss
     expect(serialAndDecimalOptionsVisible(true, 'sales')).toBe(true);
     expect(serialAndDecimalOptionsVisible(false, 'purchase')).toBe(true);
     expect(serialAndDecimalOptionsVisible(undefined, 'purchase')).toBe(true);
+  });
+
+  it('clears serials and decimals ticked on a purchase quick-add when a sales one opens before the first invoice', () => {
+    const ticked = { name: 'Phone', sku: '', hsn_sac: '', price: '', gst_rate: '', unit: 'Pieces', allow_decimal: false, maintain_inventory: true, track_serials: true, initial_quantity: '' };
+    const onSales = productFormOnOpen(ticked, false, false);
+    expect(onSales.track_serials).toBe(false);
+    expect(onSales.allow_decimal).toBe(false);
+    expect(onSales.maintain_inventory).toBe(false);
+    expect(onSales.name).toBe('Phone');
+    expect(productFormOnOpen({ ...ticked, track_serials: false, allow_decimal: true }, true, false)).toMatchObject({ allow_decimal: false, maintain_inventory: true });
+    // Where the rows are shown, the ticks are kept as before.
+    expect(productFormOnOpen(ticked, false, true)).toMatchObject({ track_serials: true, maintain_inventory: true });
   });
 });
