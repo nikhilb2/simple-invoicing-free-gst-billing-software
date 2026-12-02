@@ -43,7 +43,7 @@ The **Price already includes GST** checkbox means the price you type already has
 
 The GST rate and HSN come from the product and cannot be changed on the line. To change them, edit the product.
 
-If the product does not exist yet, type its name in the line's product box and choose **Create product "..."**. The new product is added to that line.
+If the product does not exist yet, type its name in the line's item box and choose **+ Add new item "..."**, the last row of the list. It is there even when other items match, so you can add "Atta 10kg" next to "Atta 5kg". The new item is added to that line. The customer box works the same way: **+ Add new customer "..."**.
 
 **New product** and **Update stock** above the lines let you fix things without leaving the invoice.
 
