@@ -967,7 +967,7 @@ export default function InvoicesPage() {
   function placeCreatedProduct(product: Product) {
     adoptProduct(product);
     const current = itemsRef.current;
-    /* Made from a line's own product box ("Create product"): it goes on that line. */
+    /* Made from a line's own product box ("+ Add new item"): it goes on that line. */
     const requestedLineId = useInvoiceComposerStore.getState().productCreateLineId;
     const requestedIndex = requestedLineId === null ? -1 : current.findIndex((item) => item.id === requestedLineId);
     const emptyIndex = requestedIndex >= 0 ? requestedIndex : current.findIndex((item) => !item.productId);
@@ -2282,7 +2282,7 @@ export default function InvoicesPage() {
               <div className="stack composer-lines">
                 {/* Only the price-entry mode is said here, and only when it is on (#1214):
                     the checkbox and "Update stock" are under More options, and a new
-                    product is made from the picker's "+ Create product". */}
+                    product is made from the picker's "+ Add new item". */}
                 <div className="line-items__header">
                   <p className="eyebrow" style={{ margin: 0 }}>Items</p>
                   {taxInclusive ? (
@@ -2417,6 +2417,7 @@ export default function InvoicesPage() {
                             updateItem(item.id, 'unit_price', String(newProduct.price));
                           }}
                           onCreateNew={(name) => openProductCreateFromLine(name, item.id)}
+                          noun="item"
                           placeholder="Search or add an item"
                           required={!droppedOnSave}
                         />

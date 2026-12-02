@@ -60,9 +60,9 @@ test.describe('Invoices', () => {
     const ledgerName = `QuickLedger-${Date.now().toString(36)}`;
 
     await clickNavLink(page, '/invoices');
-    // #1212: no add buttons; the Customer box offers `+ Create customer "<name>"`.
+    // #1212/#1272: no add buttons; the Customer box ends with `+ Add new customer "<name>"`.
     await page.locator('#invoice-ledger').fill(ledgerName);
-    await page.getByRole('option', { name: `+ Create customer "${ledgerName}"` }).click();
+    await page.getByRole('option', { name: `+ Add new customer "${ledgerName}"` }).click();
 
     const modal = page.getByRole('dialog', { name: 'Add customer', exact: true });
     await expect(modal).toBeVisible();

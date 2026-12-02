@@ -1,50 +1,66 @@
 import { describe, expect, it } from 'vitest';
 import { createOption, enterAction, labelForValueChange, reachableRows } from './productComboboxCreate';
 
-const base = { query: 'Assam Tea', matchCount: 0, settled: true, canCreate: true };
+const base = { query: 'Assam Tea', typed: true, canCreate: true };
 
-describe('createOption', () => {
-  it('offers to create the typed name when nothing matches', () => {
-    expect(createOption(base)).toEqual({ name: 'Assam Tea', label: 'Create product "Assam Tea"' });
+describe('createOption (#1272: the add row is always there)', () => {
+  it('names the typed text', () => {
+    expect(createOption(base)).toEqual({ name: 'Assam Tea', label: 'Add new product "Assam Tea"' });
   });
   it('trims the name', () => {
     expect(createOption({ ...base, query: '  Assam Tea  ' })?.name).toBe('Assam Tea');
   });
-  it('offers nothing for an empty or blank query', () => {
-    expect(createOption({ ...base, query: '' })).toBeNull();
-    expect(createOption({ ...base, query: '   ' })).toBeNull();
+  it('offers "Add new <noun>" with no name for an empty or blank box', () => {
+    expect(createOption({ ...base, query: '' })).toEqual({ name: '', label: 'Add new product' });
+    expect(createOption({ ...base, query: '   ' })).toEqual({ name: '', label: 'Add new product' });
   });
-  it('offers nothing while products match', () => {
-    expect(createOption({ ...base, matchCount: 2 })).toBeNull();
+  it('never turns a picked record\'s label into the new name when nothing was typed', () => {
+    expect(createOption({ ...base, query: 'Basmati Rice 5kg (BR5)', typed: false, noun: 'item' })).toEqual({ name: '', label: 'Add new item' });
   });
-  it('offers nothing before the search settles', () => {
-    expect(createOption({ ...base, settled: false })).toBeNull();
+  it('is there whatever the search found: the caller no longer passes a match count', () => {
+    // Two "Basmati" items match, and "Basmati Rice 10kg" can still be added.
+    expect(createOption({ ...base, query: 'Basmati', noun: 'item' })?.label).toBe('Add new item "Basmati"');
   });
   it('offers nothing when the caller did not opt in', () => {
     expect(createOption({ ...base, canCreate: false })).toBeNull();
+    expect(createOption({ ...base, query: '', canCreate: false })).toBeNull();
   });
 });
 
 describe('createOption with a noun', () => {
-  it('names a customer or supplier in the label', () => {
-    expect(createOption({ ...base, query: 'Ravi', noun: 'customer' })).toEqual({ name: 'Ravi', label: 'Create customer "Ravi"' });
-    expect(createOption({ ...base, query: 'Ravi', noun: 'supplier' })?.label).toBe('Create supplier "Ravi"');
+  it('names an item, customer or supplier in the label', () => {
+    expect(createOption({ ...base, query: 'Basmati', noun: 'item' })?.label).toBe('Add new item "Basmati"');
+    expect(createOption({ ...base, query: 'Ravi', noun: 'customer' })).toEqual({ name: 'Ravi', label: 'Add new customer "Ravi"' });
+    expect(createOption({ ...base, query: 'Ravi', noun: 'supplier' })?.label).toBe('Add new supplier "Ravi"');
+    expect(createOption({ ...base, query: '', noun: 'customer' })?.label).toBe('Add new customer');
   });
 });
 
-describe('keyboard on the create option', () => {
-  it('lets ArrowDown reach the one create option when nothing matches', () => {
+describe('keyboard with the add row', () => {
+  it('ArrowDown reaches every match, then the add row as the last stop', () => {
+    expect(reachableRows(2, true)).toBe(3);
     expect(reachableRows(0, true)).toBe(1);
     expect(reachableRows(0, false)).toBe(0);
     expect(reachableRows(3, false)).toBe(3);
   });
-  it('Enter on the highlighted create option creates; with no highlight it does nothing', () => {
+  it('the add row sits after the matches: its index is the match count', () => {
+    expect(enterAction(2, 2, true)).toBe('create');
     expect(enterAction(0, 0, true)).toBe('create');
-    expect(enterAction(-1, 0, true)).toBe('none');
     expect(enterAction(0, 0, false)).toBe('none');
   });
-  it('Enter on a match selects it', () => {
+  it('Enter on a match selects it, also when the add row is there', () => {
     expect(enterAction(1, 3, false)).toBe('select');
+    expect(enterAction(0, 2, true)).toBe('select');
+    expect(enterAction(1, 2, true)).toBe('select');
+  });
+  it('Enter with matches and nothing highlighted never creates', () => {
+    expect(enterAction(-1, 2, true)).toBe('none');
+    expect(enterAction(-1, 2, true, true)).toBe('none');
+  });
+  it('Enter with 0 matches and nothing highlighted creates only when the box asks (the item box does, the customer box does not)', () => {
+    expect(enterAction(-1, 0, true, true)).toBe('create');
+    expect(enterAction(-1, 0, true)).toBe('none');
+    expect(enterAction(-1, 0, false, true)).toBe('none');
   });
 });
 

@@ -32,7 +32,8 @@ export async function selectComboboxOption(page: Page, inputId: string, searchTe
   await input.click();
   await input.selectText();
   await input.fill(searchText);
-  const option = page.locator(`#${inputId}-listbox [role="option"]`, { hasText: searchText }).first();
+  // Not the "+ Add new …" row (#1272): it carries the typed text too.
+  const option = page.locator(`#${inputId}-listbox [role="option"]:not([data-combobox-create])`, { hasText: searchText }).first();
   await expect(option).toBeVisible({ timeout: 5_000 });
   await option.click();
 }
@@ -504,7 +505,7 @@ export async function showPlaceOfSupplyField(page: Page) {
 /**
  * Opens "Create product" from Line 1, the way the composer makes a product now
  * that the "New product" link is gone (#1214): type the name in the picker and
- * pick `+ Create product "…"`. A company with no products shows "Add your first
+ * pick `+ Add new item "…"`. A company with no products shows "Add your first
  * item" on Line 1 instead. The sheet opens with the name filled in.
  */
 export async function openCreateProductFromLine(page: Page, name: string) {
@@ -515,7 +516,7 @@ export async function openCreateProductFromLine(page: Page, name: string) {
   } else {
     await first.click();
     await first.fill(name);
-    await page.getByRole('option', { name: `+ Create product "${name}"` }).click();
+    await page.getByRole('option', { name: `+ Add new item "${name}"` }).click();
   }
   const modal = page.getByRole('dialog', { name: 'Create product' });
   await expect(modal).toBeVisible();

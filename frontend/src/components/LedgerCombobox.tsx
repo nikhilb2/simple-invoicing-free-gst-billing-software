@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import api from '../api/client';
 import type { Ledger } from '../types/api';
 import { focusLeftCombobox } from './comboboxFocus';
+import ComboboxCreateRow from './ComboboxCreateRow';
 import { createOption, enterAction, reachableRows } from './productComboboxCreate';
 
 type LedgerComboboxProps = {
@@ -29,12 +30,13 @@ type LedgerComboboxProps = {
    */
   keepEnabledWhenEmpty?: boolean;
   /**
-   * Opt-in: when nothing matches the typed text, offer `Create <noun> "<text>"`
-   * and call this with the text. Mirrors ProductCombobox. Without it the box
-   * keeps the generic "No ledgers matching" line (Ledgers pages).
+   * Opt-in: the open list always ends with `+ Add new <noun>` (with the typed
+   * text when there is some, #1272), which calls this with the typed name or
+   * ''. Mirrors ProductCombobox. Without it the box keeps the generic
+   * "No ledgers matching" line (Ledgers pages).
    */
   onCreateNew?: (name: string) => void;
-  /** What the new record is called in the create option ("customer", "supplier"). */
+  /** What the new record is called in the add row ("customer", "supplier"). */
   noun?: string;
   /** Shown as one muted line in the focused, empty dropdown while there are no ledgers at all. */
   emptyHint?: string;
@@ -56,6 +58,9 @@ export default function LedgerCombobox({ id, ledgers, value, onChange, onClear, 
   const [activeIndex, setActiveIndex] = useState(-1);
   const [searching, setSearching] = useState(false);
   const [serverResults, setServerResults] = useState<Ledger[] | null>(null);
+  // Typed since the list opened. Until then a picked ledger's label in the box
+  // is not a name to create.
+  const [typed, setTyped] = useState(false);
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestRequest = useRef(0);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -109,8 +114,9 @@ export default function LedgerCombobox({ id, ledgers, value, onChange, onClear, 
     : [];
 
   const create = open
-    ? createOption({ query, matchCount: suggestions.length, settled: serverResults !== null, canCreate: Boolean(onCreateNew), noun })
+    ? createOption({ query, typed: typed || !value, canCreate: Boolean(onCreateNew), noun })
     : null;
+  const createIndex = suggestions.length;
 
   function handleCreate() {
     if (!create || !onCreateNew) return;
@@ -118,12 +124,14 @@ export default function LedgerCombobox({ id, ledgers, value, onChange, onClear, 
     setOpen(false);
     setActiveIndex(-1);
     setSearching(false);
+    setTyped(false);
     onCreateNew(create.name);
   }
 
   function handleInputChange(e: React.ChangeEvent<HTMLInputElement>) {
     const val = e.target.value;
     setQuery(val);
+    setTyped(true);
     setSearching(true);
     setOpen(true);
     setActiveIndex(-1);
@@ -151,6 +159,7 @@ export default function LedgerCombobox({ id, ledgers, value, onChange, onClear, 
     setOpen(false);
     setActiveIndex(-1);
     setSearching(false);
+    setTyped(false);
     onChange(String(ledger.id));
   }
 
@@ -180,7 +189,7 @@ export default function LedgerCombobox({ id, ledgers, value, onChange, onClear, 
       setActiveIndex(-1);
       setSearching(false);
       const l = ledgers.find((ledger) => String(ledger.id) === value);
-      if (l) setQuery(formatLedgerLabel(l));
+      if (l) { setQuery(formatLedgerLabel(l)); setTyped(false); }
     }
   }
 
@@ -200,7 +209,7 @@ export default function LedgerCombobox({ id, ledgers, value, onChange, onClear, 
         setOpen(false);
         setSearching(false);
         const l = ledgers.find((ledger) => String(ledger.id) === value);
-        if (l) setQuery(formatLedgerLabel(l));
+        if (l) { setQuery(formatLedgerLabel(l)); setTyped(false); }
       }
     }
     document.addEventListener('mousedown', handleOutside);
@@ -209,6 +218,8 @@ export default function LedgerCombobox({ id, ledgers, value, onChange, onClear, 
 
   const listboxId = `${id}-listbox`;
   const showClear = Boolean(onClear && value);
+  const showEmptyHint = Boolean(emptyHint) && query.trim() === '' && ledgers.length === 0;
+  const noMatchLine = searching && query.trim() !== '';
 
   function handleClear() {
     clearServerSearch();
@@ -216,6 +227,7 @@ export default function LedgerCombobox({ id, ledgers, value, onChange, onClear, 
     setOpen(false);
     setSearching(false);
     setActiveIndex(-1);
+    setTyped(false);
     onClear?.();
     inputRef.current?.focus();
   }
@@ -246,7 +258,7 @@ export default function LedgerCombobox({ id, ledgers, value, onChange, onClear, 
         aria-activedescendant={activeIndex >= 0 ? `${id}-option-${activeIndex}` : undefined}
         value={query}
         onChange={handleInputChange}
-        onFocus={() => { if (!skipOpenOnFocus.current) setOpen(true); setSearching(false); inputRef.current?.select(); }}
+        onFocus={() => { if (!skipOpenOnFocus.current) setOpen(true); setSearching(false); setTyped(false); inputRef.current?.select(); }}
         onKeyDown={handleKeyDown}
         placeholder={ledgers.length === 0 ? emptyPlaceholder : 'Search by name or GSTIN…'}
         required={required}
@@ -279,6 +291,8 @@ export default function LedgerCombobox({ id, ledgers, value, onChange, onClear, 
             zIndex: 50,
             maxHeight: '200px',
             overflowY: 'auto',
+            // Keyboard scrolling stops a match short of the pinned add row.
+            scrollPaddingBottom: create ? 44 : undefined,
             margin: 0,
             padding: 0,
             listStyle: 'none',
@@ -308,28 +322,12 @@ export default function LedgerCombobox({ id, ledgers, value, onChange, onClear, 
               ) : null}
             </li>
           ))}
+          {create && (
+            <ComboboxCreateRow id={`${id}-option-${createIndex}`} label={create.label} active={activeIndex === createIndex} divider onCreate={handleCreate} />
+          )}
         </ul>
       )}
-      {open && suggestions.length === 0 && query.trim() === '' && ledgers.length === 0 && emptyHint && (
-        <div
-          style={{
-            position: 'absolute',
-            top: '100%',
-            left: 0,
-            right: 0,
-            zIndex: 50,
-            padding: '8px 12px',
-            border: '1px solid var(--border)',
-            borderRadius: '6px',
-            background: 'var(--surface)',
-            color: 'var(--text-muted)',
-            fontSize: '0.9em',
-          }}
-        >
-          {emptyHint}
-        </div>
-      )}
-      {open && suggestions.length === 0 && (create || (searching && query.trim() !== '')) && (
+      {open && suggestions.length === 0 && (create || showEmptyHint || noMatchLine) && (
         <div
           style={{
             position: 'absolute',
@@ -343,37 +341,20 @@ export default function LedgerCombobox({ id, ledgers, value, onChange, onClear, 
             overflow: 'hidden',
           }}
         >
-          <div
-            style={{
-              padding: '8px 12px',
-              color: 'var(--text-muted)',
-              fontSize: '0.9em',
-              borderBottom: create ? '1px solid var(--border)' : undefined,
-            }}
-          >
-            No {onCreateNew ? `${noun}s` : 'ledgers'} matching "{query}"
-          </div>
+          {/* With 0 customers the first-customer hint shows, and the add row sits under it. */}
+          {showEmptyHint && (
+            <div style={{ padding: '8px 12px', color: 'var(--text-muted)', fontSize: '0.9em' }}>
+              {emptyHint}
+            </div>
+          )}
+          {noMatchLine && (
+            <div style={{ padding: '8px 12px', color: 'var(--text-muted)', fontSize: '0.9em' }}>
+              No {onCreateNew ? `${noun}s` : 'ledgers'} matching "{query}"
+            </div>
+          )}
           {create && (
             <ul ref={listRef} id={listboxId} role="listbox" style={{ margin: 0, padding: 0, listStyle: 'none' }}>
-              <li
-                id={`${id}-option-0`}
-                role="option"
-                aria-selected={activeIndex === 0}
-                onMouseDown={(e) => { e.preventDefault(); handleCreate(); }}
-                style={{
-                  padding: '8px 12px',
-                  minHeight: 44,
-                  boxSizing: 'border-box',
-                  display: 'flex',
-                  alignItems: 'center',
-                  cursor: 'pointer',
-                  fontWeight: 600,
-                  background: activeIndex === 0 ? 'var(--accent)' : 'transparent',
-                  color: activeIndex === 0 ? 'var(--on-accent)' : 'var(--accent)',
-                }}
-              >
-                + {create.label}
-              </li>
+              <ComboboxCreateRow id={`${id}-option-0`} label={create.label} active={activeIndex === 0} divider={showEmptyHint || noMatchLine} onCreate={handleCreate} />
             </ul>
           )}
         </div>

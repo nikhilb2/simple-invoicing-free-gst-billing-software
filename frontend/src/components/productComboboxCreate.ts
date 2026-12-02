@@ -1,21 +1,27 @@
 export type CreateOptionInput = {
   query: string;
-  /** How many products the search returned. */
-  matchCount: number;
-  /** Whether the search has finished, so a late result does not flash the option. */
-  settled: boolean;
+  /**
+   * Whether the box's text is the user's own: typed since the list opened, or
+   * left in the box with nothing picked. False while the box still shows the
+   * picked record's label, so that label never becomes the new record's name.
+   */
+  typed: boolean;
   /** True when the caller passed `onCreateNew`. */
   canCreate: boolean;
   /** What is being created, for the label. Defaults to "product". */
   noun?: string;
 };
 
-/** The name to create and the label to show, or null when no create option should appear. */
-export function createOption({ query, matchCount, settled, canCreate, noun = 'product' }: CreateOptionInput): { name: string; label: string } | null {
-  if (!canCreate || !settled || matchCount > 0) return null;
-  const name = query.trim();
-  if (!name) return null;
-  return { name, label: `Create ${noun} "${name}"` };
+/**
+ * The "+ Add new <noun>" row (#1272): present whenever the caller can create,
+ * whatever the search found, so a near-namesake ("Atta 10kg" next to
+ * "Atta 5kg") can still be added from the bill. `name` is the typed text, or
+ * '' when nothing was typed. Null only when the caller did not opt in.
+ */
+export function createOption({ query, typed, canCreate, noun = 'product' }: CreateOptionInput): { name: string; label: string } | null {
+  if (!canCreate) return null;
+  const name = typed ? query.trim() : '';
+  return { name, label: name ? `Add new ${noun} "${name}"` : `Add new ${noun}` };
 }
 
 /**
@@ -34,14 +40,25 @@ export function labelForValueChange(
   return null;
 }
 
-/** Rows the arrow keys can reach: the matches, or the one create option when there are none. */
+/** Rows the arrow keys can reach: every match, then the add row as the last stop. */
 export function reachableRows(suggestionCount: number, hasCreate: boolean): number {
-  return Math.max(suggestionCount, hasCreate ? 1 : 0);
+  return suggestionCount + (hasCreate ? 1 : 0);
 }
 
-/** What Enter does on the highlighted row. */
-export function enterAction(activeIndex: number, suggestionCount: number, hasCreate: boolean): 'select' | 'create' | 'none' {
+/**
+ * What Enter does. The add row's index is `suggestionCount`. With nothing
+ * highlighted, Enter never creates while there are matches; with 0 matches it
+ * creates only when the caller asks for that (the item box does, the customer
+ * box doesn't).
+ */
+export function enterAction(
+  activeIndex: number,
+  suggestionCount: number,
+  hasCreate: boolean,
+  createWhenNothingHighlighted = false,
+): 'select' | 'create' | 'none' {
   if (activeIndex >= 0 && activeIndex < suggestionCount) return 'select';
-  if (hasCreate && activeIndex === 0) return 'create';
+  if (hasCreate && activeIndex === suggestionCount) return 'create';
+  if (hasCreate && activeIndex < 0 && suggestionCount === 0 && createWhenNothingHighlighted) return 'create';
   return 'none';
 }

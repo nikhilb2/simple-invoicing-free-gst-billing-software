@@ -49,7 +49,7 @@ const CUSTOMER: Guide = {
   action: {
     selector: '#invoice-ledger',
     title: 'Add your customer',
-    body: 'Type the name, then tap Create customer. You stay on this page.',
+    body: 'Type the name, then tap Add new customer. You stay on this page.',
   },
 };
 

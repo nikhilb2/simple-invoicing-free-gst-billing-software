@@ -25,7 +25,7 @@ describe('LedgerCombobox create option wiring', () => {
   it('renders closed and quiet until the user types, with or without onCreateNew', () => {
     const html = renderToString(<LedgerCombobox id="x" ledgers={[]} value="" onChange={noop} onCreateNew={noop} noun="customer" emptyHint="Type a name to add your first customer" keepEnabledWhenEmpty />);
     expect(html).toContain('aria-expanded="false"');
-    expect(html).not.toContain('Create customer');
+    expect(html).not.toContain('Add new customer');
     expect(html).not.toContain('Type a name to add your first customer');
   });
 });

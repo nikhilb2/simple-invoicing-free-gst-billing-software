@@ -3,7 +3,8 @@ import { X } from 'lucide-react';
 import api from '../api/client';
 import type { Product } from '../types/api';
 import { focusLeftCombobox } from './comboboxFocus';
-import { createOption, labelForValueChange } from './productComboboxCreate';
+import ComboboxCreateRow from './ComboboxCreateRow';
+import { createOption, enterAction, labelForValueChange, reachableRows } from './productComboboxCreate';
 
 type ProductComboboxProps = {
   id: string;
@@ -17,22 +18,28 @@ type ProductComboboxProps = {
    */
   onClear?: () => void;
   /**
-   * Opt-in: when nothing matches the typed text, offer "Create product" and call this
-   * with the typed name. Omit it where creating a product from here makes no sense.
+   * Opt-in: the open list always ends with `+ Add new <noun>` (with the typed
+   * text when there is some, #1272), which calls this with the typed name or ''.
+   * Omit it where creating a product from here makes no sense.
    */
   onCreateNew?: (name: string) => void;
+  /** What the add row and the 0-match line call a product. The invoice line says "item". */
+  noun?: string;
   required?: boolean;
   /** Defaults to "Search by name or SKU…"; the invoice line says "Search or add an item" (#1219). */
   placeholder?: string;
 };
 
-export default function ProductCombobox({ id, products, value, onChange, onQueryChange, onClear, onCreateNew, required, placeholder = 'Search by name or SKU…' }: ProductComboboxProps) {
+export default function ProductCombobox({ id, products, value, onChange, onQueryChange, onClear, onCreateNew, noun = 'product', required, placeholder = 'Search by name or SKU…' }: ProductComboboxProps) {
   const selectedProduct = products.find((p) => String(p.id) === value);
   const [query, setQuery] = useState(selectedProduct ? `${selectedProduct.name} (${selectedProduct.sku})` : '');
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [searching, setSearching] = useState(false);
   const [serverResults, setServerResults] = useState<Product[] | null>(null);
+  // Typed since the list opened. Until then a picked product's label in the box
+  // is not a name to create.
+  const [typed, setTyped] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
@@ -85,8 +92,9 @@ export default function ProductCombobox({ id, products, value, onChange, onQuery
     : [];
 
   const create = open
-    ? createOption({ query, matchCount: suggestions.length, settled: serverResults !== null, canCreate: Boolean(onCreateNew) })
+    ? createOption({ query, typed: typed || !value, canCreate: Boolean(onCreateNew), noun })
     : null;
+  const createIndex = suggestions.length;
 
   function handleCreate() {
     if (!create || !onCreateNew) return;
@@ -95,12 +103,14 @@ export default function ProductCombobox({ id, products, value, onChange, onQuery
     setActiveIndex(-1);
     setSearching(false);
     setServerResults(null);
+    setTyped(false);
     onCreateNew(create.name);
   }
 
   function handleInputChange(e: React.ChangeEvent<HTMLInputElement>) {
     const val = e.target.value;
     setQuery(val);
+    setTyped(true);
     setSearching(true);
     setOpen(true);
     setActiveIndex(-1);
@@ -137,6 +147,7 @@ export default function ProductCombobox({ id, products, value, onChange, onQuery
     setActiveIndex(-1);
     setSearching(false);
     setServerResults(null);
+    setTyped(false);
     onChange(String(product.id), product);
   }
 
@@ -151,17 +162,17 @@ export default function ProductCombobox({ id, products, value, onChange, onQuery
     }
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setActiveIndex((i) => Math.min(i + 1, Math.max(suggestions.length, create ? 1 : 0) - 1));
+      setActiveIndex((i) => Math.min(i + 1, reachableRows(suggestions.length, Boolean(create)) - 1));
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       setActiveIndex((i) => Math.max(i - 1, 0));
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      if (activeIndex >= 0 && suggestions[activeIndex]) {
-        handleSelect(suggestions[activeIndex]);
-      } else if (create) {
-        handleCreate();
-      }
+      // With 0 matches and nothing highlighted, Enter still opens the sheet for
+      // the typed name once the search has settled, as before #1272.
+      const action = enterAction(activeIndex, suggestions.length, Boolean(create), Boolean(create?.name) && serverResults !== null);
+      if (action === 'select') handleSelect(suggestions[activeIndex]);
+      else if (action === 'create') handleCreate();
     } else if (e.key === 'Escape') {
       latestRequest.current += 1;
       setOpen(false);
@@ -169,7 +180,7 @@ export default function ProductCombobox({ id, products, value, onChange, onQuery
       setSearching(false);
       setServerResults(null);
       const p = products.find((prod) => String(prod.id) === value);
-      if (p) setQuery(`${p.name} (${p.sku})`);
+      if (p) { setQuery(`${p.name} (${p.sku})`); setTyped(false); }
     }
   }
 
@@ -190,7 +201,7 @@ export default function ProductCombobox({ id, products, value, onChange, onQuery
         setSearching(false);
         setServerResults(null);
         const p = products.find((prod) => String(prod.id) === value);
-        if (p) setQuery(`${p.name} (${p.sku})`);
+        if (p) { setQuery(`${p.name} (${p.sku})`); setTyped(false); }
       }
     }
     document.addEventListener('mousedown', handleOutside);
@@ -199,6 +210,7 @@ export default function ProductCombobox({ id, products, value, onChange, onQuery
 
   const listboxId = `${id}-listbox`;
   const showClear = Boolean(onClear && value);
+  const noMatchLine = searching && query.trim() !== '';
 
   function handleClear() {
     latestRequest.current += 1;
@@ -207,6 +219,7 @@ export default function ProductCombobox({ id, products, value, onChange, onQuery
     setSearching(false);
     setActiveIndex(-1);
     setServerResults(null);
+    setTyped(false);
     onQueryChange?.('');
     onClear?.();
     inputRef.current?.focus();
@@ -239,7 +252,7 @@ export default function ProductCombobox({ id, products, value, onChange, onQuery
         aria-activedescendant={activeIndex >= 0 ? `${id}-option-${activeIndex}` : undefined}
         value={query}
         onChange={handleInputChange}
-        onFocus={() => { setOpen(true); setSearching(false); inputRef.current?.select(); }}
+        onFocus={() => { setOpen(true); setSearching(false); setTyped(false); inputRef.current?.select(); }}
         onKeyDown={handleKeyDown}
         onBlur={handleBlur}
         placeholder={placeholder}
@@ -271,6 +284,8 @@ export default function ProductCombobox({ id, products, value, onChange, onQuery
             zIndex: 50,
             maxHeight: '200px',
             overflowY: 'auto',
+            // Keyboard scrolling stops a match short of the pinned add row.
+            scrollPaddingBottom: create ? 44 : undefined,
             margin: 0,
             padding: 0,
             listStyle: 'none',
@@ -297,9 +312,12 @@ export default function ProductCombobox({ id, products, value, onChange, onQuery
               {p.name} <span style={{ opacity: 0.75, fontSize: '0.85em', color: i === activeIndex ? 'var(--on-accent)' : 'var(--muted)' }}>({p.sku})</span>
             </li>
           ))}
+          {create && (
+            <ComboboxCreateRow id={`${id}-option-${createIndex}`} label={create.label} active={activeIndex === createIndex} divider onCreate={handleCreate} />
+          )}
         </ul>
       )}
-      {open && suggestions.length === 0 && searching && query.trim() !== '' && (
+      {open && suggestions.length === 0 && (create || noMatchLine) && (
         <div
           style={{
             position: 'absolute',
@@ -307,32 +325,21 @@ export default function ProductCombobox({ id, products, value, onChange, onQuery
             left: 0,
             right: 0,
             zIndex: 50,
-            padding: '8px 12px',
             border: '1px solid var(--border)',
             borderRadius: '6px',
             background: 'var(--surface)',
-            color: 'var(--text-muted)',
-            fontSize: '0.9em',
+            boxShadow: '0 4px 12px rgb(var(--rgb-shadow) / 0.12)',
+            overflow: 'hidden',
           }}
         >
-          No products matching "{query}"
+          {noMatchLine && (
+            <div style={{ padding: '8px 12px', color: 'var(--text-muted)', fontSize: '0.9em' }}>
+              No {noun}s matching "{query}"
+            </div>
+          )}
           {create && (
-            <ul id={listboxId} role="listbox" style={{ margin: '6px -12px -8px', padding: 0, listStyle: 'none', borderTop: '1px solid var(--border)' }}>
-              <li
-                id={`${id}-option-0`}
-                role="option"
-                aria-selected={activeIndex === 0}
-                onMouseDown={(e) => { e.preventDefault(); handleCreate(); }}
-                style={{
-                  padding: '8px 12px',
-                  cursor: 'pointer',
-                  fontWeight: 600,
-                  background: activeIndex === 0 ? 'var(--accent)' : 'transparent',
-                  color: activeIndex === 0 ? 'var(--on-accent)' : 'var(--accent)',
-                }}
-              >
-                + {create.label}
-              </li>
+            <ul ref={listRef} id={listboxId} role="listbox" style={{ margin: 0, padding: 0, listStyle: 'none' }}>
+              <ComboboxCreateRow id={`${id}-option-0`} label={create.label} active={activeIndex === 0} divider={noMatchLine} onCreate={handleCreate} />
             </ul>
           )}
         </div>
