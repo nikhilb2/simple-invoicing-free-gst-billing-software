@@ -66,3 +66,21 @@ describe('a blank line on save (#1219)', () => {
     expect(lineDroppedOnSave(priced, [picked, priced])).toBe(false);
   });
 });
+
+describe('a name typed in the item box starts the line (#1297)', () => {
+  it('is never dropped on save, so its box stays required', () => {
+    const typed = { ...createItem(1), typedName: 'Tata Salt 1kg' };
+    const picked = { ...createItem(2, '5'), autoFilled: false };
+    const started = (line: { typedName?: string }) => Boolean(line.typedName?.trim());
+    expect(lineDroppedOnSave(typed, [picked, typed])).toBe(true);
+    expect(lineDroppedOnSave(typed, [picked, typed], started)).toBe(false);
+  });
+
+  it('makes another blank line droppable', () => {
+    const typed = { ...createItem(1), typedName: 'Tata Salt 1kg' };
+    const blank = createItem(2);
+    const started = (line: { typedName?: string }) => Boolean(line.typedName?.trim());
+    expect(lineDroppedOnSave(blank, [typed, blank])).toBe(false);
+    expect(lineDroppedOnSave(blank, [typed, blank], started)).toBe(true);
+  });
+});

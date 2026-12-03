@@ -82,6 +82,19 @@ export function productFormOnOpen(form: ProductFormState, countsStockByDefault: 
   return { ...form, maintain_inventory: countsStockByDefault || form.track_serials };
 }
 
+/**
+ * The sheet opened from a bill line starts with what the line already has: the
+ * typed name and, since #1297, the price typed on the line. Empty values leave
+ * the form as it was. GST % is never filled in: no silent default.
+ */
+export function productFormFromLine(form: ProductFormState, name: string, price: string): ProductFormState {
+  return {
+    ...form,
+    ...(name ? { name } : {}),
+    ...(price.trim() ? { price: price.trim() } : {}),
+  };
+}
+
 export default function ProductQuickCreateModal({ countsStockByDefault, showSerialAndDecimalOptions }: ProductQuickCreateModalProps) {
   const queryClient = useQueryClient();
   const showProductCreateModal = useInvoiceComposerStore((state) => state.showProductCreateModal);
@@ -89,6 +102,7 @@ export default function ProductQuickCreateModal({ countsStockByDefault, showSeri
   const setFeedbackError = useInvoiceComposerStore((state) => state.setFeedbackError);
   const setFeedbackSuccess = useInvoiceComposerStore((state) => state.setFeedbackSuccess);
   const productCreateName = useInvoiceComposerStore((state) => state.productCreateName);
+  const productCreatePrice = useInvoiceComposerStore((state) => state.productCreatePrice);
   const setCreatedProduct = useInvoiceComposerStore((state) => state.setCreatedProduct);
   const [productForm, setProductForm] = useState<ProductFormState>(() => createInitialProductForm(countsStockByDefault));
   const [productSubmitting, setProductSubmitting] = useState(false);
@@ -99,10 +113,10 @@ export default function ProductQuickCreateModal({ countsStockByDefault, showSeri
   const [saveFailed, setSaveFailed] = useState(false);
 
   useEffect(() => {
-    if (showProductCreateModal && productCreateName) {
-      setProductForm((form) => ({ ...form, name: productCreateName }));
+    if (showProductCreateModal) {
+      setProductForm((form) => productFormFromLine(form, productCreateName, productCreatePrice));
     }
-  }, [showProductCreateModal, productCreateName]);
+  }, [showProductCreateModal, productCreateName, productCreatePrice]);
 
   /* Set on opening only, so a later change to the product list never flips the
      box under the user's hand. */

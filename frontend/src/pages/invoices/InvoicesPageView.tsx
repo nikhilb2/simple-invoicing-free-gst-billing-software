@@ -99,6 +99,9 @@ import {
 import { lineDroppedOnSave, lineEnterAction, lineEnterField, linesToSave } from './lineEntry';
 import { LineDetailsToggle, MORE_OPTIONS_ID, MoreOptionsToggle, PlaceOfSupplyLine, PricesIncludeGstNote } from './components/ComposerDisclosures';
 import { FieldError, useFormFieldErrors } from '../../hooks/useFormFieldErrors';
+import { matchTypedItem } from '../../components/typedItemMatch';
+import { itemNotice, itemProblem, nextUnsavedLineId, type TypedItemCheck } from './typedItem';
+import TypedItemNotice from './components/TypedItemNotice';
 import { createItem, lineDiscountType, type InvoiceFormItem } from './types';
 import { allowDecimalsPayload, canEditProducts } from './allowDecimals';
 import { useAuth } from '../../context/AuthContext';
@@ -253,6 +256,10 @@ export default function InvoicesPage() {
   const [items, setItems] = useState<InvoiceFormItem[]>([createItem(1)]);
   const [nextItemId, setNextItemId] = useState(2);
   const [flashItemId, setFlashItemId] = useState<number | null>(null);
+  /** What the page found for the name each line's item box was left with (#1297), by line id. */
+  const [itemChecks, setItemChecks] = useState<Record<number, TypedItemCheck>>({});
+  /** One server search per typed name, for a catalogue the page only partly loaded (#1297). */
+  const itemLookupsRef = useRef(new Map<string, Promise<Product[]>>());
   const [pickerItemId, setPickerItemId] = useState<number | null>(null);
   /** Tracked lines a submit attempt found empty, so the block is stated where
    *  the fix is rather than in a toast at the top of the page. */
@@ -776,6 +783,79 @@ export default function InvoicesPage() {
   }
 
   // ---------------------------------------------------------------------------
+  // A name typed into a line's item box and not picked (#1297)
+  // ---------------------------------------------------------------------------
+
+  function forgetItemCheck(itemId: number) {
+    setItemChecks((current) => {
+      if (!(itemId in current)) return current;
+      const next = { ...current };
+      delete next[itemId];
+      return next;
+    });
+  }
+
+  /* Typing changes the name, so what was said about the old one goes until the box is left again. */
+  function setTypedName(itemId: number, text: string) {
+    setItems((current) => current.map((item) => (item.id === itemId ? { ...item, typedName: text, autoFilled: false } : item)));
+    forgetItemCheck(itemId);
+  }
+
+  /** Puts a product on a line at its catalogue price, as picking it from the list does. */
+  function pickLineProduct(itemId: number, product: Product) {
+    setItems((current) => current.map((item) => (item.id === itemId
+      ? { ...item, productId: String(product.id), unit_price: String(product.price), typedName: '', autoFilled: false }
+      : item)));
+    forgetItemCheck(itemId);
+  }
+
+  /** The composer loads one page of 500 products, so a longer catalogue may hold a name it does not have. */
+  const productsMayBePartial = products.length >= 500;
+
+  function lookUpItemName(name: string): Promise<Product[]> {
+    const key = name.trim().toLowerCase();
+    let lookup = itemLookupsRef.current.get(key);
+    if (!lookup) {
+      lookup = api.get<{ items: Product[] }>('/products/', { params: { page: 1, page_size: 30, search: name.trim() } })
+        .then((res) => res.data.items)
+        .catch(() => []);
+      itemLookupsRef.current.set(key, lookup);
+    }
+    return lookup;
+  }
+
+  /**
+   * The box was left holding a name, or Create invoice was pressed with one:
+   * an exact match is picked; otherwise the line says the name isn't saved, or
+   * that several items match. With a partly loaded catalogue and no match, the
+   * server is asked once first, and nothing shows until it answers.
+   */
+  async function checkTypedName(itemId: number, text: string) {
+    const name = text.trim();
+    if (!name) return;
+    const stillTyped = () => itemsRef.current.some((item) => item.id === itemId && !item.productId && (item.typedName ?? '').trim() === name);
+    let match = matchTypedItem(name, products);
+    if (match.kind === 'none' && productsMayBePartial) {
+      setItemChecks((current) => ({ ...current, [itemId]: { name, result: 'pending' } }));
+      const found = await lookUpItemName(name);
+      if (!stillTyped()) return;
+      match = matchTypedItem(name, [...found, ...products]);
+    }
+    if (match.kind === 'exact') {
+      adoptProduct(match.product);
+      pickLineProduct(itemId, match.product);
+    } else if (match.kind === 'several') {
+      setItemChecks((current) => ({ ...current, [itemId]: { name, result: 'several', count: match.count } }));
+    } else if (match.kind === 'none') {
+      setItemChecks((current) => ({ ...current, [itemId]: { name, result: 'unsaved' } }));
+    }
+  }
+
+  function lineItemProblem(item: InvoiceFormItem) {
+    return itemProblem(item.productId, item.typedName, itemChecks[item.id]);
+  }
+
+  // ---------------------------------------------------------------------------
   // Scanning
   // ---------------------------------------------------------------------------
 
@@ -820,7 +900,7 @@ export default function InvoicesPage() {
   /** What is wrong with one field of a line, read from the form state. */
   function lineFieldProblem(item: InvoiceFormItem, field: LineField): ComposerProblemKind | null {
     const product = findProduct(Number(item.productId));
-    if (field === 'product') return item.productId ? null : 'product';
+    if (field === 'product') return lineItemProblem(item)?.kind ?? null;
     if (field === 'quantity') return isTrackedLine(item) ? null : quantityProblem(item.quantity, Boolean(product?.allow_decimal));
     if (field === 'price') return priceProblem(item.unit_price, product ? Number(product.price) : null);
     return discountProblem(item.discount_value, item.discount_type, lineAmountBeforeGst(item));
@@ -863,11 +943,14 @@ export default function InvoicesPage() {
     LINE_FIELDS.forEach((field) => {
       const kind = shownLineProblem(item, field);
       if (kind) {
+        const typed = field === 'product' ? lineItemProblem(item) : null;
         submitProblems.push({
           kind,
           line: index + 1,
           product: kind === 'quantity-whole' ? problemProduct(item) : undefined,
           lineAmount: kind === 'discount-line' ? lineAmountText(item) : undefined,
+          name: typed && 'name' in typed ? typed.name : undefined,
+          count: typed?.kind === 'item-ambiguous' ? typed.count : undefined,
         });
       }
     });
@@ -998,19 +1081,44 @@ export default function InvoicesPage() {
     adoptProduct(product);
     const current = itemsRef.current;
     /* Made from a line's own product box ("+ Add new item"): it goes on that line. */
-    const requestedLineId = useInvoiceComposerStore.getState().productCreateLineId;
+    const { productCreateLineId: requestedLineId, productCreateFromFix } = useInvoiceComposerStore.getState();
     const requestedIndex = requestedLineId === null ? -1 : current.findIndex((item) => item.id === requestedLineId);
     const emptyIndex = requestedIndex >= 0 ? requestedIndex : current.findIndex((item) => !item.productId);
     let itemId: number;
     if (emptyIndex >= 0) {
       itemId = current[emptyIndex].id;
+      /* The line keeps its quantity, discount and note; its price is the sheet's (#1297). */
       commitItems(current.map((item, index) => (index === emptyIndex
-        ? { ...item, productId: String(product.id), unit_price: String(product.price), autoFilled: false }
+        ? { ...item, productId: String(product.id), unit_price: String(product.price), typedName: '', autoFilled: false }
         : item)));
+      forgetItemCheck(itemId);
     } else {
       itemId = lineForProduct(product).item.id;
     }
     flashLine(itemId);
+    if (productCreateFromFix) focusNextUnsavedLine(itemId);
+  }
+
+  /**
+   * Saved from a line's "Add … as a new item" (#1297): the next line whose
+   * typed name isn't saved comes into view, centred, with focus on its button,
+   * so ten typed lines are tap, GST %, Save, tap… If none is left, focus stays
+   * where it goes today.
+   */
+  function focusNextUnsavedLine(fromId: number) {
+    const nextId = nextUnsavedLineId(
+      itemsRef.current.map((item) => ({ id: item.id, unsaved: item.id !== fromId && lineItemProblem(item)?.kind === 'item-unsaved' })),
+      fromId,
+    );
+    if (nextId === null) return;
+    /* After the sheet has closed and the line has re-rendered. */
+    window.setTimeout(() => {
+      const button = document.getElementById(`invoice-product-${nextId}-fix`);
+      if (!button) return;
+      button.scrollIntoView({ block: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+      /* focusVisible: the ring shows after a tap on Save too, so the person sees where they are. */
+      button.focus({ preventScroll: true, focusVisible: true } as FocusOptions);
+    }, 0);
   }
 
   useEffect(() => {
@@ -1636,6 +1744,24 @@ export default function InvoicesPage() {
 
   async function handleSubmitInvoice(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+
+    /* A name typed on a line and not picked (#1297): one that is exactly a saved
+       item's name or SKU is picked first, and the save runs again once the line
+       has it. Any other is checked now, so its line says why (the box may not
+       have been left, say with Ctrl+S). */
+    const typedLines = items.filter((item) => !item.productId && (item.typedName ?? '').trim() !== '');
+    const exactPicks = typedLines
+      .map((item) => ({ item, match: matchTypedItem(item.typedName ?? '', products) }))
+      .filter((entry) => entry.match.kind === 'exact');
+    if (exactPicks.length > 0) {
+      exactPicks.forEach(({ item, match }) => { if (match.kind === 'exact') pickLineProduct(item.id, match.product); });
+      window.setTimeout(() => composerFormRef.current?.requestSubmit(), 0);
+      return;
+    }
+    typedLines.forEach((item) => {
+      const check = itemChecks[item.id];
+      if (!check || check.name !== (item.typedName ?? '').trim()) void checkTypedName(item.id, item.typedName ?? '');
+    });
 
     /* The form has noValidate, so one tap checks the fields and the serials
        together and every reason shows at once, with no browser bubble. */
@@ -2359,7 +2485,21 @@ export default function InvoicesPage() {
                   /* Each message follows its own field: right under it on a phone, and
                      in one row under the line's fields, column by column, on wider
                      screens (styles.css, .line-item__error). */
+                  const itemBoxId = lineFieldId('product', item.id);
+                  /* The item box's text and "Add … as a new item" (#1297): a grey hint once the box
+                     is left with a name that isn't saved, the red error after a refused save. */
+                  const typedNotice = itemNotice(lineItemProblem(item), Boolean(fieldErrors.errors[itemBoxId]));
                   const lineError = (field: LineField) => {
+                    if (field === 'product') {
+                      return typedNotice ? (
+                        <TypedItemNotice
+                          boxId={itemBoxId}
+                          notice={typedNotice}
+                          onAdd={() => openProductCreateFromLine(item.typedName?.trim() ?? '', item.id, item.unit_price, true)}
+                          onFocusBox={() => document.getElementById(itemBoxId)?.focus()}
+                        />
+                      ) : null;
+                    }
                     const kind = shownLineProblem(item, field);
                     const whole = field === 'quantity' && kind === 'quantity-whole' ? problemProduct(item) : undefined;
                     if (whole && fieldErrors.errors[lineFieldId(field, item.id)]) {
@@ -2416,7 +2556,9 @@ export default function InvoicesPage() {
                   const detailsOpen = lineDetailsOpen(item, lineDetails);
                   /* A blank extra line (say, added with Enter) is dropped on save,
                      so its item box is not required (#1219). */
-                  const droppedOnSave = lineDroppedOnSave(item, items);
+                  const droppedOnSave = lineDroppedOnSave(item, items, (entry) => Boolean(entry.typedName?.trim()));
+                  /* On wider screens that message runs under Qty and Price, so theirs move down a row. */
+                  const itemHelpShown = typedNotice !== null && typedNotice.problem.kind !== 'product';
 
                   /* One grid for both layouts (styles.css, .composer-line): on a
                      phone the item, then Qty and Price, then "+ Discount or note",
@@ -2428,7 +2570,7 @@ export default function InvoicesPage() {
                     <div
                       key={item.id}
                       id={`invoice-line-${item.id}`}
-                      className={`line-item composer-line${detailsOpen ? ' composer-line--open' : ''}${qtyHelpShown ? ' composer-line--qty-help' : ''}`}
+                      className={`line-item composer-line${detailsOpen ? ' composer-line--open' : ''}${qtyHelpShown ? ' composer-line--qty-help' : ''}${itemHelpShown ? ' composer-line--item-help' : ''}`}
                       data-flash={flashItemId === item.id ? 'on' : undefined}
                       onKeyDown={(event) => handleLineKeyDown(event, index)}
                     >
@@ -2442,11 +2584,12 @@ export default function InvoicesPage() {
                           id={`invoice-product-${item.id}`}
                           products={products}
                           value={item.productId}
-                          onChange={(productId, newProduct) => {
-                            updateItem(item.id, 'productId', productId);
-                            updateItem(item.id, 'unit_price', String(newProduct.price));
-                          }}
-                          onCreateNew={(name) => openProductCreateFromLine(name, item.id)}
+                          onChange={(_productId, newProduct) => pickLineProduct(item.id, newProduct)}
+                          onQueryChange={(text) => setTypedName(item.id, text)}
+                          onLeaveUnpicked={(text) => void checkTypedName(item.id, text)}
+                          /* "Pick one: …" is one line under the box on a phone; the list opens below it. */
+                          listOffset={typedNotice?.problem.kind === 'item-ambiguous' ? 26 : 0}
+                          onCreateNew={(name) => openProductCreateFromLine(name, item.id, item.unit_price)}
                           noun="item"
                           placeholder="Search or add an item"
                           required={!droppedOnSave}

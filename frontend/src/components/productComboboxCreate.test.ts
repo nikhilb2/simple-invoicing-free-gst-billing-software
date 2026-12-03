@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createOption, enterAction, labelForValueChange, reachableRows } from './productComboboxCreate';
+import { createOption, enterAction, filtersOnFocus, labelForValueChange, reachableRows } from './productComboboxCreate';
 
 const base = { query: 'Assam Tea', typed: true, canCreate: true };
 
@@ -77,5 +77,18 @@ describe('labelForValueChange', () => {
   });
   it('leaves the text alone while a selected product is still loading', () => {
     expect(labelForValueChange('', '7', undefined)).toBeNull();
+  });
+});
+
+describe('filtersOnFocus (#1297)', () => {
+  it('filters the list by typed text the box was left with', () => {
+    expect(filtersOnFocus('Rice', null)).toBe(true);
+    expect(filtersOnFocus('Rice', 'Toor Dal 1kg (TOOR-DAL-1KG)')).toBe(true);
+  });
+
+  it('opens the whole list on an empty box or on the picked item\'s label', () => {
+    expect(filtersOnFocus('', null)).toBe(false);
+    expect(filtersOnFocus('  ', null)).toBe(false);
+    expect(filtersOnFocus('Toor Dal 1kg (TOOR-DAL-1KG)', 'Toor Dal 1kg (TOOR-DAL-1KG)')).toBe(false);
   });
 });

@@ -18,8 +18,12 @@ type InvoiceComposerStore = {
   showProductCreateModal: boolean;
   /** Name to prefill in the quick-add form, from text typed into a line's product box. */
   productCreateName: string;
+  /** Unit price to prefill, from the price typed on that line (#1297). */
+  productCreatePrice: string;
   /** The line that asked for the new product, so it lands there. Null for the page buttons. */
   productCreateLineId: number | null;
+  /** Opened from a line's "Add … as a new item" button: after Save, focus moves to the next such line (#1297). */
+  productCreateFromFix: boolean;
   /** A product just saved from the quick-add form, waiting for the composer to put it on a line. */
   createdProduct: Product | null;
   setCreatedProduct: (product: Product | null) => void;
@@ -30,7 +34,7 @@ type InvoiceComposerStore = {
   openLedgerCreateModal: (name?: string) => void;
   closeLedgerCreateModal: () => void;
   openProductCreateModal: () => void;
-  openProductCreateFromLine: (name: string, lineId: number) => void;
+  openProductCreateFromLine: (name: string, lineId: number, price?: string, fromFix?: boolean) => void;
   closeProductCreateModal: () => void;
   openStockUpdateModal: (start?: StockUpdateStart) => void;
   closeStockUpdateModal: () => void;
@@ -47,7 +51,9 @@ export const useInvoiceComposerStore = create<InvoiceComposerStore>((set, get) =
   ledgerCreateName: '',
   showProductCreateModal: false,
   productCreateName: '',
+  productCreatePrice: '',
   productCreateLineId: null,
+  productCreateFromFix: false,
   createdProduct: null,
   setCreatedProduct: (createdProduct) => set({ createdProduct }),
   showStockUpdateModal: false,
@@ -64,8 +70,14 @@ export const useInvoiceComposerStore = create<InvoiceComposerStore>((set, get) =
     captureEvent('ledger_quick_create_opened');
   },
   closeLedgerCreateModal: () => set({ showLedgerCreateModal: false }),
-  openProductCreateModal: () => set({ showProductCreateModal: true, productCreateName: '', productCreateLineId: null }),
-  openProductCreateFromLine: (name, lineId) => set({ showProductCreateModal: true, productCreateName: name, productCreateLineId: lineId }),
+  openProductCreateModal: () => set({ showProductCreateModal: true, productCreateName: '', productCreatePrice: '', productCreateLineId: null, productCreateFromFix: false }),
+  openProductCreateFromLine: (name, lineId, price = '', fromFix = false) => set({
+    showProductCreateModal: true,
+    productCreateName: name,
+    productCreatePrice: price.trim(),
+    productCreateLineId: lineId,
+    productCreateFromFix: fromFix,
+  }),
   closeProductCreateModal: () => set({ showProductCreateModal: false }),
   openStockUpdateModal: (start) => set({ showStockUpdateModal: true, stockUpdateStart: start ?? null }),
   closeStockUpdateModal: () => set({ showStockUpdateModal: false, stockUpdateStart: null }),

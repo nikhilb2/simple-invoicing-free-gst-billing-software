@@ -10678,6 +10678,11 @@ a.ledger-chip:focus-visible {
 .line-item__error--rich > .line-item__fix:disabled { opacity: 0.6; cursor: default; }
 .line-item__error--rich > .line-item__fix-note { margin-top: 4px; }
 .field-hint.line-item__error--rich { margin: 4px 0 0; }
+/* A typed item name's "Add … as a new item" (#1297) is the same size as a grey
+   hint and as the red error, so it does not jump when the hint turns red. */
+.field-hint.line-item__error--rich > .line-item__fix { font-size: 0.95rem; }
+/* "Pick one: 2 items match …" opens the list on the matches. */
+.line-item__pick-one { cursor: pointer; }
 .composer-line--qty-help > .line-item__error--price { grid-row: 5; }
 
 @container composer-lines (min-width: 760px) {
@@ -10704,6 +10709,9 @@ a.ledger-chip:focus-visible {
   .composer-line > .line-item__error--price { grid-column: 4 / -1; grid-row: 2; }
   .composer-line > .line-item__error--rich { grid-column: 3 / -1; }
   .composer-line--qty-help > .line-item__error--price { grid-row: 3; }
+  /* The item box's message runs under Qty and Price too (#1297), so theirs move down a row. */
+  .composer-line--item-help > .line-item__error--quantity,
+  .composer-line--item-help > .line-item__error--price { grid-row: 3; }
   .composer-line > .serial-line { grid-column: 2 / -1; grid-row: 3; }
   .composer-line > .line-item__discount { grid-column: 2; grid-row: 5; }
   .composer-line > .composer-line__description { grid-column: 3 / -1; grid-row: 5; }

@@ -62,3 +62,13 @@ export function enterAction(
   if (hasCreate && activeIndex < 0 && suggestionCount === 0 && createWhenNothingHighlighted) return 'create';
   return 'none';
 }
+
+/**
+ * Whether focusing the box opens the list filtered by its text (#1297): yes
+ * when it holds typed text, no when it is empty or shows the picked product's
+ * label (then the whole list opens, as before).
+ */
+export function filtersOnFocus(query: string, selectedLabel: string | null): boolean {
+  if (query.trim() === '') return false;
+  return query !== selectedLabel;
+}

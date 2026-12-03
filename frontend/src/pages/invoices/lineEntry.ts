@@ -60,7 +60,16 @@ export function linesToSave<T extends Parameters<typeof lineIsBlank>[0]>(items: 
   return started.length > 0 ? started : [...items];
 }
 
-/** A blank line that the save will drop, so its item box is not required. */
-export function lineDroppedOnSave<T extends Parameters<typeof lineIsBlank>[0]>(item: T, items: readonly T[]): boolean {
-  return lineIsBlank(item) && items.some((other) => !lineIsBlank(other));
+/**
+ * A blank line that the save will drop, so its item box is not required.
+ * `started` counts more as a start than the line's fields: on the invoice, a
+ * name typed in the item box (#1297), so that line is never dropped unsaid.
+ */
+export function lineDroppedOnSave<T extends Parameters<typeof lineIsBlank>[0]>(
+  item: T,
+  items: readonly T[],
+  started: (line: T) => boolean = () => false,
+): boolean {
+  const blank = (line: T) => lineIsBlank(line) && !started(line);
+  return blank(item) && items.some((other) => !blank(other));
 }

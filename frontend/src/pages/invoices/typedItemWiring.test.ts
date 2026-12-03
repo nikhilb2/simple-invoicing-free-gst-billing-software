@@ -1,0 +1,52 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { useInvoiceComposerStore } from '../../store/useInvoiceComposerStore';
+
+/* #1297. The tests run without a DOM, so the wiring between the item box, the
+   page and the add-item sheet is read from the source. */
+const source = (file: string) => readFileSync(fileURLToPath(new URL(file, import.meta.url)), 'utf8');
+const page = source('./InvoicesPageView.tsx');
+const box = source('../../components/ProductCombobox.tsx');
+
+describe('the bill line keeps what was typed in its item box', () => {
+  it('hands the typed text to the page and says when the box is left with it', () => {
+    expect(page).toContain('onQueryChange={(text) => setTypedName(item.id, text)}');
+    expect(page).toContain('onLeaveUnpicked={(text) => void checkTypedName(item.id, text)}');
+    expect(box).toMatch(/if \(match\.kind === 'exact'\) handleSelect\(match\.product\);\s*else onLeaveUnpicked\?\.\(query\);/);
+  });
+
+  it('opens the list on the matches when a box holding typed text is focused', () => {
+    expect(box).toContain('onFocus={handleFocus}');
+    expect(box).toMatch(/const filter = filtersOnFocus\(query,/);
+    expect(box).toContain('setSearching(filter);');
+  });
+
+  it('picks exact matches on Create invoice before the fields are checked', () => {
+    const submit = page.slice(page.indexOf('async function handleSubmitInvoice'));
+    const pick = submit.indexOf('matchTypedItem(item.typedName');
+    const check = submit.indexOf('checkValidity()');
+    expect(pick).toBeGreaterThan(0);
+    expect(pick).toBeLessThan(check);
+  });
+});
+
+describe('"Add … as a new item"', () => {
+  it('opens the sheet with the line\'s name and price, marked as the line\'s button', () => {
+    expect(page).toContain("onAdd={() => openProductCreateFromLine(item.typedName?.trim() ?? '', item.id, item.unit_price, true)}");
+    useInvoiceComposerStore.getState().openProductCreateFromLine('Tata Salt 1kg', 2, ' 28 ', true);
+    const state = useInvoiceComposerStore.getState();
+    expect([state.productCreateName, state.productCreatePrice, state.productCreateLineId, state.productCreateFromFix])
+      .toEqual(['Tata Salt 1kg', '28', 2, true]);
+    useInvoiceComposerStore.getState().openProductCreateModal();
+    expect(useInvoiceComposerStore.getState().productCreatePrice).toBe('');
+    expect(useInvoiceComposerStore.getState().productCreateFromFix).toBe(false);
+    useInvoiceComposerStore.getState().closeProductCreateModal();
+  });
+
+  it('moves on to the next unsaved line after Save, only when opened from the button', () => {
+    expect(page).toContain('if (productCreateFromFix) focusNextUnsavedLine(itemId);');
+    expect(page).toContain("document.getElementById(`invoice-product-${nextId}-fix`)");
+    expect(page).toContain("scrollIntoView({ block: 'center'");
+  });
+});

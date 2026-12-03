@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import ProductQuickCreateModal, { SerialTrackingHint, productFormOnOpen, serialAndDecimalOptionsVisible } from './ProductQuickCreateModal';
+import ProductQuickCreateModal, { SerialTrackingHint, productFormFromLine, productFormOnOpen, serialAndDecimalOptionsVisible } from './ProductQuickCreateModal';
 
 /* Server rendering reads a zustand store's initial state, where the dialog is
    closed, so the store is swapped for one that has it open. */
@@ -12,6 +12,7 @@ vi.mock('../../../store/useInvoiceComposerStore', () => {
     setFeedbackError: () => {},
     setFeedbackSuccess: () => {},
     productCreateName: '',
+    productCreatePrice: '',
     setCreatedProduct: () => {},
   };
   return {
@@ -128,5 +129,19 @@ describe('ProductQuickCreateModal advanced options before the first invoice (iss
     expect(productFormOnOpen({ ...ticked, track_serials: false, allow_decimal: true }, true, false)).toMatchObject({ allow_decimal: false, maintain_inventory: true });
     // Where the rows are shown, the ticks are kept as before.
     expect(productFormOnOpen(ticked, false, true)).toMatchObject({ track_serials: true, maintain_inventory: true });
+  });
+});
+
+describe('productFormFromLine, issue 1297', () => {
+  const empty = { name: '', sku: '', hsn_sac: '', price: '', gst_rate: '', unit: 'Pieces', allow_decimal: false, maintain_inventory: false, track_serials: false, initial_quantity: '' };
+
+  it('fills the name and the price typed on the line, and leaves GST % empty', () => {
+    expect(productFormFromLine(empty, 'Tata Salt 1kg', '28')).toEqual({ ...empty, name: 'Tata Salt 1kg', price: '28' });
+  });
+
+  it('keeps what the form had when the line has no name or price', () => {
+    const typed = { ...empty, name: 'Kept', price: '12', gst_rate: '5' };
+    expect(productFormFromLine(typed, '', '')).toEqual(typed);
+    expect(productFormFromLine(typed, 'Tata Salt 1kg', ' ')).toEqual({ ...typed, name: 'Tata Salt 1kg' });
   });
 });

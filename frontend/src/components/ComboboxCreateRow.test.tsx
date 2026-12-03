@@ -70,6 +70,6 @@ describe('closed boxes stay quiet', () => {
 describe('the invoice form', () => {
   it('calls a product an "item" in its line box, matching "Search or add an item"', () => {
     const view = source('../pages/invoices/InvoicesPageView.tsx');
-    expect(view).toMatch(/onCreateNew=\{\(name\) => openProductCreateFromLine\(name, item\.id\)\}\s*noun="item"\s*placeholder="Search or add an item"/);
+    expect(view).toMatch(/onCreateNew=\{\(name\) => openProductCreateFromLine\(name, item\.id, item\.unit_price\)\}\s*noun="item"\s*placeholder="Search or add an item"/);
   });
 });
