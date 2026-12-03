@@ -925,8 +925,14 @@ def close_after_invoice_restored(quotation: Quotation | None) -> None:
     decline: leaving the quotation cancelled would contradict the invoice, and its
     share link would read "Document unavailable" next to a live invoice (#886). A
     share link that was revoked stays revoked: that is a separate record.
+
+    The exception is a quotation whose ledger was deleted: deleting a ledger cancels its
+    documents for good (#1050), and the invoice may since have moved to another ledger,
+    so its own ledger check does not cover this one. The quotation stays cancelled.
     """
     if quotation is None:
+        return
+    if quotation.ledger is not None and quotation.ledger.deleted_at is not None:
         return
     quotation.status = STATUS_CONVERTED
     quotation.declined_at = None

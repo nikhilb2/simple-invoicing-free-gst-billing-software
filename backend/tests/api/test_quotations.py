@@ -1105,6 +1105,29 @@ def test_reinvoicing_then_restoring_the_old_invoice_is_blocked(setup):
     ok(client.post(f"/api/invoices/{first['id']}/restore"))
 
 
+def test_restoring_never_revives_a_quote_of_a_deleted_ledger(setup):
+    """The invoice moved to ledger B, ledger A was deleted: the quote on A stays cancelled (#886)."""
+    client, ledger, product = setup
+    ledger_b = create_ledger(client, name="Other Customer", gst=GST_KA)
+    quote = create_quotation(client, ledger["id"], product["id"])
+    invoice = ok(convert(client, quote["id"]))
+    ok(client.put(f"/api/invoices/{invoice['id']}", json={
+        "ledger_id": ledger_b["id"],
+        "voucher_type": "sales",
+        "items": [{"product_id": product["id"], "quantity": 1, "unit_price": 100}],
+    }))
+    ok(client.delete(f"/api/invoices/{invoice['id']}"))
+    ok(client.post(f"/api/ledgers/{ledger['id']}/delete-with-entries"))
+    assert ok(client.get(f"/api/quotations/{quote['id']}"))["status"] == "cancelled"
+
+    restored = ok(client.post(f"/api/invoices/{invoice['id']}/restore"))
+
+    assert restored["status"] == "active"
+    detail = ok(client.get(f"/api/quotations/{quote['id']}"))
+    assert detail["status"] == "cancelled"
+    assert detail["cancelled_at"] is not None
+
+
 def test_restoring_over_a_later_decline_leaves_no_decline_behind(setup):
     client, ledger, product = setup
     quote = create_quotation(client, ledger["id"], product["id"])
