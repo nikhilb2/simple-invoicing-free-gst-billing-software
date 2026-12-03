@@ -150,6 +150,10 @@ describe('priceAfterAdd', () => {
     expect(priceAfterAdd('', 120, false)).toBe('120');
   });
 
+  it('takes the sheet\'s price when the line held another item (name typed over it)', () => {
+    expect(priceAfterAdd('50', 120, false, true)).toBe('120');
+  });
+
   it('takes the sheet\'s selling price on sales bills, quotations and proformas', () => {
     expect(priceAfterAdd('28', 30, true)).toBe('30');
   });

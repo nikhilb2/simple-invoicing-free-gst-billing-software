@@ -51,7 +51,7 @@ describe('auto-picks keep a typed price', () => {
   });
 
   it('keeps the typed cost on a purchase after Add', () => {
-    expect(page).toContain('unit_price: priceAfterAdd(item.unit_price, product.price, isSaleLike)');
+    expect(page).toContain('unit_price: priceAfterAdd(item.unit_price, product.price, isSaleLike, Boolean(item.productId))');
   });
 });
 

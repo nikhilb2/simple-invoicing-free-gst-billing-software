@@ -10685,6 +10685,8 @@ a.ledger-chip:focus-visible {
 
 @container composer-lines (min-width: 760px) {
   .line-item.composer-line {
+    /* "Pick one" sits beside the item box here, so its list opens right under the input (#1298). */
+    --combobox-list-offset: 0px;
     grid-template-columns: 28px minmax(0, 1.8fr) minmax(0, 112px) minmax(0, 124px) minmax(min-content, 56px) minmax(min-content, 120px) 44px;
     padding: 16px;
   }

@@ -1096,7 +1096,7 @@ export default function InvoicesPage() {
       itemId = current[emptyIndex].id;
       /* The line keeps its quantity, discount and note. Its price is the sheet's, except on a purchase, where the typed price is the cost and stays. */
       commitItems(current.map((item, index) => (index === emptyIndex
-        ? { ...item, productId: String(product.id), unit_price: priceAfterAdd(item.unit_price, product.price, isSaleLike), typedName: '', autoFilled: false }
+        ? { ...item, productId: String(product.id), unit_price: priceAfterAdd(item.unit_price, product.price, isSaleLike, Boolean(item.productId)), typedName: '', autoFilled: false }
         : item)));
     } else {
       itemId = lineForProduct(product).item.id;

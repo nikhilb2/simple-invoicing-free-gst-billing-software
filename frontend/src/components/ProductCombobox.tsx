@@ -19,7 +19,7 @@ type ProductComboboxProps = {
    * single exact match), so the page can say the name isn't saved (#1297).
    */
   onLeaveUnpicked?: (text: string) => void;
-  /** Pushes the open list this many px further down, clear of a one-line message under the box (#1297). */
+  /** Pushes the open list this many px further down, clear of a one-line message under the box (#1297). A parent can override it with the CSS variable --combobox-list-offset (e.g. 0px where the message sits beside the box). */
   listOffset?: number;
   /**
    * Opt-in clear button, shown only once a product is selected. Omit it where
@@ -298,7 +298,7 @@ export default function ProductCombobox({ id, products, value, onChange, onQuery
           className="combobox__list"
           style={{
             position: 'absolute',
-            top: listOffset ? `calc(100% + ${listOffset}px)` : '100%',
+            top: listOffset ? `calc(100% + var(--combobox-list-offset, ${listOffset}px))` : '100%',
             left: 0,
             right: 0,
             zIndex: 50,
@@ -341,7 +341,7 @@ export default function ProductCombobox({ id, products, value, onChange, onQuery
         <div
           style={{
             position: 'absolute',
-            top: listOffset ? `calc(100% + ${listOffset}px)` : '100%',
+            top: listOffset ? `calc(100% + var(--combobox-list-offset, ${listOffset}px))` : '100%',
             left: 0,
             right: 0,
             zIndex: 50,

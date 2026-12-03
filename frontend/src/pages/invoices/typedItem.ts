@@ -78,10 +78,12 @@ export function autoPickedPrice(linePrice: string, productPrice: number | string
  * The price a line has after "Add … as a new item" saved the item and it was
  * placed on the line. On a sales bill, quotation or proforma it is the sheet's
  * selling price. On a purchase the typed price is the cost, so it stays; the
- * sheet's selling price only fills an empty one.
+ * sheet's selling price only fills an empty one. A line that already held another item
+ * (the name was typed over it) has that item's price, not a typed cost, so the
+ * new item takes the sheet's price.
  */
-export function priceAfterAdd(linePrice: string, productPrice: number | string, saleLike: boolean): string {
-  return saleLike ? String(productPrice) : autoPickedPrice(linePrice, productPrice);
+export function priceAfterAdd(linePrice: string, productPrice: number | string, saleLike: boolean, lineHadItem = false): string {
+  return saleLike ? String(productPrice) : autoPickedPrice(lineHadItem ? '' : linePrice, productPrice);
 }
 
 /**
