@@ -239,6 +239,7 @@ def _company_to_out(company: CompanyProfile) -> CompanyProfileOut:
 def list_companies(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    requested_company_id: int | None = Depends(get_requested_company_id),
 ):
     query = db.query(CompanyProfile)
     allowed_ids = accessible_company_ids(db, current_user)
@@ -249,13 +250,19 @@ def list_companies(
             allowed_ids = allowed_ids & {pinned_id}
         query = query.filter(CompanyProfile.id.in_(allowed_ids))
     companies = query.order_by(CompanyProfile.name.asc(), CompanyProfile.id.asc()).all()
+    # The company this request names is the active one (#1306), so the sidebar matches
+    # "Billing as" and saves even when another device stored a different company. A header
+    # id outside the user's list falls back to the stored selection. Nothing is persisted.
+    active_id = current_user.active_company_id
+    if requested_company_id is not None and any(c.id == requested_company_id for c in companies):
+        active_id = requested_company_id
     return [
         CompanyListItem(
             id=company.id,
             name=company.name,
             gst=company.gst or "",
             currency_code=company.currency_code,
-            is_active=company.id == current_user.active_company_id,
+            is_active=company.id == active_id,
         )
         for company in companies
     ]
