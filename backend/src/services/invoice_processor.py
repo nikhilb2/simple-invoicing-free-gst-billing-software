@@ -643,7 +643,7 @@ class InvoiceProcessor:
         )
         # The serials are in place by now: on create just above, on an edit
         # before the old lines went.
-        carries_serials = self.serials.linked_products(invoice)
+        linked_serials = self.serials.linked_serials(invoice)
 
         # Create InvoiceItem ORM objects
         created_items: list[InvoiceItem] = []
@@ -681,7 +681,14 @@ class InvoiceProcessor:
                 stock_applied=(stock_policy or {}).get(
                     result["product"].id, bool(result["product"].maintain_inventory)
                 ),
-                serials_applied=result["product"].id in carries_serials,
+                serials_applied=result["product"].id in linked_serials,
+                # What the sale line went out with, kept for when a later sale
+                # takes the units' link (#1302). Purchases keep theirs on the units.
+                billed_serials=(
+                    None
+                    if payload.voucher_type == "purchase"
+                    else linked_serials.get(result["product"].id, [])
+                ),
             )
             created_items.append(invoice_item)
             self.db.add(invoice_item)
