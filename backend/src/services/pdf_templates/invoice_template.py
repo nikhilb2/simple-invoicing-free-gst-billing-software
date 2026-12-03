@@ -235,6 +235,12 @@ def _build_invoice_html(invoice: Invoice, products: list[Product], invoice_bank_
     # Terms & Conditions section (Sales & Tax Invoices only)
     # Note: terms_text already has serial numbers ("1. No Return"), so we use
     # plain div rendering instead of <ol> to avoid dual numbering.
+    signature_html = f"""<div class="invoice-sheet__signature">
+      <p>For {_e(invoice.company_name) or 'Billing company'}</p>
+      <div class="invoice-sheet__signature-space"></div>
+      <p class="invoice-sheet__signature-line">Authorised signatory</p>
+    </div>"""
+
     terms_html = ""
     if invoice.company_terms_text:
         terms_lines = invoice.company_terms_text.split("\n")
@@ -242,11 +248,20 @@ def _build_invoice_html(invoice: Invoice, products: list[Product], invoice_bank_
         if terms_items:
             terms_html = f"""
   <section class="invoice-sheet__terms">
-    <p class="eyebrow">Terms &amp; Conditions</p>
-    <div class="invoice-sheet__terms-list">
+    <div class="invoice-sheet__terms-body">
+      <p class="eyebrow">Terms &amp; Conditions</p>
+      <div class="invoice-sheet__terms-list">
 {terms_items}
+      </div>
     </div>
+    {signature_html}
   </section>"""
+        else:
+            terms_html = ""
+    if not terms_html:
+        # No terms to sit beside: the signature gets its own short row.
+        terms_html = f"""
+  <section class="invoice-sheet__sign-row">{signature_html}</section>"""
 
     html = f"""<!DOCTYPE html>
 <html>
@@ -510,6 +525,39 @@ def _build_invoice_html(invoice: Invoice, products: list[Product], invoice_bank_
     font-size: 8px;
     color: #9ca3af;
   }}
+  .invoice-reverse-charge {{
+    font-size: 9px;
+    color: #4b5563;
+  }}
+  .invoice-sheet__terms-body {{
+    flex: 1 1 auto;
+    min-width: 0;
+  }}
+  .invoice-sheet__sign-row {{
+    display: flex;
+    justify-content: flex-end;
+    margin-top: {'6px' if compact else '8px'};
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }}
+  .invoice-sheet__signature {{
+    flex: 0 0 {'150px' if compact else '200px'};
+    text-align: right;
+    font-size: 9px;
+    color: #374151;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }}
+  .invoice-sheet__signature p {{
+    margin: 0;
+  }}
+  .invoice-sheet__signature-space {{
+    height: {'9mm' if compact else '12mm'};
+  }}
+  .invoice-sheet__signature-line {{
+    border-top: 1px solid #9ca3af;
+    padding-top: 3px;
+  }}
   .invoice-title {{
     text-align: center;
     font-size: 18px;
@@ -551,6 +599,9 @@ def _build_invoice_html(invoice: Invoice, products: list[Product], invoice_bank_
     line-height: 1.4;
   }}
   .invoice-sheet__terms {{
+    display: flex;
+    align-items: flex-start;
+    gap: {'10px' if compact else '24px'};
     border-top: 1px solid #e5e7eb;
     margin-top: 16px;
     padding-top: 10px;
@@ -633,7 +684,7 @@ def _build_invoice_html(invoice: Invoice, products: list[Product], invoice_bank_
       <p class="eyebrow" style="margin-top: 10px;">{'Cancelled invoice total' if cancelled else 'Total due'}</p>
       <p class="invoice-sheet__total-value">{_fmt_currency(float(invoice.total_amount), currency)}</p>
       <p class="invoice-amount-words">{_amount_in_words_indian(float(invoice.total_amount), currency)}</p>
-      <p class="muted-text">Authorized by {_e(invoice.company_name) or 'Billing company'}</p>
+      <p class="invoice-reverse-charge">Tax payable on reverse charge: No</p>
     </div>
   </section>
 

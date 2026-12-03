@@ -830,3 +830,17 @@ def test_receipt_pdf_route_takes_paper(client, paper):
     sizes = _pdf_sizes(client.get(f"/api/payments/{payment['id']}/pdf", params={"paper": paper}))
     expected_width = SHEETS_MM[paper][0] if paper in SHEETS_MM else ROLLS_MM[paper]
     assert [round(width) for width, _ in sizes][:1] == [expected_width]
+
+
+@pytest.mark.parametrize("paper", ["a4", "a5"])
+def test_sheet_invoice_states_reverse_charge_and_leaves_signature_space(paper):
+    html = invoice_html(paper, count=3)
+    assert '<p class="invoice-reverse-charge">Tax payable on reverse charge: No</p>' in html
+    assert "Authorised signatory" in html
+    assert 'class="invoice-sheet__signature"' in html
+    # The signature is never in the totals column: it sits beside the terms when
+    # there are any, and in its own short row when there are none.
+    totals = html.split('class="invoice-sheet__totals"')[1].split("</section>")[0]
+    assert "invoice-sheet__signature" not in totals
+    has_terms = 'class="invoice-sheet__terms"' in html
+    assert has_terms != ('class="invoice-sheet__sign-row"' in html)
