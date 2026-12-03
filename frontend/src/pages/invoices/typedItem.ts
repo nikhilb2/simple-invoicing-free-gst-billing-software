@@ -1,3 +1,5 @@
+import { matchTypedItem } from '../../components/typedItemMatch';
+
 /**
  * A bill line whose item box holds a typed name with no item picked (#1297).
  * Pure, so the rules can be tested without a DOM.
@@ -60,4 +62,54 @@ export function nextUnsavedLineId(lines: readonly { id: number; unsaved: boolean
   if (after) return after.id;
   const before = lines.slice(0, Math.max(from, 0)).find((line) => line.unsaved && line.id !== fromId);
   return before ? before.id : null;
+}
+
+/**
+ * The price a line gets when the page picks its item itself, not the person
+ * from the list: an exact name left in the box, Create invoice, the server's
+ * late answer, or a new item saved from another line. A price already typed on
+ * the line stays; an empty one takes the item's price (#1297).
+ */
+export function autoPickedPrice(linePrice: string, productPrice: number | string): string {
+  return linePrice.trim() ? linePrice : String(productPrice);
+}
+
+/**
+ * The price the add-item sheet starts with when it is opened from a line. Only
+ * on sales bills, quotations and proformas: on a purchase the line's price is
+ * the cost, not the selling price. Never a price that came with an item picked
+ * earlier on the line (the name was typed over it).
+ */
+export function sheetPriceFromLine(line: { productId: string; unit_price: string }, saleLike: boolean): string {
+  return saleLike && !line.productId ? line.unit_price : '';
+}
+
+type TypedLine = { id: number; productId: string; typedName?: string; unit_price: string; autoFilled?: boolean };
+
+/**
+ * After an item is saved from one line, the other lines still holding a typed
+ * name are matched again with it in the catalogue: an exact match is picked
+ * (keeping the line's price), and what a left box says is brought up to date,
+ * so no line still offers to add an item that now exists (#1297).
+ */
+export function recheckTypedLines<L extends TypedLine, P extends { id: number; name: string; sku: string; price: number | string }>(
+  lines: readonly L[],
+  checks: Readonly<Record<number, TypedItemCheck>>,
+  catalogue: readonly P[],
+): { lines: L[]; checks: Record<number, TypedItemCheck>; picked: number[] } {
+  const nextChecks: Record<number, TypedItemCheck> = { ...checks };
+  const picked: number[] = [];
+  const nextLines = lines.map((line) => {
+    const name = (line.typedName ?? '').trim();
+    if (line.productId || !name) return line;
+    const result = matchTypedItem(name, catalogue);
+    if (result.kind === 'exact') {
+      picked.push(line.id);
+      delete nextChecks[line.id];
+      return { ...line, productId: String(result.product.id), unit_price: autoPickedPrice(line.unit_price, result.product.price), typedName: '', autoFilled: false };
+    }
+    if (nextChecks[line.id] && result.kind === 'several') nextChecks[line.id] = { name, result: 'several', count: result.count };
+    return line;
+  });
+  return { lines: nextLines, checks: nextChecks, picked };
 }

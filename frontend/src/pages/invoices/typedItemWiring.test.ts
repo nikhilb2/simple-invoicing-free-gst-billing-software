@@ -13,7 +13,7 @@ describe('the bill line keeps what was typed in its item box', () => {
   it('hands the typed text to the page and says when the box is left with it', () => {
     expect(page).toContain('onQueryChange={(text) => setTypedName(item.id, text)}');
     expect(page).toContain('onLeaveUnpicked={(text) => void checkTypedName(item.id, text)}');
-    expect(box).toMatch(/if \(match\.kind === 'exact'\) handleSelect\(match\.product\);\s*else onLeaveUnpicked\?\.\(query\);/);
+    expect(box).toMatch(/if \(match\.kind === 'exact'\) handleSelect\(match\.product, 'typed'\);\s*else onLeaveUnpicked\?\.\(query\);/);
   });
 
   it('opens the list on the matches when a box holding typed text is focused', () => {
@@ -33,7 +33,7 @@ describe('the bill line keeps what was typed in its item box', () => {
 
 describe('"Add … as a new item"', () => {
   it('opens the sheet with the line\'s name and price, marked as the line\'s button', () => {
-    expect(page).toContain("onAdd={() => openProductCreateFromLine(item.typedName?.trim() ?? '', item.id, item.unit_price, true)}");
+    expect(page).toContain("onAdd={() => openProductCreateFromLine(item.typedName?.trim() ?? '', item.id, sheetPriceFromLine(item, isSaleLike), true)}");
     useInvoiceComposerStore.getState().openProductCreateFromLine('Tata Salt 1kg', 2, ' 28 ', true);
     const state = useInvoiceComposerStore.getState();
     expect([state.productCreateName, state.productCreatePrice, state.productCreateLineId, state.productCreateFromFix])
@@ -45,7 +45,7 @@ describe('"Add … as a new item"', () => {
   });
 
   it('moves on to the next unsaved line after Save, only when opened from the button', () => {
-    expect(page).toContain('if (productCreateFromFix) focusNextUnsavedLine(itemId);');
+    expect(page).toContain('if (productCreateFromFix) focusNextUnsavedLine(itemId, rechecked.lines, rechecked.checks);');
     expect(page).toContain("document.getElementById(`invoice-product-${nextId}-fix`)");
     expect(page).toContain("scrollIntoView({ block: 'center'");
   });

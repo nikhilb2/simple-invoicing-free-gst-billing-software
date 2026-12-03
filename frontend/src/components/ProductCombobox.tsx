@@ -11,7 +11,8 @@ type ProductComboboxProps = {
   id: string;
   products: Product[];
   value: string; // product id as string
-  onChange: (productId: string, product: Product) => void;
+  /** `how`: 'list' when the person picked it, 'typed' when the box picked an exact name it was left with. */
+  onChange: (productId: string, product: Product, how: 'list' | 'typed') => void;
   onQueryChange?: (query: string) => void;
   /**
    * Called when the box is left holding typed text that picked nothing (no
@@ -75,7 +76,7 @@ export default function ProductCombobox({ id, products, value, onChange, onQuery
     if (value) return;
     if (!query.trim()) return;
     const match = matchTypedItem(query, [...(serverResults ?? []), ...products]);
-    if (match.kind === 'exact') handleSelect(match.product);
+    if (match.kind === 'exact') handleSelect(match.product, 'typed');
     else onLeaveUnpicked?.(query);
   }
 
@@ -147,7 +148,7 @@ export default function ProductCombobox({ id, products, value, onChange, onQuery
     }, 250);
   }
 
-  function handleSelect(product: Product) {
+  function handleSelect(product: Product, how: 'list' | 'typed' = 'list') {
     latestRequest.current += 1;
     setQuery(`${product.name} (${product.sku})`);
     setOpen(false);
@@ -155,7 +156,7 @@ export default function ProductCombobox({ id, products, value, onChange, onQuery
     setSearching(false);
     setServerResults(null);
     setTyped(false);
-    onChange(String(product.id), product);
+    onChange(String(product.id), product, how);
   }
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {

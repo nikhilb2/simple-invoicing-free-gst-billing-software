@@ -40,7 +40,7 @@ export default function TypedItemNotice({ boxId, notice, onAdd, onFocusBox }: Ty
           </button>
         </>
       ) : (
-        <span className="line-item__pick-one" onClick={onFocusBox}>{ambiguousItemMessage(problem.name, problem.count)}</span>
+        <button type="button" className="line-item__pick-one" onClick={onFocusBox}>{ambiguousItemMessage(problem.name, problem.count)}</button>
       )}
     </div>
   );

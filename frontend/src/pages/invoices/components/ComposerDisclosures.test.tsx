@@ -96,7 +96,7 @@ describe('composer layout, issue 1214', () => {
 
   it('drops the New product link; the picker makes products', () => {
     expect(source).not.toMatch(/>\s*New product\s*</);
-    expect(source).toContain('onCreateNew={(name) => openProductCreateFromLine(name, item.id, item.unit_price)}');
+    expect(source).toContain('onCreateNew={(name) => openProductCreateFromLine(name, item.id, sheetPriceFromLine(item, isSaleLike))}');
   });
 
   it('puts "+ Add line item" right under the lines, before the totals', () => {

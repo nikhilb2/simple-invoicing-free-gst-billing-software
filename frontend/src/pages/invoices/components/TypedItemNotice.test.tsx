@@ -40,7 +40,9 @@ describe('TypedItemNotice', () => {
   it('says "Pick one" with no add button when several items match', () => {
     const html = render({ tone: 'hint', problem: { kind: 'item-ambiguous', name: 'Rice', count: 2 } });
     expect(html).toContain('Pick one: 2 items match “Rice”.');
-    expect(html).not.toContain('<button');
+    expect(html).not.toContain('line-item__fix');
+    /* A button, so the keyboard reaches it too (Vikram's review). */
+    expect(html).toContain('<button type="button" class="line-item__pick-one">Pick one');
     expect(html).toContain('role="status"');
   });
 

@@ -136,12 +136,21 @@ describe('productFormFromLine, issue 1297', () => {
   const empty = { name: '', sku: '', hsn_sac: '', price: '', gst_rate: '', unit: 'Pieces', allow_decimal: false, maintain_inventory: false, track_serials: false, initial_quantity: '' };
 
   it('fills the name and the price typed on the line, and leaves GST % empty', () => {
-    expect(productFormFromLine(empty, 'Tata Salt 1kg', '28')).toEqual({ ...empty, name: 'Tata Salt 1kg', price: '28' });
+    expect(productFormFromLine(empty, 'Tata Salt 1kg', '28', true)).toEqual({ ...empty, name: 'Tata Salt 1kg', price: '28' });
   });
 
-  it('keeps what the form had when the line has no name or price', () => {
+  it('keeps the form\'s name when the line has none', () => {
     const typed = { ...empty, name: 'Kept', price: '12', gst_rate: '5' };
-    expect(productFormFromLine(typed, '', '')).toEqual(typed);
-    expect(productFormFromLine(typed, 'Tata Salt 1kg', ' ')).toEqual({ ...typed, name: 'Tata Salt 1kg' });
+    expect(productFormFromLine(typed, '', '12', true)).toEqual(typed);
+  });
+
+  it('never keeps a price from an earlier line: from a line with no price, the price is empty', () => {
+    const afterCancel = { ...empty, name: 'Tata Salt 1kg', price: '28' };
+    expect(productFormFromLine(afterCancel, 'Rice', ' ', true)).toEqual({ ...empty, name: 'Rice', price: '' });
+  });
+
+  it('leaves the price alone when the sheet is not opened from a line', () => {
+    const typed = { ...empty, price: '12' };
+    expect(productFormFromLine(typed, '', '', false)).toEqual(typed);
   });
 });

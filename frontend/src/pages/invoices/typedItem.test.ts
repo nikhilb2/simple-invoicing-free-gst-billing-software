@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { itemNotice, itemProblem, nextUnsavedLineId } from './typedItem';
+import { autoPickedPrice, itemNotice, itemProblem, nextUnsavedLineId, recheckTypedLines, sheetPriceFromLine } from './typedItem';
 
 /* #1297: what a bill line says under its item box. */
 describe('itemProblem', () => {
@@ -75,5 +75,67 @@ describe('nextUnsavedLineId', () => {
   it('never picks the line just saved, and is null when none is left', () => {
     expect(nextUnsavedLineId([{ id: 2, unsaved: true }], 2)).toBeNull();
     expect(nextUnsavedLineId([{ id: 1, unsaved: false }, { id: 2, unsaved: false }], 1)).toBeNull();
+  });
+});
+
+/* Vikram's review of #1298. */
+describe('autoPickedPrice', () => {
+  it('keeps a price typed on the line when the page picks the item itself', () => {
+    expect(autoPickedPrice('30', 28)).toBe('30');
+    expect(autoPickedPrice('45', '50')).toBe('45');
+  });
+
+  it('takes the item\'s price when the line has none', () => {
+    expect(autoPickedPrice('', 28)).toBe('28');
+    expect(autoPickedPrice('  ', '28.50')).toBe('28.50');
+  });
+});
+
+describe('sheetPriceFromLine', () => {
+  it('carries the line\'s price on sales bills, quotations and proformas', () => {
+    expect(sheetPriceFromLine({ productId: '', unit_price: '28' }, true)).toBe('28');
+  });
+
+  it('never carries a purchase line\'s cost into the selling price', () => {
+    expect(sheetPriceFromLine({ productId: '', unit_price: '80' }, false)).toBe('');
+  });
+
+  it('never carries the price of an item picked earlier on the line', () => {
+    expect(sheetPriceFromLine({ productId: '7', unit_price: '50' }, true)).toBe('');
+  });
+});
+
+describe('recheckTypedLines', () => {
+  const salt = { id: 9, name: 'Tata Salt 1kg', sku: 'SALT1', price: 28 };
+  const rice = [{ id: 1, name: 'Basmati Rice', sku: 'R1', price: 90 }, { id: 2, name: 'Sona Rice', sku: 'R2', price: 60 }];
+  const line = (id: number, typedName: string, unit_price: string, productId = '') => ({ id, productId, typedName, unit_price });
+
+  it('picks another line typed with the new item\'s name, keeping that line\'s price, and drops its "isn\'t saved"', () => {
+    const lines = [line(2, '', '28', '9'), line(5, 'tata salt 1kg', '30'), line(6, 'Tata Salt 1kg', '')];
+    const checks = { 5: { name: 'tata salt 1kg', result: 'unsaved' as const }, 6: { name: 'Tata Salt 1kg', result: 'unsaved' as const } };
+    const result = recheckTypedLines(lines, checks, [salt, ...rice]);
+    expect(result.picked).toEqual([5, 6]);
+    expect(result.lines[1]).toMatchObject({ productId: '9', unit_price: '30', typedName: '' });
+    expect(result.lines[2]).toMatchObject({ productId: '9', unit_price: '28', typedName: '' });
+    expect(result.checks).toEqual({});
+  });
+
+  it('leaves a line whose name still matches nothing as it was', () => {
+    const lines = [line(3, 'Maggi', '14')];
+    const checks = { 3: { name: 'Maggi', result: 'unsaved' as const } };
+    const result = recheckTypedLines(lines, checks, [salt]);
+    expect(result.picked).toEqual([]);
+    expect(result.lines[0]).toBe(lines[0]);
+    expect(result.checks).toEqual(checks);
+  });
+
+  it('turns a left line into "Pick one" when the new item makes its name match several', () => {
+    const lines = [line(4, 'Rice', '')];
+    const checks = { 4: { name: 'Rice', result: 'unsaved' as const } };
+    expect(recheckTypedLines(lines, checks, rice).checks[4]).toEqual({ name: 'Rice', result: 'several', count: 2 });
+  });
+
+  it('says nothing new on a line whose box was never left', () => {
+    expect(recheckTypedLines([line(4, 'Rice', '')], {}, rice).checks).toEqual({});
   });
 });

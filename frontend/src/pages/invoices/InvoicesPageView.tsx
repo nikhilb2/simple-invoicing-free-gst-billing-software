@@ -100,7 +100,7 @@ import { lineDroppedOnSave, lineEnterAction, lineEnterField, linesToSave } from 
 import { LineDetailsToggle, MORE_OPTIONS_ID, MoreOptionsToggle, PlaceOfSupplyLine, PricesIncludeGstNote } from './components/ComposerDisclosures';
 import { FieldError, useFormFieldErrors } from '../../hooks/useFormFieldErrors';
 import { matchTypedItem } from '../../components/typedItemMatch';
-import { itemNotice, itemProblem, nextUnsavedLineId, type TypedItemCheck } from './typedItem';
+import { autoPickedPrice, itemNotice, itemProblem, nextUnsavedLineId, recheckTypedLines, sheetPriceFromLine, type TypedItemCheck } from './typedItem';
 import TypedItemNotice from './components/TypedItemNotice';
 import { createItem, lineDiscountType, type InvoiceFormItem } from './types';
 import { allowDecimalsPayload, canEditProducts } from './allowDecimals';
@@ -801,10 +801,14 @@ export default function InvoicesPage() {
     forgetItemCheck(itemId);
   }
 
-  /** Puts a product on a line at its catalogue price, as picking it from the list does. */
-  function pickLineProduct(itemId: number, product: Product) {
+  /**
+   * Puts a product on a line. Picked from the list, the line takes its catalogue
+   * price. Picked by the page (an exact name, `byPage`), a price already typed
+   * on the line stays (#1297).
+   */
+  function pickLineProduct(itemId: number, product: Product, byPage = false) {
     setItems((current) => current.map((item) => (item.id === itemId
-      ? { ...item, productId: String(product.id), unit_price: String(product.price), typedName: '', autoFilled: false }
+      ? { ...item, productId: String(product.id), unit_price: byPage ? autoPickedPrice(item.unit_price, product.price) : String(product.price), typedName: '', autoFilled: false }
       : item)));
     forgetItemCheck(itemId);
   }
@@ -818,7 +822,8 @@ export default function InvoicesPage() {
     if (!lookup) {
       lookup = api.get<{ items: Product[] }>('/products/', { params: { page: 1, page_size: 30, search: name.trim() } })
         .then((res) => res.data.items)
-        .catch(() => []);
+        /* A failed search is not "none": it is asked again next time. */
+        .catch(() => { itemLookupsRef.current.delete(key); return []; });
       itemLookupsRef.current.set(key, lookup);
     }
     return lookup;
@@ -843,7 +848,7 @@ export default function InvoicesPage() {
     }
     if (match.kind === 'exact') {
       adoptProduct(match.product);
-      pickLineProduct(itemId, match.product);
+      pickLineProduct(itemId, match.product, true);
     } else if (match.kind === 'several') {
       setItemChecks((current) => ({ ...current, [itemId]: { name, result: 'several', count: match.count } }));
     } else if (match.kind === 'none') {
@@ -1091,12 +1096,21 @@ export default function InvoicesPage() {
       commitItems(current.map((item, index) => (index === emptyIndex
         ? { ...item, productId: String(product.id), unit_price: String(product.price), typedName: '', autoFilled: false }
         : item)));
-      forgetItemCheck(itemId);
     } else {
       itemId = lineForProduct(product).item.id;
     }
+    /* Other lines typed with the same name now have it: they are picked, keeping
+       their own price, and none still offers to add it again (#1297). Server
+       answers from before the save are stale, so they are dropped. */
+    itemLookupsRef.current.clear();
+    const otherChecks = { ...itemChecks };
+    delete otherChecks[itemId];
+    const catalogue = [product, ...products.filter((entry) => entry.id !== product.id)];
+    const rechecked = recheckTypedLines(itemsRef.current, otherChecks, catalogue);
+    if (rechecked.picked.length > 0) commitItems(rechecked.lines);
+    setItemChecks(rechecked.checks);
     flashLine(itemId);
-    if (productCreateFromFix) focusNextUnsavedLine(itemId);
+    if (productCreateFromFix) focusNextUnsavedLine(itemId, rechecked.lines, rechecked.checks);
   }
 
   /**
@@ -1105,9 +1119,9 @@ export default function InvoicesPage() {
    * so ten typed lines are tap, GST %, Save, tap… If none is left, focus stays
    * where it goes today.
    */
-  function focusNextUnsavedLine(fromId: number) {
+  function focusNextUnsavedLine(fromId: number, lines: readonly InvoiceFormItem[], checks: Readonly<Record<number, TypedItemCheck>>) {
     const nextId = nextUnsavedLineId(
-      itemsRef.current.map((item) => ({ id: item.id, unsaved: item.id !== fromId && lineItemProblem(item)?.kind === 'item-unsaved' })),
+      lines.map((item) => ({ id: item.id, unsaved: item.id !== fromId && itemProblem(item.productId, item.typedName, checks[item.id])?.kind === 'item-unsaved' })),
       fromId,
     );
     if (nextId === null) return;
@@ -1754,7 +1768,7 @@ export default function InvoicesPage() {
       .map((item) => ({ item, match: matchTypedItem(item.typedName ?? '', products) }))
       .filter((entry) => entry.match.kind === 'exact');
     if (exactPicks.length > 0) {
-      exactPicks.forEach(({ item, match }) => { if (match.kind === 'exact') pickLineProduct(item.id, match.product); });
+      exactPicks.forEach(({ item, match }) => { if (match.kind === 'exact') pickLineProduct(item.id, match.product, true); });
       window.setTimeout(() => composerFormRef.current?.requestSubmit(), 0);
       return;
     }
@@ -2495,7 +2509,7 @@ export default function InvoicesPage() {
                         <TypedItemNotice
                           boxId={itemBoxId}
                           notice={typedNotice}
-                          onAdd={() => openProductCreateFromLine(item.typedName?.trim() ?? '', item.id, item.unit_price, true)}
+                          onAdd={() => openProductCreateFromLine(item.typedName?.trim() ?? '', item.id, sheetPriceFromLine(item, isSaleLike), true)}
                           onFocusBox={() => document.getElementById(itemBoxId)?.focus()}
                         />
                       ) : null;
@@ -2584,12 +2598,12 @@ export default function InvoicesPage() {
                           id={`invoice-product-${item.id}`}
                           products={products}
                           value={item.productId}
-                          onChange={(_productId, newProduct) => pickLineProduct(item.id, newProduct)}
+                          onChange={(_productId, newProduct, how) => pickLineProduct(item.id, newProduct, how === 'typed')}
                           onQueryChange={(text) => setTypedName(item.id, text)}
                           onLeaveUnpicked={(text) => void checkTypedName(item.id, text)}
                           /* "Pick one: …" is one line under the box on a phone; the list opens below it. */
                           listOffset={typedNotice?.problem.kind === 'item-ambiguous' ? 26 : 0}
-                          onCreateNew={(name) => openProductCreateFromLine(name, item.id, item.unit_price)}
+                          onCreateNew={(name) => openProductCreateFromLine(name, item.id, sheetPriceFromLine(item, isSaleLike))}
                           noun="item"
                           placeholder="Search or add an item"
                           required={!droppedOnSave}

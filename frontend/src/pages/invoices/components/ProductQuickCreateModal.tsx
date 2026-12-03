@@ -84,14 +84,16 @@ export function productFormOnOpen(form: ProductFormState, countsStockByDefault: 
 
 /**
  * The sheet opened from a bill line starts with what the line already has: the
- * typed name and, since #1297, the price typed on the line. Empty values leave
- * the form as it was. GST % is never filled in: no silent default.
+ * typed name and, since #1297, the price typed on the line. An empty name
+ * leaves the form's name. Opened from a line, the price is always that line's,
+ * even empty, so a price from an earlier line never stays; opened elsewhere,
+ * the price is left as it was. GST % is never filled in: no silent default.
  */
-export function productFormFromLine(form: ProductFormState, name: string, price: string): ProductFormState {
+export function productFormFromLine(form: ProductFormState, name: string, price: string, fromLine: boolean): ProductFormState {
   return {
     ...form,
     ...(name ? { name } : {}),
-    ...(price.trim() ? { price: price.trim() } : {}),
+    ...(fromLine ? { price: price.trim() } : {}),
   };
 }
 
@@ -103,6 +105,7 @@ export default function ProductQuickCreateModal({ countsStockByDefault, showSeri
   const setFeedbackSuccess = useInvoiceComposerStore((state) => state.setFeedbackSuccess);
   const productCreateName = useInvoiceComposerStore((state) => state.productCreateName);
   const productCreatePrice = useInvoiceComposerStore((state) => state.productCreatePrice);
+  const productCreateFromLine = useInvoiceComposerStore((state) => state.productCreateLineId !== null);
   const setCreatedProduct = useInvoiceComposerStore((state) => state.setCreatedProduct);
   const [productForm, setProductForm] = useState<ProductFormState>(() => createInitialProductForm(countsStockByDefault));
   const [productSubmitting, setProductSubmitting] = useState(false);
@@ -114,9 +117,9 @@ export default function ProductQuickCreateModal({ countsStockByDefault, showSeri
 
   useEffect(() => {
     if (showProductCreateModal) {
-      setProductForm((form) => productFormFromLine(form, productCreateName, productCreatePrice));
+      setProductForm((form) => productFormFromLine(form, productCreateName, productCreatePrice, productCreateFromLine));
     }
-  }, [showProductCreateModal, productCreateName, productCreatePrice]);
+  }, [showProductCreateModal, productCreateName, productCreatePrice, productCreateFromLine]);
 
   /* Set on opening only, so a later change to the product list never flips the
      box under the user's hand. */
