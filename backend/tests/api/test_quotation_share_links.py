@@ -5,6 +5,7 @@ from urllib.parse import unquote
 
 import pytest
 from quotation_helpers import (
+    GST_KA,
     convert,
     create_ledger,
     create_product,
@@ -113,6 +114,65 @@ def test_cancelled_quotation_is_the_standard_dead_link(setup):
     assert quote["quotation_number"] not in page.text
     assert client.get(f"/s/{token}/pdf").status_code == 404
     assert client.get(f"/s/{token}/document.html").status_code == 404
+
+
+def test_share_link_works_again_once_the_invoice_is_restored(setup):
+    """Cancel invoice, cancel quote, restore invoice: the quote is converted and its link serves again (#886)."""
+    client, ledger, product = setup
+    quote = create_quotation(client, ledger["id"], product["id"])
+    token = _link(client, quote)["token"]
+    invoice = ok(convert(client, quote["id"]))
+    ok(client.delete(f"/api/invoices/{invoice['id']}"))
+    ok(client.post(f"/api/quotations/{quote['id']}/cancel"))
+    assert client.get(f"/s/{token}").status_code == 404
+
+    ok(client.post(f"/api/invoices/{invoice['id']}/restore"))
+
+    assert client.get(f"/s/{token}").status_code == 200
+    assert client.get(f"/s/{token}/pdf").status_code == 200
+    assert client.get(f"/s/{token}/document.html").status_code == 200
+
+
+def test_revoked_share_link_stays_revoked_once_the_invoice_is_restored(setup):
+    client, ledger, product = setup
+    quote = create_quotation(client, ledger["id"], product["id"])
+    link = _link(client, quote)
+    token = link["token"]
+    invoice = ok(convert(client, quote["id"]))
+    assert client.delete(f"/api/share/{link['id']}").status_code == 204
+    ok(client.delete(f"/api/invoices/{invoice['id']}"))
+    ok(client.post(f"/api/quotations/{quote['id']}/cancel"))
+
+    ok(client.post(f"/api/invoices/{invoice['id']}/restore"))
+
+    assert ok(client.get(f"/api/quotations/{quote['id']}"))["status"] == "converted"
+    assert client.get(f"/s/{token}").status_code == 404
+    assert client.get(f"/s/{token}/pdf").status_code == 404
+    assert client.get(f"/s/{token}/document.html").status_code == 404
+
+
+def test_restoring_the_invoice_leaves_a_deleted_ledgers_quote_without_a_link(setup):
+    """Invoice moved to ledger B, ledger A deleted: restoring revives neither the quote nor its link (#886)."""
+    client, ledger, product = setup
+    ledger_b = create_ledger(client, name="Other Customer", gst=GST_KA)
+    quote = create_quotation(client, ledger["id"], product["id"])
+    token = _link(client, quote)["token"]
+    invoice = ok(convert(client, quote["id"]))
+    ok(client.put(f"/api/invoices/{invoice['id']}", json={
+        "ledger_id": ledger_b["id"],
+        "voucher_type": "sales",
+        "items": [{"product_id": product["id"], "quantity": 1, "unit_price": 100}],
+    }))
+    ok(client.delete(f"/api/invoices/{invoice['id']}"))
+    ok(client.post(f"/api/ledgers/{ledger['id']}/delete-with-entries"))
+
+    ok(client.post(f"/api/invoices/{invoice['id']}/restore"))
+
+    assert ok(client.get(f"/api/quotations/{quote['id']}"))["status"] == "cancelled"
+    assert client.get(f"/s/{token}").status_code == 404
+    assert client.post(
+        "/api/share/", json={"resource_type": "quotation", "resource_id": quote["id"]}
+    ).status_code == 404
 
 
 def test_cancelled_quotation_cannot_get_a_new_link(setup):

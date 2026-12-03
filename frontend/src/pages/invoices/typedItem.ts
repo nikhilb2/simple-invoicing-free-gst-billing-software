@@ -75,6 +75,32 @@ export function autoPickedPrice(linePrice: string, productPrice: number | string
 }
 
 /**
+ * The price a line has after "Add … as a new item" saved the item and it was
+ * placed on the line. On a sales bill, quotation or proforma it is the sheet's
+ * selling price. On a purchase the typed price is the cost, so it stays; the
+ * sheet's selling price only fills an empty one. A line that already held another item
+ * (the name was typed over it) has that item's price, not a typed cost, so the
+ * new item takes the sheet's price.
+ */
+export function priceAfterAdd(linePrice: string, productPrice: number | string, saleLike: boolean, lineHadItem = false): string {
+  return saleLike ? String(productPrice) : autoPickedPrice(lineHadItem ? '' : linePrice, productPrice);
+}
+
+/**
+ * The line after a product is put on it. Picked from the list (`byPage` false)
+ * the line takes the item's price; picked by the page, a price already typed stays.
+ */
+export function linePickedWith<L extends { unit_price: string }>(line: L, product: { id: number; price: number | string }, byPage: boolean) {
+  return {
+    ...line,
+    productId: String(product.id),
+    unit_price: byPage ? autoPickedPrice(line.unit_price, product.price) : String(product.price),
+    typedName: '',
+    autoFilled: false,
+  };
+}
+
+/**
  * The price the add-item sheet starts with when it is opened from a line. Only
  * on sales bills, quotations and proformas: on a purchase the line's price is
  * the cost, not the selling price. Never a price that came with an item picked

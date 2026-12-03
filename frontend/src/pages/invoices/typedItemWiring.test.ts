@@ -31,6 +31,30 @@ describe('the bill line keeps what was typed in its item box', () => {
   });
 });
 
+/* Follow-up to #1298: the page must say "picked by the page" at every place it
+   auto-picks, or a typed price is overwritten. Each call site is checked on its own. */
+describe('auto-picks keep a typed price', () => {
+  it('passes byPage when the box is left with an exact name', () => {
+    expect(page).toContain('pickLineProduct(itemId, match.product, true);');
+  });
+
+  it('passes byPage when Create invoice picks exact names', () => {
+    expect(page).toContain("if (match.kind === 'exact') pickLineProduct(item.id, match.product, true);");
+  });
+
+  it('passes byPage when the box picked the item by its typed text, not from the list', () => {
+    expect(page).toContain("onChange={(_productId, newProduct, how) => pickLineProduct(item.id, newProduct, how === 'typed')}");
+  });
+
+  it('applies byPage through linePickedWith', () => {
+    expect(page).toContain('? linePickedWith(item, product, byPage)');
+  });
+
+  it('keeps the typed cost on a purchase after Add', () => {
+    expect(page).toContain('unit_price: priceAfterAdd(item.unit_price, product.price, isSaleLike, Boolean(item.productId))');
+  });
+});
+
 describe('"Add … as a new item"', () => {
   it('opens the sheet with the line\'s name and price, marked as the line\'s button', () => {
     expect(page).toContain("onAdd={() => openProductCreateFromLine(item.typedName?.trim() ?? '', item.id, sheetPriceFromLine(item, isSaleLike), true)}");

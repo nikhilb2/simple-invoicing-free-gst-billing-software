@@ -100,7 +100,7 @@ import { lineDroppedOnSave, lineEnterAction, lineEnterField, linesToSave } from 
 import { LineDetailsToggle, MORE_OPTIONS_ID, MoreOptionsToggle, PlaceOfSupplyLine, PricesIncludeGstNote } from './components/ComposerDisclosures';
 import { FieldError, useFormFieldErrors } from '../../hooks/useFormFieldErrors';
 import { matchTypedItem } from '../../components/typedItemMatch';
-import { autoPickedPrice, itemNotice, itemProblem, nextUnsavedLineId, recheckTypedLines, sheetPriceFromLine, type TypedItemCheck } from './typedItem';
+import { itemNotice, itemProblem, linePickedWith, nextUnsavedLineId, priceAfterAdd, recheckTypedLines, sheetPriceFromLine, type TypedItemCheck } from './typedItem';
 import TypedItemNotice from './components/TypedItemNotice';
 import { createItem, lineDiscountType, type InvoiceFormItem } from './types';
 import { allowDecimalsPayload, canEditProducts } from './allowDecimals';
@@ -808,7 +808,7 @@ export default function InvoicesPage() {
    */
   function pickLineProduct(itemId: number, product: Product, byPage = false) {
     setItems((current) => current.map((item) => (item.id === itemId
-      ? { ...item, productId: String(product.id), unit_price: byPage ? autoPickedPrice(item.unit_price, product.price) : String(product.price), typedName: '', autoFilled: false }
+      ? linePickedWith(item, product, byPage)
       : item)));
     forgetItemCheck(itemId);
   }
@@ -1094,9 +1094,9 @@ export default function InvoicesPage() {
     let itemId: number;
     if (emptyIndex >= 0) {
       itemId = current[emptyIndex].id;
-      /* The line keeps its quantity, discount and note; its price is the sheet's (#1297). */
+      /* The line keeps its quantity, discount and note. Its price is the sheet's, except on a purchase, where the typed price is the cost and stays. */
       commitItems(current.map((item, index) => (index === emptyIndex
-        ? { ...item, productId: String(product.id), unit_price: String(product.price), typedName: '', autoFilled: false }
+        ? { ...item, productId: String(product.id), unit_price: priceAfterAdd(item.unit_price, product.price, isSaleLike, Boolean(item.productId)), typedName: '', autoFilled: false }
         : item)));
     } else {
       itemId = lineForProduct(product).item.id;
@@ -2603,8 +2603,8 @@ export default function InvoicesPage() {
                           onChange={(_productId, newProduct, how) => pickLineProduct(item.id, newProduct, how === 'typed')}
                           onQueryChange={(text) => setTypedName(item.id, text)}
                           onLeaveUnpicked={(text) => void checkTypedName(item.id, text)}
-                          /* "Pick one: …" is one line under the box on a phone; the list opens below it. */
-                          listOffset={typedNotice?.problem.kind === 'item-ambiguous' ? 26 : 0}
+                          /* "Pick one: …" is a 44px button under the box (4px gap); the list opens below it. */
+                          listOffset={typedNotice?.problem.kind === 'item-ambiguous' ? 48 : 0}
                           onCreateNew={(name) => openProductCreateFromLine(name, item.id, sheetPriceFromLine(item, isSaleLike))}
                           noun="item"
                           placeholder="Search or add an item"
