@@ -387,10 +387,16 @@ def get_company_profile(
     current_user: User = Depends(get_current_user),
     requested_company_id: int | None = Depends(get_requested_company_id),
 ):
-    # Single tenant has always ignored X-Company-Id here, and a stale header
-    # must not end in the blank-company fallback below. Shared hosting honours
-    # it so an MCP grant bound to one company reads that company's profile.
-    if not settings.is_shared_hosting:
+    # Resolve the company exactly as PUT does, so the profile a form shows is the
+    # one a save writes to. Shared hosting answers 403 for a company the user is
+    # not a member of. Single tenant has always tolerated a stale header, which
+    # must not end in a 404 or the blank-company fallback below: an id that
+    # matches no company is ignored and the stored company is read instead.
+    if (
+        requested_company_id is not None
+        and not settings.is_shared_hosting
+        and db.query(CompanyProfile.id).filter(CompanyProfile.id == requested_company_id).first() is None
+    ):
         requested_company_id = None
     try:
         company = get_active_company(

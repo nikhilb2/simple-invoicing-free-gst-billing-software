@@ -446,3 +446,47 @@ def test_new_company_starts_with_one_cash_account(client, db_session: Session):
         assert len(again.json()) == 1
     finally:
         _restore_user_override(old_override)
+
+
+def test_company_profile_get_and_put_follow_the_company_header(client, db_session: Session):
+    """#1306: GET read the stored company while PUT honoured X-Company-Id."""
+    user = _ensure_admin_user(db_session)
+    old_override = _with_persistent_user_override()
+    try:
+        company_a = _create_company(client, "Header A")
+        company_b = _create_company(client, "Header B")
+        # Another device left B as the stored company.
+        assert client.post(f"/api/company/select/{company_b}").status_code == 200
+        db_session.refresh(user)
+        assert user.active_company_id == company_b
+
+        got = client.get("/api/company/", headers=_headers(company_a))
+        assert got.status_code == 200, got.text
+        assert got.json()["id"] == company_a
+
+        # Store B again, then PUT with A's header: it must write A.
+        assert client.post(f"/api/company/select/{company_b}").status_code == 200
+        payload = {**_company_payload("Header A"), "phone_number": "9000000001"}
+        put = client.put("/api/company/", headers=_headers(company_a), json=payload)
+        assert put.status_code == 200, put.text
+        assert put.json()["id"] == company_a
+
+        # B is untouched.
+        b = client.get("/api/company/", headers=_headers(company_b)).json()
+        assert b["id"] == company_b and b["name"] == "Header B" and b["phone_number"] != "9000000001"
+    finally:
+        _restore_user_override(old_override)
+
+
+def test_company_profile_get_ignores_an_unknown_company_header(client, db_session: Session):
+    _ensure_admin_user(db_session)
+    old_override = _with_persistent_user_override()
+    try:
+        company_a = _create_company(client, "Stored A")
+        assert client.post(f"/api/company/select/{company_a}").status_code == 200
+        got = client.get("/api/company/", headers=_headers(company_a + 1000))
+        assert got.status_code == 200, got.text
+        assert got.json()["id"] == company_a
+        assert got.json()["name"] == "Stored A"
+    finally:
+        _restore_user_override(old_override)
