@@ -195,6 +195,7 @@ export function addItemButtonLabel(name: string): string {
 
 /** Under the item box, and in the bar, when the typed name is part of several saved items. */
 export function ambiguousItemMessage(name: string, count: number): string {
+  if (count === 1) return `1 item matches “${shortItemName(name)}”. Pick it from the list.`;
   return `Pick one: ${count} items match “${shortItemName(name)}”.`;
 }
 

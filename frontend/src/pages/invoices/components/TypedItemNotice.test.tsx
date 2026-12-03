@@ -40,9 +40,15 @@ describe('TypedItemNotice', () => {
   it('says "Pick one" with no add button when several items match', () => {
     const html = render({ tone: 'hint', problem: { kind: 'item-ambiguous', name: 'Rice', count: 2 } });
     expect(html).toContain('Pick one: 2 items match “Rice”.');
-    expect(html).not.toContain('line-item__fix');
-    /* A button, so the keyboard reaches it too (Vikram's review). */
-    expect(html).toContain('<button type="button" class="line-item__pick-one">Pick one');
+    expect(html).not.toContain('as a new item');
+    /* A button like Add, so the keyboard reaches it too (Naina's must, Vikram's review). */
+    expect(html).toContain('<button type="button" class="link-button link-button--tap line-item__fix line-item__pick-one">Pick one');
+  });
+
+  it('says "1 item matches" when the name is part of just one item', () => {
+    const html = render({ tone: 'hint', problem: { kind: 'item-ambiguous', name: 'Toor', count: 1 } });
+    expect(html).toContain('1 item matches “Toor”. Pick it from the list.');
+    expect(html).not.toContain('as a new item');
     expect(html).toContain('role="status"');
   });
 

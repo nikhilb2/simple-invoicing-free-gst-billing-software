@@ -36,8 +36,8 @@ describe('matchTypedItem', () => {
     expect(matchTypedItem('atta 10kg', products)).toEqual({ kind: 'several', count: 2 });
   });
 
-  it('treats a part of only one item as not saved: "Toor" is a new name', () => {
-    expect(matchTypedItem('Toor', products)).toEqual({ kind: 'none' });
+  it('treats a part of only one item as that item to pick, not a new name: "Toor"', () => {
+    expect(matchTypedItem('Toor', products)).toEqual({ kind: 'several', count: 1 });
   });
 
   it('counts an item once when it comes from both the server and the loaded list', () => {

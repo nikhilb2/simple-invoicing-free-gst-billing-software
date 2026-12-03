@@ -7,7 +7,9 @@
  * - `exact`: one saved item's name or SKU is the typed text (trimmed, any
  *   case), or the text is the box's own label for it, `Name (SKU)`.
  * - `several`: two or more items match exactly, or none does exactly and the
- *   text is part of two or more (name or SKU), as the list filters them.
+ *   text is part of one or more (name or SKU), as the list filters them. A
+ *   part of just one item ("Toor" for "Toor Dal 1kg") most likely means it, so
+ *   it is not offered as a new name (Naina, #1298); count is then 1.
  * - `none`: nothing to pick, so the name isn't saved yet.
  */
 export type MatchableProduct = { id: number; name: string; sku: string };
@@ -38,7 +40,7 @@ export function matchTypedItem<P extends MatchableProduct>(text: string, product
   if (exact.length === 1) return { kind: 'exact', product: exact[0] };
   if (exact.length > 1) return { kind: 'several', count: exact.length };
   const containing = productsContaining(typed, products);
-  return containing.length >= 2 ? { kind: 'several', count: containing.length } : { kind: 'none' };
+  return containing.length >= 1 ? { kind: 'several', count: containing.length } : { kind: 'none' };
 }
 
 /** Names over 40 characters are cut to 40 and "…" in the line's text and button (the sheet gets the full name). */

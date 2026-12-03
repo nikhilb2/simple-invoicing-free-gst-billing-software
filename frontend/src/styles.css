@@ -10681,17 +10681,6 @@ a.ledger-chip:focus-visible {
 /* A typed item name's "Add … as a new item" (#1297) is the same size as a grey
    hint and as the red error, so it does not jump when the hint turns red. */
 .field-hint.line-item__error--rich > .line-item__fix { font-size: 0.95rem; }
-/* "Pick one: 2 items match …" opens the list on the matches. */
-.line-item__pick-one {
-  /* A button for the keyboard, drawn as the line's text. */
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
 .composer-line--qty-help > .line-item__error--price { grid-row: 5; }
 
 @container composer-lines (min-width: 760px) {

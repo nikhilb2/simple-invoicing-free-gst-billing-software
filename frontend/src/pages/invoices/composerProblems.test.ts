@@ -274,6 +274,7 @@ describe('a name typed on a line and not picked (#1297)', () => {
     expect(unsavedItemMessage('Basmati Rice 5kg')).toBe('“Basmati Rice 5kg” isn\'t saved as an item yet.');
     expect(addItemButtonLabel('Basmati Rice 5kg')).toBe('Add “Basmati Rice 5kg” as a new item');
     expect(ambiguousItemMessage('Rice', 2)).toBe('Pick one: 2 items match “Rice”.');
+    expect(ambiguousItemMessage('Toor', 1)).toBe('1 item matches “Toor”. Pick it from the list.');
   });
 
   it('names the one unsaved line in the bar', () => {

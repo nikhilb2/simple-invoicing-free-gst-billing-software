@@ -259,7 +259,7 @@ export default function InvoicesPage() {
   /** What the page found for the name each line's item box was left with (#1297), by line id. */
   const [itemChecks, setItemChecks] = useState<Record<number, TypedItemCheck>>({});
   /** One server search per typed name, for a catalogue the page only partly loaded (#1297). */
-  const itemLookupsRef = useRef(new Map<string, Promise<Product[]>>());
+  const itemLookupsRef = useRef(new Map<string, Promise<Product[] | null>>());
   const [pickerItemId, setPickerItemId] = useState<number | null>(null);
   /** Tracked lines a submit attempt found empty, so the block is stated where
    *  the fix is rather than in a toast at the top of the page. */
@@ -816,14 +816,15 @@ export default function InvoicesPage() {
   /** The composer loads one page of 500 products, so a longer catalogue may hold a name it does not have. */
   const productsMayBePartial = products.length >= 500;
 
-  function lookUpItemName(name: string): Promise<Product[]> {
+  /** Null when the search failed: then the line says nothing rather than guess "isn't saved". */
+  function lookUpItemName(name: string): Promise<Product[] | null> {
     const key = name.trim().toLowerCase();
     let lookup = itemLookupsRef.current.get(key);
     if (!lookup) {
       lookup = api.get<{ items: Product[] }>('/products/', { params: { page: 1, page_size: 30, search: name.trim() } })
         .then((res) => res.data.items)
         /* A failed search is not "none": it is asked again next time. */
-        .catch(() => { itemLookupsRef.current.delete(key); return []; });
+        .catch(() => { itemLookupsRef.current.delete(key); return null; });
       itemLookupsRef.current.set(key, lookup);
     }
     return lookup;
@@ -844,6 +845,7 @@ export default function InvoicesPage() {
       setItemChecks((current) => ({ ...current, [itemId]: { name, result: 'pending' } }));
       const found = await lookUpItemName(name);
       if (!stillTyped()) return;
+      if (found === null) { forgetItemCheck(itemId); return; }
       match = matchTypedItem(name, [...found, ...products]);
     }
     if (match.kind === 'exact') {
