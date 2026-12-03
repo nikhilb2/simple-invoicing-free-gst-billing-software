@@ -519,8 +519,15 @@ def _optimize_logo_image(data: str, mime_type: str) -> tuple[str, str]:
         raw_bytes = base64.b64decode(data)
         img = Image.open(io.BytesIO(raw_bytes))
 
-        # Convert RGBA/P to RGB for JPEG output
-        if img.mode in ("RGBA", "P"):
+        # JPEG has no alpha. Convert alpha images by pasting them on white, so transparent
+        # areas print white instead of the black that dropping the alpha channel leaves.
+        has_alpha = img.mode in ("RGBA", "LA", "PA") or (img.mode in ("P", "L", "RGB") and "transparency" in img.info)
+        if has_alpha:
+            rgba = img.convert("RGBA")
+            flattened = Image.new("RGB", rgba.size, (255, 255, 255))
+            flattened.paste(rgba, mask=rgba.getchannel("A"))
+            img = flattened
+        elif img.mode not in ("RGB", "L", "CMYK"):
             img = img.convert("RGB")
 
         # Resize down if larger than max dimensions

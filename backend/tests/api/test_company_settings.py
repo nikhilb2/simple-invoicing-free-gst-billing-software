@@ -626,3 +626,71 @@ def test_a_bad_gstin_is_still_refused_when_one_is_given(client, db_session):
         assert response.status_code == 422, response.text
     finally:
         _restore_user_override(old_override)
+
+
+def _png_b64(image) -> str:
+    import io
+
+    buf = io.BytesIO()
+    image.save(buf, format="PNG")
+    return base64.b64encode(buf.getvalue()).decode()
+
+
+def _stored_logo_pixels(client, image, points):
+    """Upload `image` as the logo and return the stored JPEG's RGB pixels at `points`."""
+    import io
+
+    from PIL import Image
+
+    resp = client.put("/api/company/logo", json={"data": _png_b64(image), "mime_type": "image/png"})
+    assert resp.status_code == 200, resp.text
+    stored = Image.open(io.BytesIO(base64.b64decode(resp.json()["logo_data"]))).convert("RGB")
+    return [stored.getpixel(point) for point in points]
+
+
+class TestLogoTransparency:
+    """A transparent background is stored white, not black (the alpha channel used to be dropped)."""
+
+    def _check(self, client, image):
+        old_override = _with_persistent_user_override()
+        try:
+            _create_company(client, "Transparent Logo Co")
+            transparent, dark = _stored_logo_pixels(client, image, [(2, 2), (30, 30)])
+            assert min(transparent) > 235, transparent  # was black
+            assert max(dark) < 60, dark  # the opaque dark mark is kept
+        finally:
+            _restore_user_override(old_override)
+
+    def test_rgba_png(self, client, db_session):
+        from PIL import Image, ImageDraw
+
+        image = Image.new("RGBA", (40, 40), (0, 0, 0, 0))
+        ImageDraw.Draw(image).rectangle((20, 20, 39, 39), fill=(10, 10, 10, 255))
+        self._check(client, image)
+
+    def test_grey_with_alpha_png(self, client, db_session):
+        from PIL import Image, ImageDraw
+
+        image = Image.new("LA", (40, 40), (0, 0))
+        ImageDraw.Draw(image).rectangle((20, 20, 39, 39), fill=(10, 255))
+        self._check(client, image)
+
+    def test_palette_png_with_transparency(self, client, db_session):
+        from PIL import Image, ImageDraw
+
+        rgba = Image.new("RGBA", (40, 40), (0, 0, 0, 0))
+        ImageDraw.Draw(rgba).rectangle((20, 20, 39, 39), fill=(10, 10, 10, 255))
+        palette = rgba.convert("P", palette=Image.ADAPTIVE)
+        palette.info["transparency"] = palette.getpixel((2, 2))
+        self._check(client, palette)
+
+    def test_opaque_logo_is_unchanged_in_colour(self, client, db_session):
+        from PIL import Image
+
+        old_override = _with_persistent_user_override()
+        try:
+            _create_company(client, "Opaque Logo Co")
+            (pixel,) = _stored_logo_pixels(client, Image.new("RGB", (40, 40), (200, 30, 30)), [(10, 10)])
+            assert pixel[0] > 180 and pixel[1] < 60 and pixel[2] < 60, pixel
+        finally:
+            _restore_user_override(old_override)
