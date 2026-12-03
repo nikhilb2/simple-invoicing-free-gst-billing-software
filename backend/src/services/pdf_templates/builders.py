@@ -1,5 +1,6 @@
 """Helper functions for PDF template building."""
 
+import re
 from html import escape
 from decimal import Decimal, ROUND_HALF_UP
 
@@ -25,6 +26,36 @@ def _money(value: Decimal) -> Decimal:
 def _e(text: str | None) -> str:
     """Escape HTML special characters."""
     return escape(text or "")
+
+
+# A list marker the owner typed at the start of a term: "1.", "10)", "(1)", "iv)", "१.", "-", "•".
+# It counts only when a space or tab follows, so "1.5 kg", "-5% off" and "2024. Goods" stay.
+_TYPED_MARKER = re.compile(
+    r"^(?:\(?(?:\d{1,3}|[\u0966-\u096f]{1,3}|[ivx]{1,4})\)|(?:\d{1,3}|[\u0966-\u096f]{1,3}|[ivx]{1,4})[.)]|[-\u2022*\u2013])[ \t]+"
+)
+_SERIAL = re.compile(r"^(\d+\. )(.*)$")
+
+
+def terms_lines(snapshot: str | None) -> list[str]:
+    """The lines of a saved terms snapshot ("<serial>. <term>" per line) as the bill prints them.
+
+    Keeps the serial the app added and drops one list marker the owner typed
+    inside the term, so "1. 1. Goods" prints as "1. Goods". Blank lines, and a
+    term that was only a marker, are skipped. Nothing saved is changed.
+    """
+    lines: list[str] = []
+    for line in (snapshot or "").split("\n"):
+        if not line.strip():
+            continue
+        match = _SERIAL.match(line)
+        if match:
+            serial, term = match.groups()
+            term = _TYPED_MARKER.sub("", term, count=1)
+            if not term.strip():
+                continue
+            line = serial + term
+        lines.append(line)
+    return lines
 
 
 def _address_html(address: str | None) -> str:
