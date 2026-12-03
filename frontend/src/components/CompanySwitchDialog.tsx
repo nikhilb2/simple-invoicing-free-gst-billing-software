@@ -219,9 +219,12 @@ function PendingCompanySwitch({ pending }: { pending: CompanySwitch }) {
 
   // A further switch while the dialog is up updates the names in place: the
   // last ones stay on screen while the new company's name is fetched.
-  const shown = useRef<CompanySwitchNames | null>(null);
-  const names = fromCache ?? (fetched?.key === key ? fetched.names : null) ?? shown.current;
-  shown.current = names;
+  const [shown, setShown] = useState<CompanySwitchNames | null>(null);
+  const current = fromCache ?? (fetched?.key === key ? fetched.names : null);
+  if (current && (current.oldName !== shown?.oldName || current.newName !== shown?.newName)) {
+    setShown(current);
+  }
+  const names = current ?? shown;
   if (!names) return null;
   return <OpenCompanySwitchDialog pending={pending} names={names} />;
 }
