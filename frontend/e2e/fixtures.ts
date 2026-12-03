@@ -247,12 +247,17 @@ const NAV_SECTION_BY_HREF: Record<string, string> = {
 };
 
 /**
- * Helper: expand a sidebar section, unless it is already the open one.
+ * Helper: make a sidebar section's pages visible, unless they already are.
  *
- * The rail is an accordion — exactly one section is expanded at a time and a
- * closed section's children are not rendered at all — so the toggle is only
- * clicked when it reports itself collapsed. Clicking unconditionally would
- * close a section that was already open.
+ * The rail is an accordion: exactly one section is expanded at a time and a
+ * closed section's children are not rendered at all. Since #1280 a section
+ * header only toggles when it is the section of the current page; any other
+ * header opens that section's first page (and closes the phone drawer), and
+ * the route change then expands the section. So this helper may navigate:
+ * after it returns you can be on the section's first page, not where you were.
+ *
+ * On a phone the header tap closes the drawer, so the drawer is reopened
+ * until the section's pages are on screen in an open drawer.
  *
  * Expanded-rail only: in collapsed (`.app-shell--rail`) mode a section row is
  * a plain link and there is no disclosure button to press. On mobile, open the
@@ -263,7 +268,8 @@ export async function openSidebarSection(page: Page, sectionId: string) {
     `.sidebar__section-toggle[aria-controls="nav-section-${sectionId}"]`,
   );
   const items = page.locator(`#nav-section-${sectionId}`);
-  await expect(toggle).toBeVisible();
+  const sidebar = page.locator('.sidebar');
+  const drawerToggle = page.locator('.sidebar-toggle');
 
   // Wrapped in toPass rather than read once: arriving on a route auto-opens
   // *that* route's section, which can land a beat after the navigation that
@@ -271,10 +277,19 @@ export async function openSidebarSection(page: Page, sectionId: string) {
   // of the pre-effect DOM, and the section would then be re-closed under us.
   // toPass retries the whole read-and-click, so it converges instead.
   await expect(async () => {
+    // Phone layout: the drawer is closed after a header tap navigated.
+    const isPhone = await drawerToggle.isVisible();
+    const drawerOpen = async () => /\bsidebar--open\b/.test((await sidebar.getAttribute('class')) ?? '');
+    if (isPhone && !(await drawerOpen())) {
+      await drawerToggle.click();
+      await expect(sidebar).toHaveClass(/sidebar--open/, { timeout: 1_000 });
+    }
+    await expect(toggle).toBeVisible({ timeout: 1_000 });
     if ((await toggle.getAttribute('aria-expanded')) !== 'true') {
       await toggle.click();
     }
     await expect(items).toBeVisible({ timeout: 1_000 });
+    if (isPhone) await expect(sidebar).toHaveClass(/sidebar--open/, { timeout: 500 });
   }).toPass({ timeout: 10_000 });
 }
 
@@ -287,7 +302,8 @@ export async function openSidebarSection(page: Page, sectionId: string) {
  * the *destination's* section — so which links exist depends on where the test
  * happens to be, which is exactly the sort of implicit state a spec shouldn't
  * carry. Scoped to `.sidebar` so an in-page link to the same route can't be
- * clicked by accident.
+ * clicked by accident. Opening the section may pass through its first page
+ * (see openSidebarSection); the leaf click then lands on `href`.
  */
 export async function clickNavLink(page: Page, href: string) {
   const sectionId = NAV_SECTION_BY_HREF[href];

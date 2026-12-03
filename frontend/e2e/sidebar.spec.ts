@@ -127,7 +127,10 @@ test.describe('Sidebar sections', () => {
     await expect(catalogue).toHaveAttribute('aria-expanded', 'false');
     await expect(page.locator('#nav-section-catalogue')).toBeHidden();
 
+    // From Overview, Catalogue isn't the current section, so its header
+    // opens the section's first page (#1280), which expands it.
     await catalogue.click();
+    await expect(page).toHaveURL('/catalogue');
     await expect(catalogue).toHaveAttribute('aria-expanded', 'true');
     await expect(
       page.locator('#nav-section-catalogue a.sidebar__link--child[href="/catalogue"]'),
@@ -148,7 +151,9 @@ test.describe('Sidebar sections', () => {
     // rail to roughly ten rows however many pages get added to a section.
     await expect(toggle(page, 'sales')).toHaveAttribute('aria-expanded', 'true');
 
+    // Reports isn't the current section, so its header opens its first page.
     await toggle(page, 'reports').click();
+    await expect(page).toHaveURL('/analytics');
 
     await expect(toggle(page, 'reports')).toHaveAttribute('aria-expanded', 'true');
     await expect(toggle(page, 'sales')).toHaveAttribute('aria-expanded', 'false');
@@ -169,10 +174,15 @@ test.describe('Sidebar sections', () => {
   });
 
   test('the open section survives a reload', async ({ authedPage: page }) => {
-    // Opened by hand while sitting on '/', which owns no section — so this
-    // asserts the persisted choice, not the route auto-opening it again.
+    // The Marketplace header opens its first page (#1280), which expands the
+    // section. Going back to '/', which owns no section, leaves it open; the
+    // reload there then asserts the persisted choice, not the route
+    // auto-opening it again.
     await openSidebarSection(page, 'marketplace');
+    await expect(page).toHaveURL('/marketplace');
+    await page.locator('.sidebar').getByRole('link', { name: 'Overview', exact: true }).click();
     await expect(page).toHaveURL('/');
+    await expect(toggle(page, 'marketplace')).toHaveAttribute('aria-expanded', 'true');
 
     await page.reload();
     await expect(toggle(page, 'marketplace')).toHaveAttribute('aria-expanded', 'true');

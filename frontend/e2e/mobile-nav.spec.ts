@@ -50,7 +50,10 @@ test.describe('Mobile nav drawer', () => {
     await page.click('.sidebar-toggle');
     await expect(page.locator('.sidebar').getByText('Products & Stock')).toHaveCount(0);
 
+    // The Catalogue header opens /catalogue and closes the drawer (#1280);
+    // openSidebarSection reopens it, now with the section expanded.
     await openSidebarSection(page, 'catalogue');
+    await expect(page).toHaveURL('/catalogue');
     const sidebar = page.locator('.sidebar');
     // Two children, not four: Products, Inventory and Products & Inventory
     // were three views of one record and are now one entry.
@@ -66,7 +69,9 @@ test.describe('Mobile nav drawer', () => {
     await page.click('.sidebar-toggle');
     await expect(page.locator('.sidebar')).toHaveClass(/sidebar--open/);
     // Products & Stock sits under the catalogue section, so the tap has to
-    // disclose it first — clickNavLink does that, and the leaf closes the drawer.
+    // disclose it first. Since #1280 the Catalogue header itself opens
+    // /catalogue and closes the drawer; clickNavLink reopens the drawer and
+    // taps the leaf, which closes it again.
     await clickNavLink(page, '/catalogue');
     await expect(page.locator('.sidebar')).not.toHaveClass(/sidebar--open/);
     await expect(page.locator('h1')).toContainText('Products & Stock', {
