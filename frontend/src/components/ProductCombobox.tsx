@@ -39,9 +39,16 @@ type ProductComboboxProps = {
   placeholder?: string;
 };
 
+function productLabelWithSku(product: Product): string {
+  return `${product.name} (${product.sku})`;
+}
+
 export default function ProductCombobox({ id, products, value, onChange, onQueryChange, onLeaveUnpicked, listOffset = 0, onClear, onCreateNew, noun = 'product', required, placeholder = 'Search by name or SKU…' }: ProductComboboxProps) {
-  const selectedProduct = products.find((p) => String(p.id) === value);
-  const [query, setQuery] = useState(selectedProduct ? `${selectedProduct.name} (${selectedProduct.sku})` : '');
+  // A selection from server search can be outside the initial product list.
+  const [pickedProduct, setPickedProduct] = useState<Product>();
+  const selectedProduct = products.find((p) => String(p.id) === value)
+    ?? (pickedProduct && String(pickedProduct.id) === value ? pickedProduct : undefined);
+  const [query, setQuery] = useState(selectedProduct?.name ?? '');
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [searching, setSearching] = useState(false);
@@ -59,10 +66,10 @@ export default function ProductCombobox({ id, products, value, onChange, onQuery
   // form resetting after an invoice is saved, which keeps the same line id).
   const previousValue = useRef(value);
   useEffect(() => {
-    const next = labelForValueChange(previousValue.current, value, products.find((prod) => String(prod.id) === value));
+    const next = labelForValueChange(previousValue.current, value, selectedProduct);
     previousValue.current = value;
     if (next !== null) setQuery(next);
-  }, [value, products]);
+  }, [value, selectedProduct]);
 
   // Typed text is not a selection. Without this, `required` passes as soon as
   // the box holds any text, and the line is submitted with no product.
@@ -150,7 +157,8 @@ export default function ProductCombobox({ id, products, value, onChange, onQuery
 
   function handleSelect(product: Product, how: 'list' | 'typed' = 'list') {
     latestRequest.current += 1;
-    setQuery(`${product.name} (${product.sku})`);
+    setPickedProduct(product);
+    setQuery(product.name);
     setOpen(false);
     setActiveIndex(-1);
     setSearching(false);
@@ -187,8 +195,7 @@ export default function ProductCombobox({ id, products, value, onChange, onQuery
       setActiveIndex(-1);
       setSearching(false);
       setServerResults(null);
-      const p = products.find((prod) => String(prod.id) === value);
-      if (p) { setQuery(`${p.name} (${p.sku})`); setTyped(false); }
+      if (selectedProduct) { setQuery(selectedProduct.name); setTyped(false); }
     }
   }
 
@@ -208,18 +215,17 @@ export default function ProductCombobox({ id, products, value, onChange, onQuery
         setOpen(false);
         setSearching(false);
         setServerResults(null);
-        const p = products.find((prod) => String(prod.id) === value);
-        if (p) { setQuery(`${p.name} (${p.sku})`); setTyped(false); }
+        if (selectedProduct) { setQuery(selectedProduct.name); setTyped(false); }
       }
     }
     document.addEventListener('mousedown', handleOutside);
     return () => document.removeEventListener('mousedown', handleOutside);
-  }, [value, products]);
+  }, [selectedProduct]);
 
   /* A box left with typed text (not a picked item's label) opens on the items
      that match it, not on every product (#1297, as #1252 for the customer box). */
   function handleFocus() {
-    const filter = filtersOnFocus(query, selectedProduct ? `${selectedProduct.name} (${selectedProduct.sku})` : null);
+    const filter = filtersOnFocus(query, selectedProduct?.name ?? null);
     setOpen(true);
     setSearching(filter);
     setTyped(false);
@@ -234,6 +240,7 @@ export default function ProductCombobox({ id, products, value, onChange, onQuery
 
   function handleClear() {
     latestRequest.current += 1;
+    setPickedProduct(undefined);
     setQuery('');
     setOpen(false);
     setSearching(false);
@@ -271,6 +278,7 @@ export default function ProductCombobox({ id, products, value, onChange, onQuery
         aria-controls={listboxId}
         aria-activedescendant={activeIndex >= 0 ? `${id}-option-${activeIndex}` : undefined}
         value={query}
+        title={selectedProduct && query === selectedProduct.name ? productLabelWithSku(selectedProduct) : undefined}
         onChange={handleInputChange}
         onFocus={handleFocus}
         onKeyDown={handleKeyDown}

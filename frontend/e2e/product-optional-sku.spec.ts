@@ -113,11 +113,13 @@ test.describe('Optional SKU and More options', () => {
     await expect(modal.locator('#modal-product-sku')).not.toHaveAttribute('required', '');
     await modal.locator('#modal-product-price').fill('20');
     await modal.locator('#modal-product-gst-rate').selectOption('5');
+    await modal.getByRole('checkbox', { name: 'Maintain inventory for this product' }).check();
     await modal.locator('#modal-product-opening-stock').fill('5');
     await modal.getByRole('button', { name: 'Save product' }).click();
 
     await expectSuccess(page, 'Product created and added to the invoice.');
     const productInputId = (await page.locator('[id^="invoice-product-"]').first().getAttribute('id')) || 'invoice-product-1';
-    await expect(page.locator(`#${productInputId}`)).toHaveValue(`${name} (QUICK-CHAI-${tag})`);
+    await expect(page.locator(`#${productInputId}`)).toHaveValue(name);
+    await expect(page.locator(`#${productInputId}`)).toHaveAttribute('title', `${name} (QUICK-CHAI-${tag})`);
   });
 });
