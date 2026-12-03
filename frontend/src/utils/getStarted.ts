@@ -38,6 +38,19 @@ export function hasComposerDocumentParam(params: Pick<URLSearchParams, 'has'>): 
 }
 
 /**
+ * URL params that copy a saved bill (#1242). A copied or repeated sales bill is
+ * still a new bill, so it keeps the "Bill type" row like a plain new invoice.
+ */
+export const COPY_DOCUMENT_PARAMS = ['duplicate', 'repeat'] as const;
+
+/** Whether the URL picks the bill's type, which shows the dropdown instead of the row. */
+export function urlPicksBillType(params: Pick<URLSearchParams, 'has'>): boolean {
+  return COMPOSER_DOCUMENT_PARAMS.some(
+    (key) => params.has(key) && !(COPY_DOCUMENT_PARAMS as readonly string[]).includes(key),
+  );
+}
+
+/**
  * Whether the composer shows the "Bill type: Sales invoice / Change" row in
  * place of the Voucher type dropdown. First shown on a first run (#1134), now
  * for every plain new sales invoice (#1214): a URL that picks a document, a
