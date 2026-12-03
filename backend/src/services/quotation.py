@@ -928,11 +928,16 @@ def close_after_invoice_restored(quotation: Quotation | None) -> None:
 
     The exception is a quotation whose ledger was deleted: deleting a ledger cancels its
     documents for good (#1050), and the invoice may since have moved to another ledger,
-    so its own ledger check does not cover this one. The quotation stays cancelled.
+    so its own ledger check does not cover this one. A cancelled quotation stays cancelled.
+    A quotation that is still open or converted is not skipped, whatever its ledger.
     """
     if quotation is None:
         return
-    if quotation.ledger is not None and quotation.ledger.deleted_at is not None:
+    if (
+        quotation.status == STATUS_CANCELLED
+        and quotation.ledger is not None
+        and quotation.ledger.deleted_at is not None
+    ):
         return
     quotation.status = STATUS_CONVERTED
     quotation.declined_at = None
