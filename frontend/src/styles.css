@@ -907,6 +907,20 @@ input[type='radio'] {
   font-size: 0.82rem;
 }
 
+/* A message that takes the user to its field when clicked (#1252). */
+.field-error--clickable { cursor: pointer; }
+
+/* A fix inside a field error: same size as the message, bold. On a phone it
+   wraps to its own line, with a 44px tap target. */
+.field-error .field-error__fix {
+  font-size: inherit;
+  font-weight: 700;
+  text-align: left;
+}
+@media (max-width: 767px) {
+  .field-error .field-error__fix { display: flex; min-height: 44px; }
+}
+
 /* An invoice line's messages, as their own row under the line's fields. */
 .line-item__errors {
   grid-column: 1 / -1;

@@ -100,6 +100,8 @@ import { lineDroppedOnSave, lineEnterAction, lineEnterField, linesToSave } from 
 import { LineDetailsToggle, MORE_OPTIONS_ID, MoreOptionsToggle, PlaceOfSupplyLine, PricesIncludeGstNote } from './components/ComposerDisclosures';
 import { FieldError, useFormFieldErrors } from '../../hooks/useFormFieldErrors';
 import { matchTypedItem } from '../../components/typedItemMatch';
+import { customerProblem, matchTypedLedger, type LedgerLookup } from '../../utils/typedLedgerMatch';
+import CustomerNotice from './components/CustomerNotice';
 import { autoPickedPrice, itemNotice, itemProblem, nextUnsavedLineId, recheckTypedLines, sheetPriceFromLine, type TypedItemCheck } from './typedItem';
 import TypedItemNotice from './components/TypedItemNotice';
 import { createItem, lineDiscountType, type InvoiceFormItem } from './types';
@@ -858,6 +860,69 @@ export default function InvoicesPage() {
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // A name typed into the Customer box and not picked (#1252)
+  // ---------------------------------------------------------------------------
+
+  /** The text in the Customer box while no customer is picked, and what the server said about it. */
+  const [customerText, setCustomerText] = useState('');
+  const customerTextRef = useRef('');
+  const [ledgerLookup, setLedgerLookup] = useState<LedgerLookup<Ledger>>();
+  const ledgerLookupsRef = useRef(new Map<string, Promise<Ledger[] | null>>());
+  const [customerFocus, setCustomerFocus] = useState({ id: 0, open: false });
+
+  /** The composer loads one page of 500 ledgers, so a longer list may hold a name it does not have. */
+  const ledgersMayBePartial = ledgers.length >= 500;
+
+  function changeCustomerText(text: string) {
+    customerTextRef.current = text;
+    setCustomerText(text);
+    /* The message was about the old text. */
+    fieldErrors.dismiss('invoice-ledger');
+  }
+
+  /** Null when the search failed: then the box says nothing rather than guess "isn't saved". */
+  function lookUpLedgerName(name: string): Promise<Ledger[] | null> {
+    const key = name.trim().toLowerCase();
+    let lookup = ledgerLookupsRef.current.get(key);
+    if (!lookup) {
+      lookup = api.get<{ items: Ledger[] }>('/ledgers/', { params: { page: 1, page_size: 30, search: name.trim() } })
+        .then((res) => res.data.items)
+        .catch(() => { ledgerLookupsRef.current.delete(key); return null; });
+      ledgerLookupsRef.current.set(key, lookup);
+    }
+    return lookup;
+  }
+
+  function pickCustomer(ledger: Ledger) {
+    setLedgers((current) => (current.some((entry) => entry.id === ledger.id) ? current : [...current, ledger]));
+    customerTextRef.current = '';
+    setCustomerText('');
+    setSelectedLedgerId(String(ledger.id));
+  }
+
+  /**
+   * The box was left holding a name, or Create invoice was pressed with one: an
+   * exact name is picked. With a partly loaded list and no match, the server is
+   * asked once first, and nothing is said about the name until it answers.
+   */
+  async function checkTypedCustomer(text: string) {
+    const name = text.trim();
+    if (!name || useInvoiceComposerStore.getState().selectedLedgerId) return;
+    let match = matchTypedLedger(name, ledgers);
+    if (match.kind === 'none' && ledgersMayBePartial) {
+      setLedgerLookup({ name, found: null });
+      const found = await lookUpLedgerName(name);
+      if (customerTextRef.current.trim() !== name || useInvoiceComposerStore.getState().selectedLedgerId) return;
+      if (found === null) { setLedgerLookup(undefined); return; }
+      setLedgerLookup({ name, found });
+      match = matchTypedLedger(name, [...found, ...ledgers]);
+    }
+    if (match.kind === 'exact') pickCustomer(match.ledger);
+  }
+
+  const customerIssue = customerProblem(selectedLedgerId, customerText, ledgers, ledgerLookup, ledgersMayBePartial);
+
   function lineItemProblem(item: InvoiceFormItem) {
     return itemProblem(item.productId, item.typedName, itemChecks[item.id]);
   }
@@ -945,7 +1010,13 @@ export default function InvoicesPage() {
      (#1100). It is worked out from the state on each render, so fixing a field
      moves the strip on to the next problem, and the strip goes with the last. */
   const submitProblems: ComposerProblem[] = [];
-  if (fieldErrors.errors['invoice-ledger']) submitProblems.push({ kind: 'customer' });
+  if (fieldErrors.errors['invoice-ledger']) {
+    submitProblems.push(customerIssue?.kind === 'customer-unsaved'
+      ? { kind: 'customer-unsaved', name: customerIssue.name }
+      : customerIssue?.kind === 'customer-ambiguous'
+        ? { kind: 'customer-ambiguous', name: customerIssue.name, count: customerIssue.count }
+        : { kind: 'customer' });
+  }
   items.forEach((item, index) => {
     LINE_FIELDS.forEach((field) => {
       const kind = shownLineProblem(item, field);
@@ -993,6 +1064,9 @@ export default function InvoicesPage() {
     if (!window.matchMedia('(pointer: fine)').matches) return;
     if (serialLine) {
       first.querySelector<HTMLInputElement>('input[id$="-serial-input"]')?.focus({ preventScroll: true });
+    } else if (first.id === 'invoice-ledger') {
+      /* Focus without the list, which would cover the message (#1252). */
+      setCustomerFocus((current) => ({ id: current.id + 1, open: false }));
     } else if (first.getAttribute('role') !== 'combobox' || first.dataset.focusOnError) {
       first.focus({ preventScroll: true });
     }
@@ -1761,6 +1835,19 @@ export default function InvoicesPage() {
   async function handleSubmitInvoice(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
+    /* A name typed in the Customer box and not picked (#1252): an exact saved
+       name is picked first, and the save runs again once it is. Any other is
+       checked now (the box may not have been left, say with Ctrl+S). */
+    if (!selectedLedgerId && customerText.trim() !== '') {
+      const customerMatch = matchTypedLedger(customerText, ledgers);
+      if (customerMatch.kind === 'exact') {
+        pickCustomer(customerMatch.ledger);
+        window.setTimeout(() => composerFormRef.current?.requestSubmit(), 0);
+        return;
+      }
+      void checkTypedCustomer(customerText);
+    }
+
     /* A name typed on a line and not picked (#1297): one that is exactly a saved
        item's name or SKU is picked first, and the save runs again once the line
        has it. Any other is checked now, so its line says why (the box may not
@@ -2327,9 +2414,21 @@ export default function InvoicesPage() {
                   noun={counterparty.noun}
                   emptyHint={counterparty.firstHint}
                   focusOnce={focusCustomer}
+                  focusRequest={customerFocus}
+                  onTextChange={changeCustomerText}
+                  onLeaveUnpicked={(text) => void checkTypedCustomer(text)}
                 />
                 {selectedLedger?.gst ? <p className="field-hint composer-show-phone composer-ledger-gstin">GSTIN {selectedLedger.gst}</p> : null}
-                <FieldError id="invoice-ledger" errors={fieldErrors.errors} />
+                {fieldErrors.errors['invoice-ledger'] && customerIssue ? (
+                  <CustomerNotice
+                    boxId="invoice-ledger"
+                    problem={customerIssue}
+                    noun={counterparty.noun}
+                    missingMessage={counterparty.missingMessage}
+                    onAdd={openCustomerSheetFromBox}
+                    onFocusBox={() => setCustomerFocus((current) => ({ id: current.id + 1, open: true }))}
+                  />
+                ) : null}
                 {composerQuery.data && ledgers.length === 0 && !customerListOpen ? <FirstCustomerHint /> : null}
                 {placeOfSupplyShown === 'line' ? (
                   <PlaceOfSupplyLine
