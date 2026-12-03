@@ -432,8 +432,14 @@ def upsert_company_profile(
     # number) keeps the saved address; an explicit "" still clears it.
     if "address" in payload.model_fields_set:
         profile.address = payload.address.strip()
-    profile.gst = payload.gst.strip().upper()
-    if "pan" in payload.model_fields_set or "gst" in payload.model_fields_set:
+    # A field left out of the request keeps what is saved (#1348): the Settings
+    # form does not send the bank or additional-info fields, and an API client
+    # or AI assistant often sends only what it changes. An explicit null or ""
+    # still clears it.
+    sent = payload.model_fields_set
+    if "gst" in sent:
+        profile.gst = payload.gst.strip().upper()
+    if "pan" in sent or "gst" in sent:
         profile.pan = payload.pan
     if "tan" in payload.model_fields_set:
         profile.tan = payload.tan
@@ -442,17 +448,20 @@ def upsert_company_profile(
             payload.enable_purchase_tds if payload.enable_purchase_tds is not None else bool(profile.enable_purchase_tds),
             profile.tan,
         )
-    profile.phone_number = payload.phone_number.strip()
-    profile.currency_code = payload.currency_code.strip().upper() if payload.currency_code else "INR"
-    profile.email = payload.email.strip() if payload.email else None
-    profile.website = payload.website.strip() if payload.website else None
-    profile.bank_name = payload.bank_name.strip() if payload.bank_name else None
-    profile.branch_name = payload.branch_name.strip() if payload.branch_name else None
-    profile.account_name = payload.account_name.strip() if payload.account_name else None
-    profile.account_number = payload.account_number.strip() if payload.account_number else None
-    profile.ifsc_code = payload.ifsc_code.strip().upper() if payload.ifsc_code else None
-    profile.additional_company_info = payload.additional_company_info
-    profile.show_sku_on_pdf = payload.show_sku_on_pdf
+    if "phone_number" in sent:
+        profile.phone_number = payload.phone_number.strip()
+    if "currency_code" in sent:
+        profile.currency_code = payload.currency_code.strip().upper() if payload.currency_code else "INR"
+    for field in ("email", "website", "bank_name", "branch_name", "account_name", "account_number"):
+        if field in sent:
+            value = getattr(payload, field)
+            setattr(profile, field, value.strip() if value else None)
+    if "ifsc_code" in sent:
+        profile.ifsc_code = payload.ifsc_code.strip().upper() if payload.ifsc_code else None
+    if "additional_company_info" in sent:
+        profile.additional_company_info = payload.additional_company_info
+    if "show_sku_on_pdf" in sent:
+        profile.show_sku_on_pdf = payload.show_sku_on_pdf
     if payload.default_pdf_paper is not None:
         profile.default_pdf_paper = payload.default_pdf_paper
     # Only what the client sent: an omitted eway_* field keeps its stored value
@@ -461,8 +470,9 @@ def upsert_company_profile(
     for field in ("eway_enabled", "eway_local_threshold", "eway_interstate_threshold", "eway_always_show_button"):
         if field in payload.model_fields_set:
             setattr(profile, field, getattr(payload, field))
-    profile.show_pay_qr_on_invoice = payload.show_pay_qr_on_invoice
-    profile.show_upi_pay_button = payload.show_upi_pay_button
+    for field in ("show_pay_qr_on_invoice", "show_upi_pay_button"):
+        if field in sent:
+            setattr(profile, field, getattr(payload, field))
     # Like the eway_* fields: a client that does not know the setting keeps it.
     if payload.enable_tcs is not None:
         profile.enable_tcs = payload.enable_tcs
