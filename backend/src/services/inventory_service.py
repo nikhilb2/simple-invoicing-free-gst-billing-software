@@ -33,6 +33,41 @@ def _plain_quantity(value: Decimal) -> str:
     return format(value.normalize(), "f")
 
 
+def shortfall_detail(
+    action: str | None,
+    document: str | None,
+    product_name: str | None,
+    on_hand: Decimal,
+    needed: Decimal,
+    context: str,
+) -> str:
+    """The 400 text for stock that can't cover a reversal, edit or return.
+
+    Names the document by its number and the item by its name, never a database
+    id. ``action`` is "cancel", "edit" or "return"; anything else reads as the
+    general "not enough in stock" line. Without a product name it falls back to
+    the older wording.
+    """
+    if not product_name:
+        return f"Insufficient inventory while {context}"
+    stock, need = _plain_quantity(on_hand), _plain_quantity(needed)
+    if action == "cancel" and document:
+        return (
+            f"Can't cancel bill {document}: it added {need} {product_name}, but stock is now "
+            f"{stock} because the rest is sold. Add stock for {product_name}, or cancel "
+            "those sales first."
+        )
+    if action == "edit" and document:
+        return (
+            f"Can't save bill {document}: {product_name} would go below zero ({stock} in "
+            f"stock, this change takes out {need}). Add stock for {product_name} first, "
+            "or change the quantity less."
+        )
+    if action == "return" and document:
+        return f"Can't return {need} {product_name} on credit note {document}: stock is only {stock}."
+    return f"Not enough {product_name} in stock: {stock} in stock, {need} needed."
+
+
 _DEFERRED_STOCK_CHECK = "deferred_stock_check"
 
 
@@ -151,6 +186,8 @@ class InventoryManager:
         company_id: int | None,
         context: str,
         product_name: str | None = None,
+        action: str | None = None,
+        document: str | None = None,
     ) -> None:
         """Apply *quantity_delta* to the inventory row for *product_id*.
 
@@ -195,7 +232,14 @@ class InventoryManager:
             )
             raise HTTPException(
                 status_code=400,
-                detail=f"Insufficient inventory while {context}",
+                detail=shortfall_detail(
+                    action,
+                    document,
+                    product_name,
+                    Decimal(str(inventory.quantity or 0)),
+                    -quantity_delta,
+                    context,
+                ),
             )
         if new_quantity >= Decimal(str(QUANTITY_STORAGE_CUTOFF)):
             name = product_name or f"product {product_id}"
@@ -338,6 +382,8 @@ class InventoryManager:
                 company_id=invoice.company_id,
                 context=f"reversing invoice {invoice.id}",
                 product_name=product.name,
+                action="cancel",
+                document=invoice.invoice_number or f"#{invoice.id}",
             )
 
     def restore_invoice_inventory(
@@ -429,6 +475,8 @@ class InventoryManager:
                 company_id=company_id,
                 context=context,
                 product_name=product.name,
+                action="edit",
+                document=invoice.invoice_number or f"#{invoice.id}",
             )
         return policy
 

@@ -24,7 +24,7 @@ from src.services.gst_tax_service import (
     invoice_is_interstate,
     money as _money,
 )
-from src.services.inventory_service import InventoryManager, defer_shortfall
+from src.services.inventory_service import InventoryManager, defer_shortfall, shortfall_detail
 from src.services.company_access import company_scope
 from src.services.invoice_discounts import DiscountedLine, discounted_line_amounts
 
@@ -70,6 +70,7 @@ def _change_inventory_quantity(
     *,
     context: str,
     company_id: int | None = None,
+    document: str | None = None,
 ) -> None:
     inventory_query = db.query(Inventory).filter(Inventory.product_id == product_id)
     if company_id is not None:
@@ -82,7 +83,21 @@ def _change_inventory_quantity(
 
     new_quantity = Decimal(str(inventory.quantity)) + quantity_delta
     if new_quantity < 0 and not defer_shortfall(db, product_id):
-        raise HTTPException(status_code=400, detail=f"Insufficient inventory while {context}")
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                shortfall_detail(
+                    "return",
+                    document,
+                    inventory.product.name if inventory.product else None,
+                    Decimal(str(inventory.quantity)),
+                    -Decimal(str(quantity_delta)),
+                    context,
+                )
+                if document
+                else f"Insufficient inventory while {context}"
+            ),
+        )
     if new_quantity >= Decimal(str(QUANTITY_STORAGE_CUTOFF)):
         raise HTTPException(
             status_code=400,
@@ -700,6 +715,7 @@ def create_credit_note(
                     if direction == "inward"
                     else f"creating return credit note {cn.id}"
                 ),
+                document=cn.credit_note_number or f"#{cn.id}",
                 **kwargs,
             )
 
