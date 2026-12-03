@@ -96,7 +96,8 @@ import {
   toggleLineDetails,
   type LineDetailsState,
 } from './composerLayout';
-import { lineDroppedOnSave, lineEnterAction, lineEnterField, linesToSave } from './lineEntry';
+import { billHasUnsavedWork, lineDroppedOnSave, lineEnterAction, lineEnterField, linesToSave } from './lineEntry';
+import { reportUnsavedBill } from '../../lib/pageCompany';
 import { LineDetailsToggle, MORE_OPTIONS_ID, MoreOptionsToggle, PlaceOfSupplyLine, PricesIncludeGstNote } from './components/ComposerDisclosures';
 import { FieldError, useFormFieldErrors } from '../../hooks/useFormFieldErrors';
 import { matchTypedItem } from '../../components/typedItemMatch';
@@ -299,6 +300,13 @@ export default function InvoicesPage() {
    *  tap, remembered as the showLineExtras pref; a line with a discount or a
    *  note shows them anyway. */
   const [lineDetails, setLineDetails] = useState<LineDetailsState>(() => initialLineDetails(initialPrefs.showLineExtras));
+  /* Another tab switching company asks before this tab reloads, and says so when
+     this bill would be lost (#1313). */
+  const unsavedBill = billHasUnsavedWork(selectedLedgerId, items);
+  useEffect(() => {
+    reportUnsavedBill('invoice-composer', unsavedBill);
+    return () => reportUnsavedBill('invoice-composer', false);
+  }, [unsavedBill]);
   /** The customer whose place of supply "Change" was tapped: the full field shows for them. */
   const [placeOfSupplyChangeFor, setPlaceOfSupplyChangeFor] = useState<string | null>(null);
   /** A control that a tap just revealed, focused once it is on the page. */

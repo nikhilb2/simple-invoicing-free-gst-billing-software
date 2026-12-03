@@ -3547,6 +3547,12 @@ a.invoice-row {
   box-shadow: var(--shadow);
 }
 
+/* Another tab switched company (#1313): this one blocks the whole tab, so it
+   sits above the page's own dialogs, the walkthrough card and the toasts. */
+.modal-overlay.company-switch-dialog {
+  z-index: 1400;
+}
+
 /* A handful of dialogs wrap their body in a nested .panel — a frame inside a
    frame, indenting the content twice. Strip the inner frame so its header sits
    at the same inset as every other modal's and can pin the same way below. */
