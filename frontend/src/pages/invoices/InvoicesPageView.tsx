@@ -100,9 +100,9 @@ import { lineDroppedOnSave, lineEnterAction, lineEnterField, linesToSave } from 
 import { LineDetailsToggle, MORE_OPTIONS_ID, MoreOptionsToggle, PlaceOfSupplyLine, PricesIncludeGstNote } from './components/ComposerDisclosures';
 import { FieldError, useFormFieldErrors } from '../../hooks/useFormFieldErrors';
 import { matchTypedItem } from '../../components/typedItemMatch';
-import { customerProblem, matchTypedLedger, type LedgerLookup } from '../../utils/typedLedgerMatch';
+import { customerProblem, ledgersMayBePartial, matchTypedLedger, type LedgerLookup } from '../../utils/typedLedgerMatch';
 import CustomerNotice from './components/CustomerNotice';
-import { autoPickedPrice, itemNotice, itemProblem, nextUnsavedLineId, recheckTypedLines, sheetPriceFromLine, type TypedItemCheck } from './typedItem';
+import { itemNotice, itemProblem, linePickedWith, nextUnsavedLineId, priceAfterAdd, recheckTypedLines, sheetPriceFromLine, type TypedItemCheck } from './typedItem';
 import TypedItemNotice from './components/TypedItemNotice';
 import { createItem, lineDiscountType, type InvoiceFormItem } from './types';
 import { allowDecimalsPayload, canEditProducts } from './allowDecimals';
@@ -810,7 +810,7 @@ export default function InvoicesPage() {
    */
   function pickLineProduct(itemId: number, product: Product, byPage = false) {
     setItems((current) => current.map((item) => (item.id === itemId
-      ? { ...item, productId: String(product.id), unit_price: byPage ? autoPickedPrice(item.unit_price, product.price) : String(product.price), typedName: '', autoFilled: false }
+      ? linePickedWith(item, product, byPage)
       : item)));
     forgetItemCheck(itemId);
   }
@@ -871,8 +871,8 @@ export default function InvoicesPage() {
   const ledgerLookupsRef = useRef(new Map<string, Promise<Ledger[] | null>>());
   const [customerFocus, setCustomerFocus] = useState({ id: 0, open: false });
 
-  /** The composer loads one page of 500 ledgers, so a longer list may hold a name it does not have. */
-  const ledgersMayBePartial = ledgers.length >= 500;
+  /** The composer loads one page of 500 ledgers, so a longer list may hold a name it does not have. Until it has loaded, the list is empty, so a saved name must go to the server too. */
+  const ledgersPartial = ledgersMayBePartial(Boolean(composerQuery.data), ledgers.length);
 
   function changeCustomerText(text: string) {
     customerTextRef.current = text;
@@ -910,7 +910,7 @@ export default function InvoicesPage() {
     const name = text.trim();
     if (!name || useInvoiceComposerStore.getState().selectedLedgerId) return;
     let match = matchTypedLedger(name, ledgers);
-    if (match.kind === 'none' && ledgersMayBePartial) {
+    if (match.kind === 'none' && ledgersPartial) {
       setLedgerLookup({ name, found: null });
       const found = await lookUpLedgerName(name);
       if (customerTextRef.current.trim() !== name || useInvoiceComposerStore.getState().selectedLedgerId) return;
@@ -921,7 +921,7 @@ export default function InvoicesPage() {
     if (match.kind === 'exact') pickCustomer(match.ledger);
   }
 
-  const customerIssue = customerProblem(selectedLedgerId, customerText, ledgers, ledgerLookup, ledgersMayBePartial);
+  const customerIssue = customerProblem(selectedLedgerId, customerText, ledgers, ledgerLookup, ledgersPartial);
 
   function lineItemProblem(item: InvoiceFormItem) {
     return itemProblem(item.productId, item.typedName, itemChecks[item.id]);
@@ -1168,9 +1168,9 @@ export default function InvoicesPage() {
     let itemId: number;
     if (emptyIndex >= 0) {
       itemId = current[emptyIndex].id;
-      /* The line keeps its quantity, discount and note; its price is the sheet's (#1297). */
+      /* The line keeps its quantity, discount and note. Its price is the sheet's, except on a purchase, where the typed price is the cost and stays. */
       commitItems(current.map((item, index) => (index === emptyIndex
-        ? { ...item, productId: String(product.id), unit_price: String(product.price), typedName: '', autoFilled: false }
+        ? { ...item, productId: String(product.id), unit_price: priceAfterAdd(item.unit_price, product.price, isSaleLike, Boolean(item.productId)), typedName: '', autoFilled: false }
         : item)));
     } else {
       itemId = lineForProduct(product).item.id;
@@ -1838,6 +1838,17 @@ export default function InvoicesPage() {
     /* A name typed in the Customer box and not picked (#1252): an exact saved
        name is picked first, and the save runs again once it is. Any other is
        checked now (the box may not have been left, say with Ctrl+S). */
+    if (selectedLedgerId && customerText.trim() !== '') {
+      /* Typed over a picked customer and the box not left (Ctrl+S): never save for the old one. */
+      const customerMatch = matchTypedLedger(customerText, ledgers);
+      if (customerMatch.kind === 'exact') {
+        pickCustomer(customerMatch.ledger);
+        window.setTimeout(() => composerFormRef.current?.requestSubmit(), 0);
+      } else {
+        setCustomerFocus((current) => ({ id: current.id + 1, open: false }));
+      }
+      return;
+    }
     if (!selectedLedgerId && customerText.trim() !== '') {
       const customerMatch = matchTypedLedger(customerText, ledgers);
       if (customerMatch.kind === 'exact') {
@@ -2702,8 +2713,8 @@ export default function InvoicesPage() {
                           onChange={(_productId, newProduct, how) => pickLineProduct(item.id, newProduct, how === 'typed')}
                           onQueryChange={(text) => setTypedName(item.id, text)}
                           onLeaveUnpicked={(text) => void checkTypedName(item.id, text)}
-                          /* "Pick one: …" is one line under the box on a phone; the list opens below it. */
-                          listOffset={typedNotice?.problem.kind === 'item-ambiguous' ? 26 : 0}
+                          /* "Pick one: …" is a 44px button under the box (4px gap); the list opens below it. */
+                          listOffset={typedNotice?.problem.kind === 'item-ambiguous' ? 48 : 0}
                           onCreateNew={(name) => openProductCreateFromLine(name, item.id, sheetPriceFromLine(item, isSaleLike))}
                           noun="item"
                           placeholder="Search or add an item"

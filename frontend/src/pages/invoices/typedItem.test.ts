@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { autoPickedPrice, itemNotice, itemProblem, nextUnsavedLineId, recheckTypedLines, sheetPriceFromLine } from './typedItem';
+import { autoPickedPrice, itemNotice, itemProblem, linePickedWith, nextUnsavedLineId, priceAfterAdd, recheckTypedLines, sheetPriceFromLine } from './typedItem';
 
 /* #1297: what a bill line says under its item box. */
 describe('itemProblem', () => {
@@ -137,5 +137,37 @@ describe('recheckTypedLines', () => {
 
   it('says nothing new on a line whose box was never left', () => {
     expect(recheckTypedLines([line(4, 'Rice', '')], {}, rice).checks).toEqual({});
+  });
+});
+
+/* Vikram's follow-ups on #1298. */
+describe('priceAfterAdd', () => {
+  it('keeps the cost typed on a purchase line after the item is added', () => {
+    expect(priceAfterAdd('80', 120, false)).toBe('80');
+  });
+
+  it('fills an empty purchase line with the sheet\'s price', () => {
+    expect(priceAfterAdd('', 120, false)).toBe('120');
+  });
+
+  it('takes the sheet\'s price when the line held another item (name typed over it)', () => {
+    expect(priceAfterAdd('50', 120, false, true)).toBe('120');
+  });
+
+  it('takes the sheet\'s selling price on sales bills, quotations and proformas', () => {
+    expect(priceAfterAdd('28', 30, true)).toBe('30');
+  });
+});
+
+describe('linePickedWith', () => {
+  const line = { id: 1, productId: '', unit_price: '45', typedName: 'Rice 1kg', autoFilled: true };
+  const product = { id: 7, price: 50 };
+
+  it('keeps a typed price when the page picks the item', () => {
+    expect(linePickedWith(line, product, true)).toMatchObject({ productId: '7', unit_price: '45', typedName: '', autoFilled: false });
+  });
+
+  it('takes the item\'s price when the person picks it from the list', () => {
+    expect(linePickedWith(line, product, false).unit_price).toBe('50');
   });
 });

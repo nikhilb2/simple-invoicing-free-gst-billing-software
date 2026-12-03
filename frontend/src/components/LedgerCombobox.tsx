@@ -5,7 +5,7 @@ import type { Ledger } from '../types/api';
 import { focusLeftCombobox } from './comboboxFocus';
 import ComboboxCreateRow from './ComboboxCreateRow';
 import { createOption, enterAction, filtersOnFocus, reachableRows } from './productComboboxCreate';
-import { ledgersContaining, matchTypedLedger } from '../utils/typedLedgerMatch';
+import { blurAction, ledgersContaining } from '../utils/typedLedgerMatch';
 
 type LedgerComboboxProps = {
   id: string;
@@ -192,13 +192,20 @@ export default function LedgerCombobox({ id, ledgers, value, onChange, onClear, 
     onChange(String(ledger.id));
   }
 
-  // On blur, a typed name that is exactly one ledger's name selects it. Anything
-  // else typed is handed to the page (#1252).
+  // On blur, a typed name that is exactly one ledger's name selects it, also
+  // over a picked ledger; other text over a picked ledger goes back to its
+  // label. Anything else typed is handed to the page (#1252). Only the page's
+  // ledgers are matched (see blurAction).
   function handleBlur() {
-    if (value || !query.trim()) return;
-    const match = matchTypedLedger(query, [...(serverResults ?? []), ...ledgers]);
-    if (match.kind === 'exact') handleSelect(match.ledger);
-    else onLeaveUnpicked?.(query);
+    const action = blurAction(query, value && selectedLedger ? formatLedgerLabel(selectedLedger) : null, ledgers);
+    if (action.kind === 'select') handleSelect(action.ledger);
+    else if (action.kind === 'restore') {
+      clearServerSearch();
+      setQuery(formatLedgerLabel(selectedLedger as Ledger));
+      setTyped(false);
+      setSearching(false);
+      onTextChange?.('');
+    } else if (action.kind === 'leave') onLeaveUnpicked?.(action.text);
   }
 
   function handleFocus() {
@@ -236,7 +243,7 @@ export default function LedgerCombobox({ id, ledgers, value, onChange, onClear, 
       setActiveIndex(-1);
       setSearching(false);
       const l = ledgers.find((ledger) => String(ledger.id) === value);
-      if (l) { setQuery(formatLedgerLabel(l)); setTyped(false); }
+      if (l) { setQuery(formatLedgerLabel(l)); setTyped(false); onTextChange?.(''); }
     }
   }
 
@@ -256,12 +263,12 @@ export default function LedgerCombobox({ id, ledgers, value, onChange, onClear, 
         setOpen(false);
         setSearching(false);
         const l = ledgers.find((ledger) => String(ledger.id) === value);
-        if (l) { setQuery(formatLedgerLabel(l)); setTyped(false); }
+        if (l) { setQuery(formatLedgerLabel(l)); setTyped(false); onTextChange?.(''); }
       }
     }
     document.addEventListener('mousedown', handleOutside);
     return () => document.removeEventListener('mousedown', handleOutside);
-  }, [value, ledgers, clearServerSearch]);
+  }, [value, ledgers, clearServerSearch, onTextChange]);
 
   const listboxId = `${id}-listbox`;
   const showClear = Boolean(onClear && value);

@@ -921,13 +921,26 @@ def require_restorable(db: Session, quotation: Quotation | None, invoice: Invoic
 def close_after_invoice_restored(quotation: Quotation | None) -> None:
     """The invoice is live again, so its quotation is converted again.
 
-    A quotation cancelled in the meantime stays cancelled: nobody asked to revive the
-    offer, only the invoice. One declined in the meantime does not: a live invoice
-    outranks that answer, and its decline would otherwise contradict the status.
+    A live invoice outranks an earlier cancel of its quotation, just as it outranks a
+    decline: leaving the quotation cancelled would contradict the invoice, and its
+    share link would read "Document unavailable" next to a live invoice (#886). A
+    share link that was revoked stays revoked: that is a separate record.
+
+    The exception is a quotation whose ledger was deleted: deleting a ledger cancels its
+    documents for good (#1050), and the invoice may since have moved to another ledger,
+    so its own ledger check does not cover this one. A cancelled quotation stays cancelled.
+    A quotation that is still open or converted is not skipped, whatever its ledger.
     """
-    if quotation is None or quotation.status == STATUS_CANCELLED:
+    if quotation is None:
+        return
+    if (
+        quotation.status == STATUS_CANCELLED
+        and quotation.ledger is not None
+        and quotation.ledger.deleted_at is not None
+    ):
         return
     quotation.status = STATUS_CONVERTED
     quotation.declined_at = None
+    quotation.cancelled_at = None
     quotation.converted_at = datetime.utcnow()
     quotation.updated_at = quotation.converted_at

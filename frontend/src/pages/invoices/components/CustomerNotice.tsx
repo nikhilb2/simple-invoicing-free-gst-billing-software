@@ -21,10 +21,12 @@ type CustomerNoticeProps = {
  * gets its text and an "Add … as a new customer" button in the same error, and
  * one that is part of several gets "Pick one: …". Clicking the message focuses
  * the box (the button does its own thing). Says nothing while the server is
- * still asked about the name.
+ * still asked about the name (an empty, hidden element keeps the box's
+ * aria-describedby target).
  */
 export default function CustomerNotice({ boxId, problem, noun, missingMessage, onAdd, onFocusBox }: CustomerNoticeProps) {
-  if (problem.kind === 'customer-pending') return null;
+  /* The box points at `<id>-error` while it has an error, so the target stays (empty and hidden) while the server is asked. */
+  if (problem.kind === 'customer-pending') return <small id={`${boxId}-error`} hidden />;
   const className = 'field-error field-error--block field-error--clickable';
   if (problem.kind === 'customer') {
     return <small id={`${boxId}-error`} className={className} role="alert" onClick={onFocusBox}>{missingMessage}</small>;

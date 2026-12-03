@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { customerProblem, ledgersContaining, matchTypedLedger } from './typedLedgerMatch';
+import { blurAction, customerProblem, ledgersContaining, ledgersMayBePartial, matchTypedLedger } from './typedLedgerMatch';
 
 /* #1252: a name typed into the Customer box and not picked. */
 const ledgers = [
@@ -92,5 +92,51 @@ describe('customerProblem', () => {
   it('uses what the server found: a partial name that only it knows', () => {
     const found = [{ id: 900, name: 'Sharma Ji Traders', gst: '' }];
     expect(customerProblem('', 'Sharma Ji', ledgers, { name: 'Sharma Ji', found }, true)).toEqual({ kind: 'customer-ambiguous', name: 'Sharma Ji', count: 1 });
+  });
+});
+
+/* Vikram's review of #1350: leaving the box with text typed over a picked ledger. */
+describe('blurAction', () => {
+  const ramesh = 'Ramesh Stores (27AAAAA0000A1Z5)';
+
+  it('does nothing when the box shows the picked label, or nothing is typed', () => {
+    expect(blurAction(ramesh, ramesh, ledgers)).toEqual({ kind: 'none' });
+    expect(blurAction('  ', null, ledgers)).toEqual({ kind: 'none' });
+  });
+
+  it('picks the other ledger when its exact name is typed over a picked one (Ramesh Stores, then "Gupta Kirana", Tab)', () => {
+    expect(blurAction('Gupta Kirana', ramesh, ledgers)).toEqual({ kind: 'select', ledger: ledgers[2] });
+  });
+
+  it('puts the picked label back when what was typed over it is not one name', () => {
+    expect(blurAction('Gupta', ramesh, ledgers)).toEqual({ kind: 'restore' });
+    expect(blurAction('Sharma Ji', ramesh, ledgers)).toEqual({ kind: 'restore' });
+    expect(blurAction('mehta sons', ramesh, ledgers)).toEqual({ kind: 'restore' });
+    expect(blurAction('', ramesh, ledgers)).toEqual({ kind: 'restore' });
+  });
+
+  it('picks an exact name when nothing is picked, and hands anything else to the page', () => {
+    expect(blurAction('ramesh stores', null, ledgers)).toEqual({ kind: 'select', ledger: ledgers[0] });
+    expect(blurAction('Sharma Ji', null, ledgers)).toEqual({ kind: 'leave', text: 'Sharma Ji' });
+    expect(blurAction('Ramesh', null, ledgers)).toEqual({ kind: 'leave', text: 'Ramesh' });
+  });
+
+  it('matches only the ledgers it is given: a name that is only on the server is left to the page, which adds the ledger when it picks it', () => {
+    const pageOnly = ledgers.slice(0, 2);
+    expect(blurAction('Gupta Kirana', null, pageOnly)).toEqual({ kind: 'leave', text: 'Gupta Kirana' });
+    expect(blurAction('Gupta Kirana', ramesh, pageOnly)).toEqual({ kind: 'restore' });
+  });
+});
+
+describe('ledgersMayBePartial', () => {
+  it('is true until the composer has loaded, so a saved name goes to the server and is not offered as new', () => {
+    expect(ledgersMayBePartial(false, 0)).toBe(true);
+    expect(customerProblem('', 'Gupta Kirana', [], undefined, ledgersMayBePartial(false, 0))).toEqual({ kind: 'customer-pending' });
+  });
+
+  it('is true for a full page and false for a short loaded one', () => {
+    expect(ledgersMayBePartial(true, 500)).toBe(true);
+    expect(ledgersMayBePartial(true, 499)).toBe(false);
+    expect(customerProblem('', 'Sharma Ji', [], undefined, ledgersMayBePartial(true, 0))).toEqual({ kind: 'customer-unsaved', name: 'Sharma Ji' });
   });
 });

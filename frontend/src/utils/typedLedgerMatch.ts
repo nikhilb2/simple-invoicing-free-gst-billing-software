@@ -78,3 +78,46 @@ export function customerProblem<L extends MatchableLedger>(
   if (ledgersMayBePartial && !(asked && lookup.found !== null)) return { kind: 'customer-pending' };
   return { kind: 'customer-unsaved', name };
 }
+
+/**
+ * What the box does when it is left (Tab, a click elsewhere), given the text in
+ * it. Only the page's own `ledgers` are matched, not the server's search
+ * results: a ledger picked from those is not in the page's list, so its place
+ * of supply could not be worked out. A name that is not in the page's list goes
+ * to the page (`leave`), which asks the server and adds the ledger as it picks
+ * it.
+ * - `none`: nothing typed, or the box already shows the picked label.
+ * - `select`: exactly one ledger's name was typed (also over a picked ledger).
+ * - `restore`: text was typed over a picked ledger and is not one name: the
+ *   picked ledger's label goes back, as Escape and an outside click do.
+ * - `leave`: nothing is picked and the text is not an exact name.
+ */
+export type BlurAction<L extends MatchableLedger = MatchableLedger> =
+  | { kind: 'none' }
+  | { kind: 'select'; ledger: L }
+  | { kind: 'restore' }
+  | { kind: 'leave'; text: string };
+
+export function blurAction<L extends MatchableLedger>(
+  query: string,
+  selectedLabel: string | null,
+  ledgers: readonly L[],
+): BlurAction<L> {
+  if (selectedLabel !== null && query === selectedLabel) return { kind: 'none' };
+  if (selectedLabel === null && !query.trim()) return { kind: 'none' };
+  const match = matchTypedLedger(query, ledgers);
+  if (match.kind === 'exact') return { kind: 'select', ledger: match.ledger };
+  return selectedLabel !== null ? { kind: 'restore' } : { kind: 'leave', text: query };
+}
+
+/** The composer loads one page of this many ledgers. */
+export const LEDGER_PAGE_SIZE = 500;
+
+/**
+ * Whether a saved name may be missing from the page's ledgers: the page is not
+ * loaded yet (the list is empty, so a saved name would read as "isn't saved
+ * yet" and be added twice), or it is full and the book may hold more.
+ */
+export function ledgersMayBePartial(loaded: boolean, count: number): boolean {
+  return !loaded || count >= LEDGER_PAGE_SIZE;
+}
