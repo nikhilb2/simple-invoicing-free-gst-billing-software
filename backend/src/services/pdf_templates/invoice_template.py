@@ -241,7 +241,12 @@ def _build_invoice_html(invoice: Invoice, products: list[Product], invoice_bank_
       <p class="invoice-sheet__signature-line">Authorised signatory</p>
     </div>"""
 
+    # A5 is too narrow to put the signature beside the terms: long terms wrap on every
+    # line and the block, which cannot split, moves to page 2 with the signature, away
+    # from the totals. So on A5 the signature row sits right under the totals and the
+    # terms follow it and may continue on the next page. A4 keeps the two columns.
     terms_html = ""
+    signature_in_terms = not compact
     if invoice.company_terms_text:
         terms_lines = invoice.company_terms_text.split("\n")
         terms_items = "\n".join(f"<div class=\"invoice-sheet__terms-item\">{_e(line)}</div>" for line in terms_lines if line.strip())
@@ -254,14 +259,12 @@ def _build_invoice_html(invoice: Invoice, products: list[Product], invoice_bank_
 {terms_items}
       </div>
     </div>
-    {signature_html}
+    {signature_html if signature_in_terms else ""}
   </section>"""
-        else:
-            terms_html = ""
-    if not terms_html:
-        # No terms to sit beside: the signature gets its own short row.
+    if not (terms_html and signature_in_terms):
+        # No terms to sit beside, or A5: the signature gets its own short row.
         terms_html = f"""
-  <section class="invoice-sheet__sign-row">{signature_html}</section>"""
+  <section class="invoice-sheet__sign-row">{signature_html}</section>{terms_html}"""
 
     html = f"""<!DOCTYPE html>
 <html>
@@ -605,6 +608,12 @@ def _build_invoice_html(invoice: Invoice, products: list[Product], invoice_bank_
     border-top: 1px solid #e5e7eb;
     margin-top: 16px;
     padding-top: 10px;
+    {'' if compact else 'break-inside: avoid; page-break-inside: avoid;'}
+  }}
+  .invoice-sheet__terms .eyebrow {{
+    break-after: avoid;
+  }}
+  .invoice-sheet__terms-item {{
     break-inside: avoid;
     page-break-inside: avoid;
   }}
