@@ -694,3 +694,46 @@ class TestLogoTransparency:
             assert pixel[0] > 180 and pixel[1] < 60 and pixel[2] < 60, pixel
         finally:
             _restore_user_override(old_override)
+
+
+def _dark_mark_16bit_grey():
+    """A 16-bit greyscale image: dark mark (2000 of 65535) on a white 40x40 field."""
+    from PIL import Image
+
+    image = Image.new("I;16", (40, 40), 65535)
+    for x in range(20, 40):
+        for y in range(20, 40):
+            image.putpixel((x, y), 2000)
+    return image
+
+
+class TestLogoModesWithoutAlpha:
+    """Modes JPEG cannot hold keep the original upload (as on main) instead of being clipped."""
+
+    def test_16_bit_grey_png_is_kept_as_uploaded(self, client, db_session):
+        # Converting I;16 to RGB clips values above 255, so a dark mark turned white.
+        old_override = _with_persistent_user_override()
+        try:
+            _create_company(client, "Grey16 Logo Co")
+            uploaded = _png_b64(_dark_mark_16bit_grey())
+            resp = client.put("/api/company/logo", json={"data": uploaded, "mime_type": "image/png"})
+            assert resp.status_code == 200, resp.text
+            assert resp.json()["logo_data"] == uploaded
+            assert resp.json()["logo_mime_type"] == "image/png"
+        finally:
+            _restore_user_override(old_override)
+
+    def test_rgb_png_with_a_transparent_colour_is_flattened_on_white(self, client, db_session):
+        from PIL import Image, ImageDraw
+
+        image = Image.new("RGB", (40, 40), (0, 255, 0))
+        ImageDraw.Draw(image).rectangle((20, 20, 39, 39), fill=(10, 10, 10))
+        image.info["transparency"] = (0, 255, 0)
+        old_override = _with_persistent_user_override()
+        try:
+            _create_company(client, "RGB Key Logo Co")
+            transparent, dark = _stored_logo_pixels(client, image, [(2, 2), (30, 30)])
+            assert min(transparent) > 235, transparent
+            assert max(dark) < 60, dark
+        finally:
+            _restore_user_override(old_override)

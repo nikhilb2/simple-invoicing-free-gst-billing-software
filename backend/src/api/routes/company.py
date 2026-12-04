@@ -527,7 +527,7 @@ def _optimize_logo_image(data: str, mime_type: str) -> tuple[str, str]:
             flattened = Image.new("RGB", rgba.size, (255, 255, 255))
             flattened.paste(rgba, mask=rgba.getchannel("A"))
             img = flattened
-        elif img.mode not in ("RGB", "L", "CMYK"):
+        elif img.mode == "P":
             img = img.convert("RGB")
 
         # Resize down if larger than max dimensions
