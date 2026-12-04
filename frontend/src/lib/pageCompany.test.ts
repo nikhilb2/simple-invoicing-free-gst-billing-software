@@ -7,6 +7,7 @@ import {
   getCompanySwitch,
   getPageCompanyId,
   hasUnsavedBill,
+  unsavedBillIsSaved,
   reportUnsavedBill,
   settlePageCompanyId,
   subscribeCompanySwitch,
@@ -194,5 +195,14 @@ describe('unsaved bill', () => {
     expect(hasUnsavedBill()).toBe(true);
     reportUnsavedBill('invoice-composer', false);
     expect(hasUnsavedBill()).toBe(false);
+  });
+
+  it('knows when the open bill is a saved one being edited', () => {
+    reportUnsavedBill('invoice-composer', true, true);
+    expect(unsavedBillIsSaved()).toBe(true);
+    reportUnsavedBill('invoice-composer', false);
+    reportUnsavedBill('invoice-composer', true);
+    expect(unsavedBillIsSaved()).toBe(false);
+    reportUnsavedBill('invoice-composer', false);
   });
 });

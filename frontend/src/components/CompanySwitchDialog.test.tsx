@@ -40,7 +40,7 @@ describe('the dialog a tab shows when another tab switched company', () => {
     expect(text(html)).toBe(
       '|You switched to Gupta Kirana in another tab'
       + '|This tab was showing Sharma General Store. To keep your books right, this tab will now open Gupta Kirana.'
-      + '|Switch back to Sharma General Store|Open Gupta Kirana|',
+      + '|Open Gupta Kirana|Switch back to Sharma General Store|',
     );
   });
 
@@ -59,17 +59,36 @@ describe('the dialog a tab shows when another tab switched company', () => {
     expect(html).not.toMatch(/aria-label="Close/);
   });
 
-  it('stacks both buttons full width with the primary on top, and focuses the primary', () => {
+  it('stacks both buttons full width with the primary first in the DOM, and focuses the primary', () => {
     const html = render();
-    expect(html).toContain('class="button-row" style="margin-top:20px;flex-direction:column-reverse;gap:10px"');
-    expect(html).toMatch(/<button type="button" class="button button--ghost" style="width:100%;white-space:normal">Switch back to Sharma General Store<\/button>/);
+    expect(html).toContain('class="button-row" style="margin-top:20px;flex-direction:column;gap:10px"');
+    expect(html).not.toContain('column-reverse');
+    const open = html.indexOf('Open Gupta Kirana</button>');
+    const back = html.indexOf('Switch back to Sharma General Store</button>');
+    expect(open).toBeGreaterThan(-1);
+    expect(open).toBeLessThan(back);
     expect(html).toMatch(/<button type="button" class="button button--primary" style="width:100%;white-space:normal" data-initial-focus="true">Open Gupta Kirana<\/button>/);
+    expect(html).toMatch(/<button type="button" class="button button--ghost" style="width:100%;white-space:normal">Switch back to Sharma General Store<\/button>/);
   });
 
   it('warns in bold that an unsaved bill will be lost, only when there is one', () => {
     expect(render()).not.toContain('unsaved bill');
     const html = render({ unsaved: true });
     expect(html).toContain('<p style="margin:12px 0 0;font-weight:700">Your unsaved bill for Sharma General Store will be lost.</p></div>');
+  });
+
+  it('says changes to a saved bill will be lost when a saved bill is open', () => {
+    const html = render({ unsaved: true, editing: true });
+    expect(html).toContain('<p style="margin:12px 0 0;font-weight:700">Changes you haven&#x27;t saved to this bill will be lost.</p>');
+    expect(html).not.toContain('unsaved bill');
+    expect(render({ editing: true })).not.toContain('will be lost');
+  });
+
+  it('says changes to a saved bill will be lost when a saved bill is open', () => {
+    const html = render({ unsaved: true, editing: true });
+    expect(html).toContain("<p style=\"margin:12px 0 0;font-weight:700\">Changes you haven&#x27;t saved to this bill will be lost.</p>");
+    expect(html).not.toContain('unsaved bill');
+    expect(render({ editing: true })).not.toContain('will be lost');
   });
 
   it('disables both buttons while an answer is under way, marking the pressed one busy', () => {
@@ -153,7 +172,7 @@ describe('wiring', () => {
   });
 
   it('hears about an unsaved bill from both composers', () => {
-    expect(source('../pages/invoices/InvoicesPageView.tsx')).toMatch(/const unsavedBill = billHasUnsavedWork\(selectedLedgerId, items\);\s*useEffect\(\(\) => \{\s*reportUnsavedBill\('invoice-composer', unsavedBill\);/);
+    expect(source('../pages/invoices/InvoicesPageView.tsx')).toMatch(/const unsavedBill = editingSavedBill \|\| billHasUnsavedWork\(selectedLedgerId, items\);\s*useEffect\(\(\) => \{\s*reportUnsavedBill\('invoice-composer', unsavedBill, editingSavedBill\);/);
     expect(source('./CreateInvoiceModal.tsx')).toContain("reportUnsavedBill('create-invoice-modal', isDirty);");
   });
 

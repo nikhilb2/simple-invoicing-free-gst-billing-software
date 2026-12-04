@@ -28,7 +28,8 @@ let settled = false;
 let pendingSwitch: CompanySwitch | null = null;
 let releaseWaiters: Array<() => void> = [];
 const switchListeners = new Set<() => void>();
-const unsavedBillOwners = new Set<string>();
+/** Composer name -> whether it is editing a bill that was already saved. */
+const unsavedBillOwners = new Map<string, boolean>();
 
 export function readStoredCompanyId(): string | null {
   try {
@@ -195,9 +196,14 @@ export function watchCompanySwitch(win: EventTarget, doc: VisibilitySource): () 
 }
 
 /** A bill composer says whether it holds work that a company change would throw away. */
-export function reportUnsavedBill(owner: string, unsaved: boolean) {
-  if (unsaved) unsavedBillOwners.add(owner);
+export function reportUnsavedBill(owner: string, unsaved: boolean, editingSaved = false) {
+  if (unsaved) unsavedBillOwners.set(owner, editingSaved);
   else unsavedBillOwners.delete(owner);
+}
+
+/** True when the open bill is one that was already saved (the warning then says "changes"). */
+export function unsavedBillIsSaved(): boolean {
+  return [...unsavedBillOwners.values()].some(Boolean);
 }
 
 export function hasUnsavedBill(): boolean {

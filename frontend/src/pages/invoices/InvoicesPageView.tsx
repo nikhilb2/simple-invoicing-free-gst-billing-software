@@ -302,11 +302,13 @@ export default function InvoicesPage() {
   const [lineDetails, setLineDetails] = useState<LineDetailsState>(() => initialLineDetails(initialPrefs.showLineExtras));
   /* Another tab switching company asks before this tab reloads, and says so when
      this bill would be lost (#1313). */
-  const unsavedBill = billHasUnsavedWork(selectedLedgerId, items);
+  const editingSavedBill = editingInvoiceId !== null;
+  // A saved bill opened for editing always warns, even before anything is edited.
+  const unsavedBill = editingSavedBill || billHasUnsavedWork(selectedLedgerId, items);
   useEffect(() => {
-    reportUnsavedBill('invoice-composer', unsavedBill);
+    reportUnsavedBill('invoice-composer', unsavedBill, editingSavedBill);
     return () => reportUnsavedBill('invoice-composer', false);
-  }, [unsavedBill]);
+  }, [unsavedBill, editingSavedBill]);
   /** The customer whose place of supply "Change" was tapped: the full field shows for them. */
   const [placeOfSupplyChangeFor, setPlaceOfSupplyChangeFor] = useState<string | null>(null);
   /** A control that a tap just revealed, focused once it is on the page. */

@@ -8,6 +8,7 @@ import {
   followStoredCompanyId,
   getCompanySwitch,
   hasUnsavedBill,
+  unsavedBillIsSaved,
   subscribeCompanySwitch,
   watchCompanySwitch,
   type CompanySwitch,
@@ -61,6 +62,8 @@ export function companySwitchKeyAction(key: string): 'pass' | 'swallow' | 'isola
 
 export type CompanySwitchDialogViewProps = CompanySwitchNames & {
   unsaved: boolean;
+  /** The unsaved work is changes to a bill that was already saved. */
+  editing?: boolean;
   /** The button that was pressed, while its request or the reload is under way. */
   busy: 'open' | 'back' | null;
   error: string;
@@ -74,6 +77,7 @@ export function CompanySwitchDialogView({
   oldName,
   newName,
   unsaved,
+  editing = false,
   busy,
   error,
   onOpen,
@@ -99,23 +103,16 @@ export function CompanySwitchDialogView({
             This tab was showing {oldName}. To keep your books right, this tab will now open {newName}.
           </p>
           {unsaved && (
-            <p style={{ margin: '12px 0 0', fontWeight: 700 }}>Your unsaved bill for {oldName} will be lost.</p>
+            <p style={{ margin: '12px 0 0', fontWeight: 700 }}>
+              {editing ? "Changes you haven't saved to this bill will be lost." : `Your unsaved bill for ${oldName} will be lost.`}
+            </p>
           )}
         </div>
         {error && (
           <p className="form-error" role="alert" style={{ marginTop: '12px' }}>{error}</p>
         )}
-        {/* Primary on top. column-reverse keeps the order of the design's mock-up. */}
-        <div className="button-row" style={{ marginTop: '20px', flexDirection: 'column-reverse', gap: '10px' }}>
-          <button
-            type="button"
-            className={`button button--ghost${busy === 'back' ? ' is-busy' : ''}`}
-            style={{ width: '100%', whiteSpace: 'normal' }}
-            disabled={disabled}
-            onClick={onSwitchBack}
-          >
-            Switch back to {oldName}
-          </button>
+        {/* Primary on top, and first in the DOM, so Tab and screen readers follow the eye. */}
+        <div className="button-row" style={{ marginTop: '20px', flexDirection: 'column', gap: '10px' }}>
           <button
             ref={openRef}
             type="button"
@@ -126,6 +123,15 @@ export function CompanySwitchDialogView({
             data-initial-focus="true"
           >
             Open {newName}
+          </button>
+          <button
+            type="button"
+            className={`button button--ghost${busy === 'back' ? ' is-busy' : ''}`}
+            style={{ width: '100%', whiteSpace: 'normal' }}
+            disabled={disabled}
+            onClick={onSwitchBack}
+          >
+            Switch back to {oldName}
           </button>
         </div>
       </div>
@@ -140,6 +146,7 @@ function OpenCompanySwitchDialog({ pending, names }: { pending: CompanySwitch; n
   const [error, setError] = useState('');
   // Read once: the composer behind the dialog cannot change while it is up.
   const [unsaved] = useState(hasUnsavedBill);
+  const [editing] = useState(unsavedBillIsSaved);
 
   useDialogFocus(panelRef, { initialFocus: openRef });
 
@@ -184,6 +191,7 @@ function OpenCompanySwitchDialog({ pending, names }: { pending: CompanySwitch; n
     <CompanySwitchDialogView
       {...names}
       unsaved={unsaved}
+      editing={editing}
       busy={busy}
       error={error}
       onOpen={openNew}
