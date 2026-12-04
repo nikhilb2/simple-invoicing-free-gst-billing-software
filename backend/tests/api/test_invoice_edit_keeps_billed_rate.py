@@ -1,9 +1,12 @@
 """Editing a bill keeps the GST rate and HSN/SAC it was billed with (#1381)."""
 
 from datetime import date, timedelta
+from decimal import Decimal
 
 import pytest
 from quotation_helpers import create_ledger, create_product, ok, seed_company
+
+from src.models.invoice import InvoiceItem
 
 
 @pytest.fixture
@@ -114,3 +117,77 @@ def test_purchase_edit_keeps_the_suppliers_rate(client, setup):
     assert edited["items"][0]["gst_rate"] == 5
     assert edited["total_amount"] == 105
 
+
+
+def test_purchase_keeps_an_off_slab_suppliers_rate(client, setup):
+    ledger, product = setup
+    purchase = ok(client.post(
+        "/api/invoices/",
+        json=bill(ledger, [line(product, gst_rate=17.99)], voucher_type="purchase", supplier_invoice_number="S-2"),
+    ))
+
+    edited = ok(client.put(
+        f"/api/invoices/{purchase['id']}",
+        json=bill(ledger, [line(product)], voucher_type="purchase", supplier_invoice_number="S-2", due_date=due_in(10)),
+    ))
+
+    assert edited["items"][0]["gst_rate"] == 17.99
+
+
+def legacy_sale(client, setup, db_session):
+    """A sale whose line was saved at an off-slab rate (17.99%) while the product is at 18%."""
+    ledger, product = setup
+    invoice = ok(client.post("/api/invoices/", json=bill(ledger, [line(product)])))
+    db_session.get(InvoiceItem, invoice["items"][0]["id"]).gst_rate = Decimal("17.99")
+    db_session.commit()
+    return ledger, product, invoice
+
+
+def test_unchanged_save_moves_an_off_slab_sales_line_to_the_products_rate(client, setup, db_session):
+    ledger, product, invoice = legacy_sale(client, setup, db_session)
+
+    edited = ok(client.put(f"/api/invoices/{invoice['id']}", json=bill(ledger, [line(product)])))
+
+    assert edited["items"][0]["gst_rate"] == 18
+    assert edited["total_amount"] == 118
+
+
+def test_quantity_change_on_an_off_slab_sales_line_uses_the_products_rate(client, setup, db_session):
+    ledger, product, invoice = legacy_sale(client, setup, db_session)
+
+    edited = ok(client.put(f"/api/invoices/{invoice['id']}", json=bill(ledger, [line(product, quantity=2)])))
+
+    assert edited["items"][0]["gst_rate"] == 18
+    assert edited["taxable_amount"] == 200
+    assert edited["total_amount"] == 236
+
+
+def two_rate_bill(client, setup):
+    """Product A on two lines: quantity 1 at 18% and quantity 3 at 5%."""
+    ledger, product = setup
+    invoice = ok(client.post(
+        "/api/invoices/", json=bill(ledger, [line(product), line(product, quantity=3, gst_rate=5)])
+    ))
+    assert [item["gst_rate"] for item in invoice["items"]] == [18, 5]
+    return ledger, product, invoice
+
+
+def test_deleting_the_first_of_two_same_product_lines_keeps_the_others_rate(client, setup):
+    ledger, product, invoice = two_rate_bill(client, setup)
+
+    edited = ok(client.put(f"/api/invoices/{invoice['id']}", json=bill(ledger, [line(product, quantity=3)])))
+
+    assert edited["items"][0]["gst_rate"] == 5
+    assert edited["total_amount"] == 315
+
+
+def test_reordered_same_product_lines_keep_their_own_rates(client, setup):
+    ledger, product, invoice = two_rate_bill(client, setup)
+
+    edited = ok(client.put(
+        f"/api/invoices/{invoice['id']}", json=bill(ledger, [line(product, quantity=3), line(product)])
+    ))
+
+    rates = {item["quantity"]: item["gst_rate"] for item in edited["items"]}
+    assert rates == {3: 5, 1: 18}
+    assert edited["total_amount"] == 315 + 118

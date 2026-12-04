@@ -389,49 +389,74 @@ class InvoiceProcessor:
         return discount
 
     @staticmethod
+    def line_signature(item) -> tuple:
+        """A line's product, quantity, unit price and discount, for matching a line across an edit."""
+        return (
+            item.product_id, Decimal(str(item.quantity)), Decimal(str(item.unit_price)),
+            getattr(item, "discount_type", None) if getattr(item, "discount_value", None) else None,
+            Decimal(str(getattr(item, "discount_value", None) or 0)),
+        )
+
+    @staticmethod
     def legacy_gst_lines(items: list) -> Counter:
         """Keep old product/rate/quantity/price/discount signatures, including duplicate counts."""
-        return Counter(
-            (
-                item.product_id, stored_gst_rate(item.gst_rate),
-                Decimal(str(item.quantity)), Decimal(str(item.unit_price)),
-                getattr(item, "discount_type", None) if getattr(item, "discount_value", None) else None,
-                Decimal(str(getattr(item, "discount_value", None) or 0)),
-            )
-            for item in items
-        )
+        counts: Counter = Counter()
+        for item in items:
+            product_id, *rest = InvoiceProcessor.line_signature(item)
+            counts[(product_id, stored_gst_rate(item.gst_rate), *rest)] += 1
+        return counts
 
     @staticmethod
     def keep_billed_rates(payload: InvoiceCreate, saved_items: list) -> InvoiceCreate:
         """The payload for an edit, with each line that was already on the bill keeping its billed GST rate and HSN/SAC.
 
         The invoice composer does not send ``gst_rate`` or ``hsn_sac``, so without this
-        an edit prices every line at the product's rate today (#1381). A payload line
-        matches a saved line of the same product. The payload has no line id, so the
-        n-th payload line of a product takes the n-th saved line of that product, in
-        the order they were saved. A line with its own ``gst_rate`` or ``hsn_sac`` keeps
-        that. A line with no saved match (a new line, or more lines of a product than
+        an edit prices every line at the product's rate today (#1381). The payload has no
+        line id, so a payload line first takes an unused saved line with the same product,
+        quantity, unit price and discount. Lines left over then take the remaining saved
+        lines of their product in the order they were saved, so an edited quantity or
+        price still keeps its line's rate. A line with its own ``gst_rate`` or ``hsn_sac``
+        keeps that. A line with no saved match (a new line, or more lines of a product than
         before) is left to the product's current values. A saved line with no HSN/SAC, or one
-        that is not on GST's list, leaves it to the product, so that fixing the product
-        and saving the bill again still corrects it.
+        that is not on GST's list, leaves it to the product, and so does a sales line whose
+        saved rate is not a GST slab: fixing the product and saving the bill again still
+        corrects them. A purchase keeps the supplier's rate even when it is off-slab.
         """
-        saved: dict[int, list] = {}
-        for saved_item in sorted(saved_items, key=lambda row: row.id or 0):
-            saved.setdefault(saved_item.product_id, []).append(saved_item)
-        seen: Counter = Counter()
+        saved = sorted(saved_items, key=lambda row: row.id or 0)
+        unused = set(range(len(saved)))
+        by_signature: dict[tuple, list[int]] = {}
+        for index, saved_item in enumerate(saved):
+            by_signature.setdefault(InvoiceProcessor.line_signature(saved_item), []).append(index)
+        matched: dict[int, int] = {}
+        for position, line in enumerate(payload.items):
+            if line.unit_price is None:
+                continue
+            candidates = by_signature.get(InvoiceProcessor.line_signature(line), [])
+            if candidates:
+                matched[position] = candidates.pop(0)
+                unused.discard(matched[position])
+        for position, line in enumerate(payload.items):
+            if position in matched:
+                continue
+            index = next((i for i in sorted(unused) if saved[i].product_id == line.product_id), None)
+            if index is not None:
+                matched[position] = index
+                unused.discard(index)
+        is_sale = payload.voucher_type == "sales"
         lines = []
-        for line in payload.items:
-            index = seen[line.product_id]
-            seen[line.product_id] += 1
-            matches = saved.get(line.product_id, [])
-            if index >= len(matches):
+        for position, line in enumerate(payload.items):
+            if position not in matched:
                 lines.append(line)
                 continue
+            billed = saved[matched[position]]
             kept = {}
-            if line.gst_rate is None and matches[index].gst_rate is not None:
-                kept["gst_rate"] = float(matches[index].gst_rate)
-            if not line.hsn_sac and matches[index].hsn_sac and is_known_hsn_sac(matches[index].hsn_sac):
-                kept["hsn_sac"] = matches[index].hsn_sac
+            if (
+                line.gst_rate is None and billed.gst_rate is not None
+                and not (is_sale and gst_rate_warning(billed.gst_rate))
+            ):
+                kept["gst_rate"] = float(billed.gst_rate)
+            if not line.hsn_sac and billed.hsn_sac and is_known_hsn_sac(billed.hsn_sac):
+                kept["hsn_sac"] = billed.hsn_sac
             lines.append(line.model_copy(update=kept) if kept else line)
         return payload.model_copy(update={"items": lines})
 
