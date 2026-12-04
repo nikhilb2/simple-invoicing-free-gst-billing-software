@@ -8,8 +8,8 @@ only ever prints one of the six tested pairs (every pair is 4.5:1 or better).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Literal
+from dataclasses import dataclass, field
+from typing import Any, Literal
 
 InvoiceDesignName = Literal["standard", "modern", "classic"]
 InvoiceAccentName = Literal["blue", "maroon", "green", "orange", "purple", "black"]
@@ -30,13 +30,113 @@ INVOICE_ACCENTS: dict[str, tuple[str, str, str]] = {
     "black": ("#111827", "#f3f4f6", "#acaeb3"),
 }
 
-# D1 on #1307 is still open: whether Modern becomes everyone's default A4 bill.
-# Until it is decided, today's layout stays the default. A company that never
-# picked a design (NULL in company_profiles.invoice_design) follows this
-# constant, so changing it to "modern" switches every such company at once.
+# D1 on #1307 (Nikhil, 3 Dec): today's layout stays the default A4 bill; Modern
+# and Classic are opt-in. A company that never picked a design (NULL in
+# company_profiles.invoice_design) follows this constant.
 DEFAULT_INVOICE_DESIGN: InvoiceDesignName = "standard"
 DEFAULT_INVOICE_ACCENT: InvoiceAccentName = "blue"
 DEFAULT_INVOICE_LOGO_POSITION: InvoiceLogoPosition = "left"
+
+
+# ---------------------------------------------------------------------------
+# Highlight styles and the bill's font (#1307 PR 2, Naina's proposal)
+# ---------------------------------------------------------------------------
+# The owner styles a *part* of every bill once: the serial / IMEI line, the item
+# description and the item name. Presets only: every colour is 4.5:1 or better on
+# white and still reads in black and white. Modern and Classic print them;
+# Standard (today's layout) ignores them and stays exactly as it is.
+#
+# Every value is optional. A missing value (None) means "as the design prints it",
+# so a company that never chose a style gets the design's own look, unchanged.
+
+TEXT_PARTS: tuple[str, ...] = ("serials", "description", "item_name")
+InvoiceTextColour = Literal["black", "grey", "design", "red", "green", "blue"]
+InvoiceFont = Literal["sans", "serif"]
+InvoiceDescriptionSize = Literal["same", "smaller"]
+
+# The colours each part offers, in the order Settings shows them. The description
+# has a few more (Naina, #1307 comment of 3 Dec 19:15).
+PART_COLOURS: dict[str, tuple[str, ...]] = {
+    "serials": ("black", "design", "red", "green"),
+    "description": ("black", "grey", "design", "red", "green", "blue"),
+    "item_name": ("black", "design", "red", "green"),
+}
+# Fixed colours. "black" is the design's own ink and "design" its accent; both
+# depend on the design (see text_colour_hex).
+TEXT_COLOURS: dict[str, str] = {
+    "grey": "#4b5563",
+    "red": "#b91c1c",
+    "green": "#15803d",
+    "blue": "#1d4ed8",
+}
+INVOICE_FONTS: tuple[str, ...] = ("sans", "serif")
+DESCRIPTION_SIZES: tuple[str, ...] = ("same", "smaller")
+
+
+@dataclass(frozen=True)
+class PartStyle:
+    bold: bool | None = None
+    italic: bool | None = None
+    colour: str | None = None
+    # The description only.
+    underline: bool | None = None
+    size: str | None = None
+
+    def is_default(self) -> bool:
+        return self == PartStyle()
+
+
+@dataclass(frozen=True)
+class TextStyles:
+    serials: PartStyle = field(default_factory=PartStyle)
+    description: PartStyle = field(default_factory=PartStyle)
+    item_name: PartStyle = field(default_factory=PartStyle)
+    # None and "sans" both print the design's own sans-serif stack.
+    font: str | None = None
+
+    def is_default(self) -> bool:
+        return self == TextStyles()
+
+    def as_dict(self) -> dict[str, Any]:
+        """Only the values that are set: what is stored and what the API returns."""
+        out: dict[str, Any] = {}
+        for part in TEXT_PARTS:
+            values = {k: v for k, v in vars(getattr(self, part)).items() if v is not None}
+            if values:
+                out[part] = values
+        if self.font is not None:
+            out["font"] = self.font
+        return out
+
+
+def _bool_or_none(value: Any) -> bool | None:
+    return value if isinstance(value, bool) else None
+
+
+def resolve_text_styles(raw: Any) -> TextStyles:
+    """Stored JSON to styles. Anything missing, unknown or of the wrong type is
+    dropped (= the design's own look), so an older app or a rolled-back release
+    reading newer keys never fails."""
+    if not isinstance(raw, dict):
+        return TextStyles()
+    parts: dict[str, PartStyle] = {}
+    for part in TEXT_PARTS:
+        values = raw.get(part)
+        if not isinstance(values, dict):
+            parts[part] = PartStyle()
+            continue
+        colour = values.get("colour")
+        is_description = part == "description"
+        size = values.get("size") if is_description else None
+        parts[part] = PartStyle(
+            bold=_bool_or_none(values.get("bold")),
+            italic=_bool_or_none(values.get("italic")),
+            colour=colour if colour in PART_COLOURS[part] else None,
+            underline=_bool_or_none(values.get("underline")) if is_description else None,
+            size=size if size in DESCRIPTION_SIZES else None,
+        )
+    font = raw.get("font")
+    return TextStyles(font=font if font in INVOICE_FONTS else None, **parts)
 
 
 @dataclass(frozen=True)
@@ -44,6 +144,7 @@ class InvoiceDesign:
     name: str = DEFAULT_INVOICE_DESIGN
     accent: str = DEFAULT_INVOICE_ACCENT
     logo_position: str = DEFAULT_INVOICE_LOGO_POSITION
+    text_styles: TextStyles = field(default_factory=TextStyles)
 
     @property
     def colours(self) -> tuple[str, str, str]:
@@ -51,12 +152,15 @@ class InvoiceDesign:
         return INVOICE_ACCENTS[self.accent]
 
 
-def resolve_design(name: str | None, accent: str | None, logo_position: str | None) -> InvoiceDesign:
+def resolve_design(
+    name: str | None, accent: str | None, logo_position: str | None, text_styles: Any = None
+) -> InvoiceDesign:
     """Stored values to a design; a missing or unknown value takes its default."""
     return InvoiceDesign(
         name=name if name in INVOICE_DESIGNS else DEFAULT_INVOICE_DESIGN,
         accent=accent if accent in INVOICE_ACCENTS else DEFAULT_INVOICE_ACCENT,
         logo_position=logo_position if logo_position in INVOICE_LOGO_POSITIONS else DEFAULT_INVOICE_LOGO_POSITION,
+        text_styles=text_styles if isinstance(text_styles, TextStyles) else resolve_text_styles(text_styles),
     )
 
 
@@ -68,4 +172,5 @@ def design_for(company) -> InvoiceDesign:
         getattr(company, "invoice_design", None),
         getattr(company, "invoice_accent", None),
         getattr(company, "invoice_logo_position", None),
+        getattr(company, "invoice_text_styles", None),
     )

@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy import func, inspect
 from sqlalchemy.orm import Session
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from src.api.deps import (
     API_KEY_COMPANY_ATTR,
@@ -46,6 +46,7 @@ from src.schemas.company import (
     CompanyTermOut,
     CompanyTermUpdate,
     InvoiceDesignUpdate,
+    InvoiceTextStyles,
 )
 from src.services.invoice_design_sample import render_sample_invoice_pdf
 from src.services.pdf_templates.invoice_design import (
@@ -54,6 +55,7 @@ from src.services.pdf_templates.invoice_design import (
     InvoiceLogoPosition,
     design_for,
     resolve_design,
+    resolve_text_styles,
 )
 from src.services.share_documents import build_pay_qr_card_html, invoice_bank_accounts
 
@@ -226,6 +228,7 @@ def _company_to_out(company: CompanyProfile) -> CompanyProfileOut:
         invoice_design=design.name,
         invoice_accent=design.accent,
         invoice_logo_position=design.logo_position,
+        invoice_text_styles=InvoiceTextStyles.model_validate(design.text_styles.as_dict()),
         eway_enabled=company.eway_enabled,
         eway_local_threshold=company.eway_local_threshold,
         eway_interstate_threshold=company.eway_interstate_threshold,
@@ -625,6 +628,10 @@ def update_invoice_design(
     profile.invoice_design = payload.invoice_design
     profile.invoice_accent = payload.invoice_accent
     profile.invoice_logo_position = payload.invoice_logo_position
+    if "invoice_text_styles" in payload.model_fields_set:
+        styles = payload.invoice_text_styles
+        # Only the chosen values are stored; nothing chosen is NULL.
+        profile.invoice_text_styles = resolve_text_styles(styles.model_dump() if styles else None).as_dict() or None
     db.commit()
     db.refresh(profile)
     return _company_to_out(profile)
@@ -636,6 +643,9 @@ def preview_invoice_design(
     invoice_design: InvoiceDesignName | None = Query(None),
     invoice_accent: InvoiceAccentName | None = Query(None),
     invoice_logo_position: InvoiceLogoPosition | None = Query(None),
+    invoice_text_styles: str | None = Query(
+        None, max_length=2000, description="Highlight styles and font as JSON (the PUT body's shape)."
+    ),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
     profile: CompanyProfile = Depends(get_active_company),
@@ -643,10 +653,18 @@ def preview_invoice_design(
     """A4 PDF of a made-up bill (SAMPLE-001) in the given design, or the saved one
     for anything left out. Built in memory: it never creates an invoice."""
     saved = design_for(profile)
+    text_styles = saved.text_styles
+    if invoice_text_styles is not None:
+        try:
+            chosen = InvoiceTextStyles.model_validate_json(invoice_text_styles)
+        except ValidationError:
+            raise HTTPException(status_code=422, detail="invoice_text_styles is not a valid set of styles")
+        text_styles = resolve_text_styles(chosen.model_dump())
     design = resolve_design(
         invoice_design or saved.name,
         invoice_accent or saved.accent,
         invoice_logo_position or saved.logo_position,
+        text_styles,
     )
     # The pay QR is shown when the company prints one, pointing at the app itself:
     # a sample has no share page of its own.
