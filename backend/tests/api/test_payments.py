@@ -835,6 +835,67 @@ def test_create_opening_balance_accepts_negative_amount(client):
     assert response.json()["amount"] == -250.5
 
 
+def test_update_payment_rejects_receipt_to_opening_balance(client):
+    ledger_id = _payment_ledger(client, "Pay Receipt To OB")
+    created = client.post(
+        "/api/payments/",
+        json={
+            "ledger_id": ledger_id,
+            "voucher_type": "receipt",
+            "amount": 500,
+            "mode": "cash",
+        },
+    )
+    assert created.status_code == 200, created.text
+    payment = created.json()
+    assert payment["invoice_allocations"] == []
+    assert payment["payment_number"]
+
+    response = client.put(
+        f"/api/payments/{payment['id']}",
+        json={"voucher_type": "opening_balance", "amount": 500},
+    )
+    assert response.status_code == 400, response.text
+    assert response.json()["detail"] == (
+        "A receipt or payment cannot be changed to or from an opening balance."
+    )
+    stored = client.get(f"/api/payments/{payment['id']}")
+    assert stored.status_code == 200, stored.text
+    assert stored.json()["voucher_type"] == "receipt"
+    assert stored.json()["amount"] == 500
+    assert stored.json()["payment_number"] == payment["payment_number"]
+
+
+def test_update_payment_rejects_opening_balance_to_receipt(client):
+    ledger_id = _payment_ledger(client, "Pay OB To Receipt")
+    created = client.post(
+        "/api/payments/",
+        json={
+            "ledger_id": ledger_id,
+            "voucher_type": "opening_balance",
+            "amount": 500,
+            "mode": "cash",
+        },
+    )
+    assert created.status_code == 200, created.text
+    payment = created.json()
+    assert payment["voucher_type"] == "opening_balance"
+
+    response = client.put(
+        f"/api/payments/{payment['id']}",
+        json={"voucher_type": "receipt", "amount": 500},
+    )
+    assert response.status_code == 400, response.text
+    assert response.json()["detail"] == (
+        "A receipt or payment cannot be changed to or from an opening balance."
+    )
+    stored = client.get(f"/api/payments/{payment['id']}")
+    assert stored.status_code == 200, stored.text
+    assert stored.json()["voucher_type"] == "opening_balance"
+    assert stored.json()["amount"] == 500
+    assert stored.json()["payment_number"] is None
+
+
 def test_update_payment_rejects_nan_amount(client):
     ledger_id = _payment_ledger(client, "Pay NaN Update")
     created = client.post(

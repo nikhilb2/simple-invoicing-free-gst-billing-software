@@ -298,6 +298,19 @@ def update_payment(
         exclude_payment_id=payment.id,
     )
 
+    # An opening balance is a ledger's starting position, not a numbered
+    # receipt or payment. Switching either way keeps the old number and
+    # flips the customer balance (#1363). A second opening balance for the
+    # same ledger is still the 409 above. Other voucher type edits stay
+    # as they were.
+    if payload.voucher_type != payment.voucher_type and (
+        payload.voucher_type == "opening_balance" or payment.voucher_type == "opening_balance"
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="A receipt or payment cannot be changed to or from an opening balance.",
+        )
+
     # A missing invoice_allocations field means "leave the existing rows
     # alone", not "remove them all": PaymentUpdate defaults it to None, while
     # an explicitly sent empty list still clears them, as before. Kept rows
