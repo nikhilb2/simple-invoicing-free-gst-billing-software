@@ -260,6 +260,39 @@
     font-size: 8px;
     color: #9ca3af;
   }
+  .invoice-reverse-charge {
+    font-size: 9px;
+    color: #4b5563;
+  }
+  .invoice-sheet__terms-body {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .invoice-sheet__sign-row {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 8px;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .invoice-sheet__signature {
+    flex: 0 0 200px;
+    text-align: right;
+    font-size: 9px;
+    color: #374151;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .invoice-sheet__signature p {
+    margin: 0;
+  }
+  .invoice-sheet__signature-space {
+    height: 12mm;
+  }
+  .invoice-sheet__signature-line {
+    border-top: 1px solid #9ca3af;
+    padding-top: 3px;
+  }
   .invoice-title {
     text-align: center;
     font-size: 18px;
@@ -301,9 +334,18 @@
     line-height: 1.4;
   }
   .invoice-sheet__terms {
+    display: flex;
+    align-items: flex-start;
+    gap: 24px;
     border-top: 1px solid #e5e7eb;
     margin-top: 16px;
     padding-top: 10px;
+    break-inside: avoid; page-break-inside: avoid;
+  }
+  .invoice-sheet__terms .eyebrow {
+    break-after: avoid;
+  }
+  .invoice-sheet__terms-item {
     break-inside: avoid;
     page-break-inside: avoid;
   }
@@ -431,14 +473,15 @@
       <p class="eyebrow" style="margin-top: 10px;">Cancelled invoice total</p>
       <p class="invoice-sheet__total-value">₹1,48,106.77</p>
       <p class="invoice-amount-words">One Lakh Forty Eight Thousand One Hundred Six Rupees and Seventy Seven Paise Only</p>
-      <p class="muted-text">Authorized by Respawn Technologies Private Limited ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ</p>
+      <p class="invoice-reverse-charge">Tax payable on reverse charge: No</p>
     </div>
   </section>
 
   
   <section class="invoice-sheet__terms">
-    <p class="eyebrow">Terms &amp; Conditions</p>
-    <div class="invoice-sheet__terms-list">
+    <div class="invoice-sheet__terms-body">
+      <p class="eyebrow">Terms &amp; Conditions</p>
+      <div class="invoice-sheet__terms-list">
 <div class="invoice-sheet__terms-item">1. Goods once sold will not be taken back or exchanged under any circumstances whatsoever.</div>
 <div class="invoice-sheet__terms-item">2. Goods once sold will not be taken back or exchanged under any circumstances whatsoever.</div>
 <div class="invoice-sheet__terms-item">3. Goods once sold will not be taken back or exchanged under any circumstances whatsoever.</div>
@@ -447,6 +490,12 @@
 <div class="invoice-sheet__terms-item">6. Goods once sold will not be taken back or exchanged under any circumstances whatsoever.</div>
 <div class="invoice-sheet__terms-item">7. Goods once sold will not be taken back or exchanged under any circumstances whatsoever.</div>
 <div class="invoice-sheet__terms-item">8. Goods once sold will not be taken back or exchanged under any circumstances whatsoever.</div>
+      </div>
+    </div>
+    <div class="invoice-sheet__signature">
+      <p>For Respawn Technologies Private Limited ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ</p>
+      <div class="invoice-sheet__signature-space"></div>
+      <p class="invoice-sheet__signature-line">Authorised signatory</p>
     </div>
   </section>
 </div>
