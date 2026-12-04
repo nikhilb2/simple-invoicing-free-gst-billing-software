@@ -858,6 +858,9 @@ def update_invoice(
                 )
 
         processor = InvoiceProcessor(db)
+        previous_gst_lines = (
+            processor.legacy_gst_lines(invoice.items) if invoice.voucher_type == "sales" else None
+        )
         # Lines billed before "Track serials" was switched on carry none, and
         # keep carrying none (#1068). Read now: the old lines go below.
         unserialed = processor.serials.unserialed_products(invoice)
@@ -874,6 +877,11 @@ def update_invoice(
             invoice_id=invoice.id,
             unserialed=unserialed,
         )
+        if payload.voucher_type == "sales":
+            processor.validate_gst_rates(
+                processor.resolve_items(payload.items, active_company.id), active_company,
+                previous_lines=previous_gst_lines,
+            )
         processor.apply_serial_delta_for_update(
             invoice,
             payload,
@@ -897,6 +905,7 @@ def update_invoice(
             regenerate_number=False,
             apply_inventory_changes=False,
             stock_policy=stock_policy,
+            previous_gst_lines=previous_gst_lines,
             unserialed=unserialed,
         )
         db.commit()
@@ -912,7 +921,7 @@ def update_invoice(
         _enrich_items_with_product_names([invoice], db, active_company.id)
         _enrich_items_with_serials([invoice], db)
         result = _to_invoice_out(invoice, payment_summary=summary)
-        result.warnings = warnings
+        result.warnings = warnings + processor.purchase_gst_warnings(invoice, active_company)
     except HTTPException:
         db.rollback()
         raise

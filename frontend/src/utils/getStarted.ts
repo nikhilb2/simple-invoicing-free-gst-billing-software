@@ -1,4 +1,5 @@
 import type { DashboardMetrics } from '../types/api';
+import { getPageCompanyId } from '../lib/pageCompany';
 
 export type GetStartedStepId = 'address' | 'customer' | 'product' | 'invoice' | 'bank';
 
@@ -35,6 +36,19 @@ export const COMPOSER_DOCUMENT_PARAMS = ['new', 'edit', 'duplicate', 'repeat', '
 
 export function hasComposerDocumentParam(params: Pick<URLSearchParams, 'has'>): boolean {
   return COMPOSER_DOCUMENT_PARAMS.some((key) => params.has(key));
+}
+
+/**
+ * URL params that copy a saved bill (#1242). A copied or repeated sales bill is
+ * still a new bill, so it keeps the "Bill type" row like a plain new invoice.
+ */
+export const COPY_DOCUMENT_PARAMS = ['duplicate', 'repeat'] as const;
+
+/** Whether the URL picks the bill's type, which shows the dropdown instead of the row. */
+export function urlPicksBillType(params: Pick<URLSearchParams, 'has'>): boolean {
+  return COMPOSER_DOCUMENT_PARAMS.some(
+    (key) => params.has(key) && !(COPY_DOCUMENT_PARAMS as readonly string[]).includes(key),
+  );
 }
 
 /**
@@ -144,10 +158,7 @@ export function writeGetStartedDismissed(companyId: string | null): void {
   }
 }
 
+/** This tab's company (see lib/pageCompany), not whatever another tab last stored. */
 export function activeCompanyId(): string | null {
-  try {
-    return localStorage.getItem('active_company_id');
-  } catch {
-    return null;
-  }
+  return getPageCompanyId();
 }

@@ -52,7 +52,7 @@ import { createQuotation, fetchConversionDraft, fetchQuotationById, updateQuotat
 import { quotationQueryKeys } from '../../features/quotations/queryKeys';
 import { convertDeliveryChallan, fetchChallanConversionDraft } from '../../features/deliveryChallans/api';
 import { deliveryChallanQueryKeys } from '../../features/deliveryChallans/queryKeys';
-import { hasComposerDocumentParam, isFirstRun, showBillTypeRow, voucherTypeOptions } from '../../utils/getStarted';
+import { hasComposerDocumentParam, isFirstRun, showBillTypeRow, urlPicksBillType, voucherTypeOptions } from '../../utils/getStarted';
 import { challanQuantityNotes, challanReferenceText, readChallanAlreadyInvoiced } from '../../utils/challanConversion';
 import {
   composerDocumentName,
@@ -96,10 +96,13 @@ import {
   toggleLineDetails,
   type LineDetailsState,
 } from './composerLayout';
-import { lineDroppedOnSave, lineEnterAction, lineEnterField, linesToSave } from './lineEntry';
+import { billHasUnsavedWork, lineDroppedOnSave, lineEnterAction, lineEnterField, linesToSave } from './lineEntry';
+import { reportUnsavedBill } from '../../lib/pageCompany';
 import { LineDetailsToggle, MORE_OPTIONS_ID, MoreOptionsToggle, PlaceOfSupplyLine, PricesIncludeGstNote } from './components/ComposerDisclosures';
 import { FieldError, useFormFieldErrors } from '../../hooks/useFormFieldErrors';
 import { matchTypedItem } from '../../components/typedItemMatch';
+import { customerProblem, keepPickedLedger, ledgersMayBePartial, matchTypedLedger, needsServerLookup, typedOverPicked, type LedgerLookup } from '../../utils/typedLedgerMatch';
+import CustomerNotice from './components/CustomerNotice';
 import { itemNotice, itemProblem, linePickedWith, nextUnsavedLineId, priceAfterAdd, recheckTypedLines, sheetPriceFromLine, type TypedItemCheck } from './typedItem';
 import TypedItemNotice from './components/TypedItemNotice';
 import { createItem, lineDiscountType, type InvoiceFormItem } from './types';
@@ -180,6 +183,8 @@ export default function InvoicesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   /* First run (#1134): read once at mount, because ?new= is removed from the URL once applied. */
   const [urlPicksDocument] = useState(() => hasComposerDocumentParam(searchParams));
+  /* Copied and repeated bills (#1242) keep the Bill type row; other document params show the dropdown. */
+  const [urlPicksType] = useState(() => urlPicksBillType(searchParams));
   const [billTypeChanged, setBillTypeChanged] = useState(false);
   const companyHasInvoice = useCompanyHasInvoice();
   const selectedLedgerId = useInvoiceComposerStore((state) => state.selectedLedgerId);
@@ -299,6 +304,15 @@ export default function InvoicesPage() {
    *  tap, remembered as the showLineExtras pref; a line with a discount or a
    *  note shows them anyway. */
   const [lineDetails, setLineDetails] = useState<LineDetailsState>(() => initialLineDetails(initialPrefs.showLineExtras));
+  /* Another tab switching company asks before this tab reloads, and says so when
+     this bill would be lost (#1313). */
+  const editingSavedBill = editingInvoiceId !== null;
+  // A saved bill opened for editing always warns, even before anything is edited.
+  const unsavedBill = editingSavedBill || billHasUnsavedWork(selectedLedgerId, items);
+  useEffect(() => {
+    reportUnsavedBill('invoice-composer', unsavedBill, editingSavedBill);
+    return () => reportUnsavedBill('invoice-composer', false);
+  }, [unsavedBill, editingSavedBill]);
   /** The customer whose place of supply "Change" was tapped: the full field shows for them. */
   const [placeOfSupplyChangeFor, setPlaceOfSupplyChangeFor] = useState<string | null>(null);
   /** A control that a tap just revealed, focused once it is on the page. */
@@ -435,7 +449,9 @@ export default function InvoicesPage() {
     }
 
     setProducts(composerQuery.data.products);
-    setLedgers(composerQuery.data.ledgers);
+    const loadedLedgers = composerQuery.data.ledgers;
+    /* A customer picked from the server lookup while this loaded must not drop out of the list (#1350). */
+    setLedgers((current) => keepPickedLedger(loadedLedgers, current, useInvoiceComposerStore.getState().selectedLedgerId));
     setInvoiceTotal(composerQuery.data.invoiceTotal);
     setCompany(composerQuery.data.company);
     // No customer or product is chosen for the user: a pre-picked first ledger could be invoiced unnoticed.
@@ -858,6 +874,104 @@ export default function InvoicesPage() {
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // A name typed into the Customer box and not picked (#1252)
+  // ---------------------------------------------------------------------------
+
+  /** The text in the Customer box while no customer is picked, and what the server said about it. */
+  const [customerText, setCustomerText] = useState('');
+  const customerTextRef = useRef('');
+  /** The text in the Customer box when the pointer went down on a save button: the box's blur runs before the click and puts the picked name back (#1252). */
+  const customerTextAtPressRef = useRef('');
+  const [ledgerLookup, setLedgerLookup] = useState<LedgerLookup<Ledger>>();
+  const ledgerLookupsRef = useRef(new Map<string, Promise<Ledger[] | null>>());
+  const [customerFocus, setCustomerFocus] = useState({ id: 0, open: false });
+
+  /** The composer loads one page of 500 ledgers, so a longer list may hold a name it does not have. Until it has loaded, the list is empty, so a saved name must go to the server too. */
+  const ledgersPartial = ledgersMayBePartial(Boolean(composerQuery.data), ledgers.length);
+
+  /* A customer set from outside the box (the add sheet, a saved document) leaves no typed text behind. Typing over a picked customer does not change the id, so it is not touched. */
+  useEffect(() => {
+    customerTextRef.current = '';
+    setCustomerText('');
+  }, [selectedLedgerId]);
+
+  /* The note only lives from a press on a save button to the click it starts. A press that is released elsewhere, cancelled, or followed by the keyboard must not refuse a later save. */
+  useEffect(() => {
+    const press = () => { customerTextAtPressRef.current = ''; };
+    const release = (event: PointerEvent) => {
+      const bar = composerFormRef.current?.querySelector('.composer-submit');
+      const under = document.elementFromPoint(event.clientX, event.clientY);
+      if (!bar || !under || !bar.contains(under)) press();
+    };
+    const outside = (event: PointerEvent) => {
+      if (!(event.target instanceof Element) || !event.target.closest('.composer-submit button')) press();
+    };
+    document.addEventListener('pointerdown', outside, true);
+    document.addEventListener('pointerup', release, true);
+    document.addEventListener('pointercancel', press, true);
+    document.addEventListener('keydown', press, true);
+    return () => {
+      document.removeEventListener('pointerdown', outside, true);
+      document.removeEventListener('pointerup', release, true);
+      document.removeEventListener('pointercancel', press, true);
+      document.removeEventListener('keydown', press, true);
+    };
+  }, []);
+
+  function noteCustomerTextAtPress() {
+    customerTextAtPressRef.current = customerTextRef.current;
+  }
+
+  function changeCustomerText(text: string) {
+    customerTextRef.current = text;
+    setCustomerText(text);
+    /* The message was about the old text. */
+    fieldErrors.dismiss('invoice-ledger');
+  }
+
+  /** Null when the search failed: then the box says it could not check the name, and offers no add button (#1252). */
+  function lookUpLedgerName(name: string): Promise<Ledger[] | null> {
+    const key = name.trim().toLowerCase();
+    let lookup = ledgerLookupsRef.current.get(key);
+    if (!lookup) {
+      lookup = api.get<{ items: Ledger[] }>('/ledgers/', { params: { page: 1, page_size: 30, search: name.trim() } })
+        .then((res) => res.data.items)
+        .catch(() => { ledgerLookupsRef.current.delete(key); return null; });
+      ledgerLookupsRef.current.set(key, lookup);
+    }
+    return lookup;
+  }
+
+  function pickCustomer(ledger: Ledger) {
+    setLedgers((current) => (current.some((entry) => entry.id === ledger.id) ? current : [...current, ledger]));
+    customerTextRef.current = '';
+    setCustomerText('');
+    setSelectedLedgerId(String(ledger.id));
+  }
+
+  /**
+   * The box was left holding a name, or Create invoice was pressed with one: an
+   * exact name is picked. With a partly loaded list and no match, the server is
+   * asked once first, and nothing is said about the name until it answers.
+   */
+  async function checkTypedCustomer(text: string) {
+    const name = text.trim();
+    if (!name || useInvoiceComposerStore.getState().selectedLedgerId) return;
+    let match = matchTypedLedger(name, ledgers);
+    if (needsServerLookup(match, ledgersPartial)) {
+      setLedgerLookup({ name, found: null });
+      const found = await lookUpLedgerName(name);
+      if (customerTextRef.current.trim() !== name || useInvoiceComposerStore.getState().selectedLedgerId) return;
+      if (found === null) { setLedgerLookup({ name, found: null, failed: true }); return; }
+      setLedgerLookup({ name, found });
+      match = matchTypedLedger(name, [...found, ...ledgers]);
+    }
+    if (match.kind === 'exact') pickCustomer(match.ledger);
+  }
+
+  const customerIssue = customerProblem(selectedLedgerId, customerText, ledgers, ledgerLookup, ledgersPartial);
+
   function lineItemProblem(item: InvoiceFormItem) {
     return itemProblem(item.productId, item.typedName, itemChecks[item.id]);
   }
@@ -945,7 +1059,13 @@ export default function InvoicesPage() {
      (#1100). It is worked out from the state on each render, so fixing a field
      moves the strip on to the next problem, and the strip goes with the last. */
   const submitProblems: ComposerProblem[] = [];
-  if (fieldErrors.errors['invoice-ledger']) submitProblems.push({ kind: 'customer' });
+  if (fieldErrors.errors['invoice-ledger']) {
+    submitProblems.push(customerIssue?.kind === 'customer-unsaved'
+      ? { kind: 'customer-unsaved', name: customerIssue.name }
+      : customerIssue?.kind === 'customer-ambiguous'
+        ? { kind: 'customer-ambiguous', name: customerIssue.name, count: customerIssue.count }
+        : { kind: 'customer' });
+  }
   items.forEach((item, index) => {
     LINE_FIELDS.forEach((field) => {
       const kind = shownLineProblem(item, field);
@@ -993,6 +1113,9 @@ export default function InvoicesPage() {
     if (!window.matchMedia('(pointer: fine)').matches) return;
     if (serialLine) {
       first.querySelector<HTMLInputElement>('input[id$="-serial-input"]')?.focus({ preventScroll: true });
+    } else if (first.id === 'invoice-ledger') {
+      /* Focus without the list, which would cover the message (#1252). */
+      setCustomerFocus((current) => ({ id: current.id + 1, open: false }));
     } else if (first.getAttribute('role') !== 'combobox' || first.dataset.focusOnError) {
       first.focus({ preventScroll: true });
     }
@@ -1761,6 +1884,36 @@ export default function InvoicesPage() {
   async function handleSubmitInvoice(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
+    /* A name typed in the Customer box and not picked (#1252): an exact saved
+       name is picked first, and the save runs again once it is. Any other is
+       checked now (the box may not have been left, say with Ctrl+S). */
+    const typedOver = typedOverPicked(selectedLedgerId, customerText, customerTextAtPressRef.current);
+    customerTextAtPressRef.current = '';
+    if (typedOver !== '') {
+      /* Typed over a picked customer and the box not left (Ctrl+S), or left by the same press that saves (the blur put the picked name back): never save for the old one. */
+      let customerMatch = matchTypedLedger(typedOver, ledgers);
+      if (needsServerLookup(customerMatch, ledgersPartial)) {
+        const found = await lookUpLedgerName(typedOver);
+        if (found !== null) customerMatch = matchTypedLedger(typedOver, [...found, ...ledgers]);
+      }
+      if (customerMatch.kind === 'exact') {
+        pickCustomer(customerMatch.ledger);
+        window.setTimeout(() => composerFormRef.current?.requestSubmit(), 0);
+      } else {
+        setCustomerFocus((current) => ({ id: current.id + 1, open: false }));
+      }
+      return;
+    }
+    if (!selectedLedgerId && customerText.trim() !== '') {
+      const customerMatch = matchTypedLedger(customerText, ledgers);
+      if (customerMatch.kind === 'exact') {
+        pickCustomer(customerMatch.ledger);
+        window.setTimeout(() => composerFormRef.current?.requestSubmit(), 0);
+        return;
+      }
+      void checkTypedCustomer(customerText);
+    }
+
     /* A name typed on a line and not picked (#1297): one that is exactly a saved
        item's name or SKU is picked first, and the save runs again once the line
        has it. Any other is checked now, so its line says why (the box may not
@@ -2076,7 +2229,7 @@ export default function InvoicesPage() {
 
   const composerLocked = conversion !== null || challanConversion !== null || editingQuotation !== null || editingInvoiceId !== null;
   const billTypeRow = showBillTypeRow({
-    urlPicksDocument,
+    urlPicksDocument: urlPicksType,
     voucherType,
     locked: composerLocked,
     changeChosen: billTypeChanged,
@@ -2327,9 +2480,21 @@ export default function InvoicesPage() {
                   noun={counterparty.noun}
                   emptyHint={counterparty.firstHint}
                   focusOnce={focusCustomer}
+                  focusRequest={customerFocus}
+                  onTextChange={changeCustomerText}
+                  onLeaveUnpicked={(text) => void checkTypedCustomer(text)}
                 />
                 {selectedLedger?.gst ? <p className="field-hint composer-show-phone composer-ledger-gstin">GSTIN {selectedLedger.gst}</p> : null}
-                <FieldError id="invoice-ledger" errors={fieldErrors.errors} />
+                {fieldErrors.errors['invoice-ledger'] && customerIssue ? (
+                  <CustomerNotice
+                    boxId="invoice-ledger"
+                    problem={customerIssue}
+                    noun={counterparty.noun}
+                    missingMessage={counterparty.missingMessage}
+                    onAdd={openCustomerSheetFromBox}
+                    onFocusBox={() => setCustomerFocus((current) => ({ id: current.id + 1, open: true }))}
+                  />
+                ) : null}
                 {composerQuery.data && ledgers.length === 0 && !customerListOpen ? <FirstCustomerHint /> : null}
                 {placeOfSupplyShown === 'line' ? (
                   <PlaceOfSupplyLine
@@ -3191,19 +3356,19 @@ export default function InvoicesPage() {
                 {submitReason ? <p className="form-error composer-submit__reason" role="alert" onClick={revealFirstProblem}>{submitReason}</p> : null}
                 <span className="composer-submit__total">{totalBarLabel(formatCurrency(projectedTotalAmount, activeCurrencyCode))}</span>
               {voucherType === 'payment' ? (
-                <button className="button button--primary" disabled={submitting} title="Create payment voucher" aria-label="Create payment voucher">
+                <button onPointerDown={noteCustomerTextAtPress} onMouseDown={noteCustomerTextAtPress} className="button button--primary" disabled={submitting} title="Create payment voucher" aria-label="Create payment voucher">
                   {submitting ? 'Creating payment...' : 'Create payment voucher'}
                 </button>
               ) : voucherType === 'receipt' ? (
-                <button className="button button--primary" title="Record receipt" aria-label="Record receipt">
+                <button onPointerDown={noteCustomerTextAtPress} onMouseDown={noteCustomerTextAtPress} className="button button--primary" title="Record receipt" aria-label="Record receipt">
                   Record receipt
                 </button>
               ) : isQuote ? (
-                <button className="button button--primary" disabled={submitting}>
+                <button onPointerDown={noteCustomerTextAtPress} onMouseDown={noteCustomerTextAtPress} className="button button--primary" disabled={submitting}>
                   {submitting ? 'Saving...' : `${editingQuotation ? 'Update' : 'Create'} ${documentName}`}
                 </button>
               ) : (
-                <button data-tour="create-invoice" className="button button--primary" disabled={submitting} title={editingInvoiceId ? 'Update invoice' : 'Create invoice'} aria-label={editingInvoiceId ? 'Update invoice' : 'Create invoice'}>
+                <button data-tour="create-invoice" onPointerDown={noteCustomerTextAtPress} onMouseDown={noteCustomerTextAtPress} className="button button--primary" disabled={submitting} title={editingInvoiceId ? 'Update invoice' : 'Create invoice'} aria-label={editingInvoiceId ? 'Update invoice' : 'Create invoice'}>
                   {submitting ? (editingInvoiceId ? 'Updating invoice...' : 'Creating invoice...') : editingInvoiceId ? 'Update invoice' : 'Create invoice'}
                 </button>
               )}
@@ -3221,6 +3386,7 @@ export default function InvoicesPage() {
           invoice={previewInvoice}
           onClose={() => setPreviewInvoice(null)}
           onError={(msg) => setError(msg)}
+          onSuccess={setSuccess}
           onPaymentRecorded={(message) => {
             setSuccess(message);
             refreshInvoicesAfterMutation();
@@ -3233,6 +3399,7 @@ export default function InvoicesPage() {
           quotation={previewQuotation}
           onClose={() => setPreviewQuotation(null)}
           onError={(msg) => setError(msg)}
+          onSuccess={setSuccess}
         />
       ) : null}
 

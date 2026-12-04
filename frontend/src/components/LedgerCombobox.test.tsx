@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import LedgerCombobox from './LedgerCombobox';
@@ -27,5 +29,40 @@ describe('LedgerCombobox create option wiring', () => {
     expect(html).toContain('aria-expanded="false"');
     expect(html).not.toContain('Add new customer');
     expect(html).not.toContain('Type a name to add your first customer');
+  });
+});
+
+/* No DOM here, so the wiring of the blur is read from the source. The rules are in utils/typedLedgerMatch.test.ts (blurAction). */
+describe('LedgerCombobox blur wiring', () => {
+  const box = readFileSync(fileURLToPath(new URL('./LedgerCombobox.tsx', import.meta.url)), 'utf8');
+  const blur = box.slice(box.indexOf('function handleBlur()'), box.indexOf('function handleFocus()'));
+
+  it('matches only the page ledgers on blur, never the server results', () => {
+    expect(blur).toContain('blurAction(query,');
+    expect(blur).toMatch(/, ledgers\);/);
+    expect(blur).not.toContain('serverResults');
+  });
+
+  it('runs the blur check also when a ledger is already picked, and puts its label back when the text is not one name', () => {
+    expect(blur).not.toMatch(/if \(value &&? ?selectedLedger\)/);
+    expect(blur).toContain("action.kind === 'restore'");
+    expect(blur).toContain('setQuery(formatLedgerLabel(selectedLedger as Ledger))');
+    expect(blur).toContain("onTextChange?.('')");
+  });
+
+  it('leaves the text to the blur while the input has focus, so a mouse click on Create invoice decides like Tab', () => {
+    const outside = box.slice(box.indexOf('function handleOutside'), box.indexOf("document.addEventListener('mousedown'"));
+    expect(outside).toContain('outsideMouseDownAction(document.activeElement === inputRef.current)');
+    expect(outside.indexOf("=== 'close-only') return;")).toBeGreaterThan(-1);
+    expect(outside.indexOf("=== 'close-only') return;")).toBeLessThan(outside.indexOf('setQuery(formatLedgerLabel(l))'));
+  });
+
+  it('does nothing on blur for a picked server row that is not in the page ledgers', () => {
+    expect(blur).toContain('if (value && !selectedLedger) return;');
+    expect(blur.indexOf('if (value && !selectedLedger) return;')).toBeLessThan(blur.indexOf('blurAction('));
+  });
+
+  it('tells the page the typed text is gone when Escape or an outside click puts the label back', () => {
+    expect(box.match(/setQuery\(formatLedgerLabel\(l\)\); setTyped\(false\); onTextChange\?\.\(''\);/g)).toHaveLength(2);
   });
 });

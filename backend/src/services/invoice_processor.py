@@ -10,6 +10,7 @@ helpers below are kept as thin backward-compatible shims so that any existing
 call-sites (including tests) continue to work without changes.
 """
 
+from collections import Counter
 from datetime import datetime
 from decimal import Decimal
 
@@ -43,6 +44,7 @@ from src.services.inventory_service import InventoryManager
 from src.services.serial_service import SerialManager
 from src.core.config import settings
 from src.core.currency import format_currency
+from src.core.validation import gst_rate_warning, stored_gst_rate
 from src.core.document_limits import QUANTITY_LIMIT
 from src.services.series import generate_next_number
 from src.services.company_access import company_scope, legacy_default_company
@@ -374,6 +376,57 @@ class InvoiceProcessor:
             )
         return discount
 
+    @staticmethod
+    def legacy_gst_lines(items: list) -> Counter:
+        """Keep old product/rate/quantity/price/discount signatures, including duplicate counts."""
+        return Counter(
+            (
+                item.product_id, stored_gst_rate(item.gst_rate),
+                Decimal(str(item.quantity)), Decimal(str(item.unit_price)),
+                getattr(item, "discount_type", None) if getattr(item, "discount_value", None) else None,
+                Decimal(str(getattr(item, "discount_value", None) or 0)),
+            )
+            for item in items
+        )
+
+    def validate_gst_rates(
+        self,
+        validated: list[tuple],
+        company: CompanyProfile | None,
+        *,
+        previous_lines: Counter | None = None,
+    ) -> None:
+        if company is None or not (company.gst or "").strip():
+            return
+        remaining = (previous_lines or Counter()).copy()
+        for item, product, quantity in validated:
+            override = getattr(item, "gst_rate", None)
+            rate = stored_gst_rate(override if override is not None else product.gst_rate)
+            warning = gst_rate_warning(rate)
+            if warning is None:
+                continue
+            price = Decimal(str(item.unit_price if item.unit_price is not None else product.price))
+            signature = (
+                product.id, rate, quantity, price,
+                getattr(item, "discount_type", None) if getattr(item, "discount_value", None) else None,
+                Decimal(str(getattr(item, "discount_value", None) or 0)),
+            )
+            if remaining[signature]:
+                remaining[signature] -= 1
+                continue
+            raise HTTPException(status_code=400, detail=(
+                f"{product.name}: {warning} Correct the product or the line's GST rate before saving."
+            ))
+
+    @staticmethod
+    def purchase_gst_warnings(invoice: Invoice, company: CompanyProfile) -> list[str]:
+        if invoice.voucher_type != "purchase" or not (company.gst or "").strip():
+            return []
+        return [
+            f"Purchase item #{item.id}: {warning} The supplier's rate was kept."
+            for item in invoice.items if (warning := gst_rate_warning(item.gst_rate))
+        ]
+
     def calculate_totals(
         self,
         validated_items: list[tuple],
@@ -403,8 +456,8 @@ class InvoiceProcessor:
             # must book the seller's declared rate, or the buyer's purchase invoice
             # and the seller's sales invoice disagree on tax.
             item_gst_rate = getattr(item_schema, "gst_rate", None)
-            gst_rate = Decimal(
-                str(item_gst_rate if item_gst_rate is not None else (product.gst_rate or 0))
+            gst_rate = stored_gst_rate(
+                item_gst_rate if item_gst_rate is not None else product.gst_rate
             )
 
             if tax_inclusive:
@@ -505,6 +558,7 @@ class InvoiceProcessor:
         regenerate_number: bool = True,
         apply_inventory_changes: bool = True,
         stock_policy: dict[int, bool] | None = None,
+        previous_gst_lines: Counter | None = None,
         unserialed: set[int] | frozenset[int] = frozenset(),
     ) -> None:
         """Apply *payload* data onto *invoice*, updating all scalar fields,
@@ -620,6 +674,9 @@ class InvoiceProcessor:
             unserialed=unserialed,
         )
 
+        if payload.voucher_type == "sales":
+            self.validate_gst_rates(validated, company, previous_lines=previous_gst_lines)
+
         interstate_supply = invoice_is_interstate(invoice)
 
         # Apply inventory changes for new items
@@ -643,7 +700,7 @@ class InvoiceProcessor:
         )
         # The serials are in place by now: on create just above, on an edit
         # before the old lines went.
-        carries_serials = self.serials.linked_products(invoice)
+        linked_serials = self.serials.linked_serials(invoice)
 
         # Create InvoiceItem ORM objects
         created_items: list[InvoiceItem] = []
@@ -681,7 +738,14 @@ class InvoiceProcessor:
                 stock_applied=(stock_policy or {}).get(
                     result["product"].id, bool(result["product"].maintain_inventory)
                 ),
-                serials_applied=result["product"].id in carries_serials,
+                serials_applied=result["product"].id in linked_serials,
+                # What the sale line went out with, kept for when a later sale
+                # takes the units' link (#1302). Purchases keep theirs on the units.
+                billed_serials=(
+                    None
+                    if payload.voucher_type == "purchase"
+                    else linked_serials.get(result["product"].id, [])
+                ),
             )
             created_items.append(invoice_item)
             self.db.add(invoice_item)

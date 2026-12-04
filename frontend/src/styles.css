@@ -907,6 +907,20 @@ input[type='radio'] {
   font-size: 0.82rem;
 }
 
+/* A message that takes the user to its field when clicked (#1252). */
+.field-error--clickable { cursor: pointer; }
+
+/* A fix inside a field error: same size as the message, bold. On a phone it
+   wraps to its own line, with a 44px tap target. */
+.field-error .field-error__fix {
+  font-size: inherit;
+  font-weight: 700;
+  text-align: left;
+}
+@media (max-width: 767px) {
+  .field-error .field-error__fix { display: flex; min-height: 44px; }
+}
+
 /* An invoice line's messages, as their own row under the line's fields. */
 .line-item__errors {
   grid-column: 1 / -1;
@@ -2169,6 +2183,29 @@ input[type='radio'] {
   opacity: 1;
   filter: none;
   cursor: wait;
+}
+
+/* The spinner of a button waiting on the server (#1371). Same size as the icon it replaces,
+   so the button does not change size; nowrap keeps "Preparing…" on one line. */
+.button.is-busy {
+  white-space: nowrap;
+}
+
+.button__spinner {
+  flex: none;
+  color: var(--accent);
+  animation: restore-spin 0.9s linear infinite;
+}
+
+/* On the filled button the accent would vanish into its own background. */
+.button--primary .button__spinner {
+  color: currentColor;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .button__spinner {
+    animation: none;
+  }
 }
 
 .button--primary {
@@ -3545,6 +3582,12 @@ a.invoice-row {
   overflow-y: auto;
   background: linear-gradient(180deg, rgb(var(--rgb-panel-top) / 0.98) 0%, rgb(var(--rgb-panel) / 0.96) 100%);
   box-shadow: var(--shadow);
+}
+
+/* Another tab switched company (#1313): this one blocks the whole tab, so it
+   sits above the page's own dialogs, the walkthrough card and the toasts. */
+.modal-overlay.company-switch-dialog {
+  z-index: 1400;
 }
 
 /* A handful of dialogs wrap their body in a nested .panel — a frame inside a

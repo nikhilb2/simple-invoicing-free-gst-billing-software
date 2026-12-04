@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lineDroppedOnSave, lineEnterAction, lineEnterField, lineIsBlank, linesToSave } from './lineEntry';
+import { billHasUnsavedWork, lineDroppedOnSave, lineEnterAction, lineEnterField, lineIsBlank, linesToSave } from './lineEntry';
 import { createItem } from './types';
 
 describe('Enter in an invoice line (#1219)', () => {
@@ -82,5 +82,24 @@ describe('a name typed in the item box starts the line (#1297)', () => {
     const started = (line: { typedName?: string }) => Boolean(line.typedName?.trim());
     expect(lineDroppedOnSave(blank, [typed, blank])).toBe(false);
     expect(lineDroppedOnSave(blank, [typed, blank], started)).toBe(true);
+  });
+});
+
+describe('a bill that a company switch in another tab would lose (#1313)', () => {
+  it('is none for a fresh composer, even with a line the composer filled in itself', () => {
+    expect(billHasUnsavedWork('', [createItem(1)])).toBe(false);
+    expect(billHasUnsavedWork('', [{ ...createItem(1), productId: '4', unit_price: '50', autoFilled: true }])).toBe(false);
+  });
+
+  it('is a bill once a customer is picked', () => {
+    expect(billHasUnsavedWork('12', [createItem(1)])).toBe(true);
+  });
+
+  it('is a bill once any line is filled in, or has a name typed in its item box', () => {
+    // Every edit of a line clears autoFilled.
+    expect(billHasUnsavedWork('', [createItem(1), { ...createItem(2), productId: '4', autoFilled: false }])).toBe(true);
+    expect(billHasUnsavedWork('', [{ ...createItem(1), unit_price: '45', autoFilled: false }])).toBe(true);
+    expect(billHasUnsavedWork('', [{ ...createItem(1), typedName: 'Parle-G' }])).toBe(true);
+    expect(billHasUnsavedWork('', [{ ...createItem(1), typedName: '  ' }])).toBe(false);
   });
 });

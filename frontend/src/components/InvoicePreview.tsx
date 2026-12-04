@@ -21,11 +21,15 @@ import { canRecordPayment } from '../utils/invoicePayment';
 import { lacksInvoiceBankDetails } from '../utils/invoiceBankNotice';
 import BankDetailsNotice from './BankDetailsNotice';
 import { useAuth } from '../context/AuthContext';
+import { usePdfDownload } from '../hooks/usePdfDownload';
+import { PDF_BUSY_LABEL, PDF_BUSY_TITLE, pdfFileNameFor } from '../utils/pdfDownload';
 
 type InvoicePreviewProps = {
   invoice: Invoice;
   onClose: () => void;
   onError?: (message: string) => void;
+  /** Called with "<file>.pdf downloaded. Check your Downloads." after Download saves the PDF. */
+  onSuccess?: (message: string) => void;
   /**
    * Offers "Record payment" on unpaid sales invoices. Saving closes the preview
    * and calls this so the page behind can reload; without it the action is
@@ -34,7 +38,7 @@ type InvoicePreviewProps = {
   onPaymentRecorded?: (message: string) => void;
 };
 
-export default function InvoicePreview({ invoice, onClose, onError, onPaymentRecorded }: InvoicePreviewProps) {
+export default function InvoicePreview({ invoice, onClose, onError, onSuccess, onPaymentRecorded }: InvoicePreviewProps) {
   const [showEmailModal, setShowEmailModal] = useState(false);
   const [showEwayBillModal, setShowEwayBillModal] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
@@ -144,21 +148,19 @@ export default function InvoicePreview({ invoice, onClose, onError, onPaymentRec
     };
   }, [invoice.id, copies, requestPaper]);
 
-  const handleDownloadPdf = async () => {
-    try {
+  const { busy: downloading, download: handleDownloadPdf } = usePdfDownload({
+    fileName: pdfFileNameFor('invoice', invoice.invoice_number || invoice.id),
+    // pdfUrl is cleared whenever the copies or paper size change, so a set one is current.
+    readyUrl: pdfUrl && !loadingPdf ? pdfUrl : null,
+    fetchBlob: async () => {
       const response = await api.get(`/invoices/${invoice.id}/pdf?copies=${copies}${requestPaper ? `&paper=${requestPaper}` : ''}`, {
         responseType: 'blob',
       });
-      const url = window.URL.createObjectURL(response.data as Blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `invoice_${invoice.invoice_number || invoice.id}.pdf`;
-      link.click();
-      window.URL.revokeObjectURL(url);
-    } catch (err) {
-      onError?.(getApiErrorMessage(err, 'Unable to download PDF'));
-    }
-  };
+      return response.data as Blob;
+    },
+    onSuccess,
+    onError,
+  });
 
   const handlePrintPdf = () => {
     printPdf(iframeRef.current, pdfUrl);
@@ -188,8 +190,11 @@ export default function InvoicePreview({ invoice, onClose, onError, onPaymentRec
   const downloadAction = {
     label: 'Download',
     icon: <Download size={16} aria-hidden="true" />,
-    onClick: handleDownloadPdf,
+    onClick: () => void handleDownloadPdf(),
     title: 'Download invoice PDF',
+    busy: downloading,
+    busyLabel: PDF_BUSY_LABEL,
+    busyTitle: PDF_BUSY_TITLE,
   };
 
   return (

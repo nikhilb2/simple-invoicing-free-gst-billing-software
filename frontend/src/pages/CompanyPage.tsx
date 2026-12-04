@@ -27,6 +27,7 @@ import InvoiceDesignCard from '../components/InvoiceDesignCard';
 import InvoiceDesignPreview from '../components/InvoiceDesignPreview';
 import { invoiceDesignFromProfile, invoiceDesignSaveBody, isInvoiceDesignDirty } from '../utils/invoiceDesign';
 import InvoiceTextStylesSection from '../components/InvoiceTextStylesSection';
+import { adoptCompanyId } from '../lib/pageCompany';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -1080,7 +1081,7 @@ export default function CompanyPage() {
         const created = await api.post<CompanyProfile>('/company/companies', payload, {
           params: { first_setup: true },
         });
-        localStorage.setItem('active_company_id', String(created.data.id));
+        adoptCompanyId(String(created.data.id));
       } else {
         // A profile that exists but was never named (a fresh self-hosted install).
         await api.put<CompanyProfileUpdate>('/company/', payload);
