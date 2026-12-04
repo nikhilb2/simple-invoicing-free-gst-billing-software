@@ -336,6 +336,9 @@ def _build_day_book_data(
       .options(joinedload(Payment.account))
       .filter(Payment.date >= period_start)
       .filter(Payment.date <= period_end)
+      # An opening balance is a carried-forward amount, not a transaction of the
+      # day, so it stays out of the Day Book rows and totals (#1365).
+      .filter(Payment.voucher_type != "opening_balance")
       .order_by(Payment.date.asc(), Payment.id.asc())
       .all()
     )
