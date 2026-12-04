@@ -885,7 +885,10 @@ export default function CompanyPage() {
       setAdditionalInfo(data.additional_company_info || '');
       // A logo upload reloads the profile; keep unsaved design picks, only move the saved baseline.
       const design = invoiceDesignFromProfile(data);
-      setDesignChoice((current) => (isInvoiceDesignDirty(current, savedDesignRef.current) ? current : design));
+      // Read the old baseline now: React runs the updater later, after the ref below
+      // already holds the new one, which made every fresh load look "unsaved".
+      const previousSaved = savedDesignRef.current;
+      setDesignChoice((current) => (isInvoiceDesignDirty(current, previousSaved) ? current : design));
       savedDesignRef.current = design;
       setSavedDesign(design);
       if (data.logo_data && data.logo_mime_type) {
