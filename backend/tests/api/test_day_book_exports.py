@@ -1,5 +1,7 @@
 import csv
 from datetime import datetime
+
+import pytest
 from io import StringIO
 
 from src.models.buyer import Buyer
@@ -169,3 +171,23 @@ def test_day_book_exports_reject_invalid_date_range(client):
 
     assert pdf_response.status_code == 400
     assert pdf_response.json()["detail"] == "from_date must be before or equal to to_date"
+
+
+@pytest.mark.parametrize("lead", ["=", "+", "-", "@"])
+def test_day_book_csv_neutralises_formula_leads_in_ledger_name(client, db_session, lead):
+    _seed_day_book_rows(db_session)
+    evil = f'{lead}HYPERLINK("http://x","a") Evil'
+    db_session.query(Buyer).filter_by(id=1).update({"name": evil})
+    db_session.query(Invoice).filter_by(invoice_number="S-001").update({"ledger_name": evil})
+    db_session.commit()
+
+    response = client.get(
+        "/api/ledgers/day-book/csv",
+        params={"from_date": "2026-04-01", "to_date": "2026-04-30"},
+    )
+    assert response.status_code == 200, response.text
+
+    rows = csv.DictReader(StringIO(response.text.lstrip("\ufeff")))
+    ledgers = {row["Ledger"] for row in rows if row["Ledger"]}
+    assert f"'{evil}" in ledgers
+    assert evil not in ledgers

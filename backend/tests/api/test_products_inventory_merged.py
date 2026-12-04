@@ -1073,3 +1073,18 @@ class TestCSVExportImportRoundtrip:
         assert len(items) == 1
         assert items[0]["sku"] == "RND1"
         assert items[0]["selling_price"] == 42
+
+
+class TestProductCsvFormulaSafety:
+    @pytest.mark.parametrize("lead", ["=", "+", "-", "@"])
+    def test_export_csv_neutralises_formula_leads_in_product_fields(self, client, lead):
+        _create_product(client, "EXP-FORMULA", f'{lead}HYPERLINK("http://x","a") Evil')
+
+        res = client.get("/api/products/export-csv")
+        assert res.status_code == 200, res.text
+
+        rows = list(csv.reader(io.StringIO(res.content.decode("utf-8-sig"))))
+        names = {row[0] for row in rows[1:] if row}
+        raw = f'{lead}HYPERLINK("http://x","a") Evil'
+        assert f"'{raw}" in names
+        assert raw not in names

@@ -19,6 +19,7 @@ from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session
 from decimal import Decimal
 
+from src.core.csv_safety import csv_text
 from src.db.session import get_db
 from src.models.bom import BillOfMaterial
 from src.models.company import CompanyProfile
@@ -961,16 +962,16 @@ def export_products_csv(
 
     for product, stock in rows:
         writer.writerow([
-            product.name,
-            product.sku,
+            csv_text(product.name),
+            csv_text(product.sku),
             "",  # Category — not stored
             str(float(product.purchase_price or 0)),
             str(product.price),
             str(float(stock)),
             str(float(product.reorder_level or 0)),
-            product.description or "",
-            product.hsn_sac or "",
-            product.unit or "",
+            csv_text(product.description or ""),
+            csv_text(product.hsn_sac or ""),
+            csv_text(product.unit or ""),
             str(product.gst_rate),
         ])
 
