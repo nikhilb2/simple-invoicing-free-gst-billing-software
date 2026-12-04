@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, CheckConstraint, Column, Integer, Numeric, String, Text, text
+from sqlalchemy import JSON, Boolean, CheckConstraint, Column, Integer, Numeric, String, Text, text
 from sqlalchemy.orm import relationship
 
 from src.db.base import Base
@@ -77,4 +77,12 @@ class CompanyProfile(Base):
     invoice_design = Column(String(16), nullable=True)
     invoice_accent = Column(String(16), nullable=True)
     invoice_logo_position = Column(String(8), nullable=True)
+    # Highlight styles and the bill's font for Modern and Classic (#1307 PR 2): a JSON
+    # object such as {"serials": {"bold": true, "colour": "red"}, "font": "serif"},
+    # read through resolve_text_styles (unknown keys and values are ignored). NULL =
+    # nothing chosen = each design's own look; Standard never reads it. The
+    # "is an object" CHECK is Postgres-only, so it lives in the migration
+    # 20261204000001 (run on every start-up after create_all), not here: the tests
+    # build this schema on SQLite too.
+    invoice_text_styles = Column(JSON(none_as_null=True), nullable=True)
     terms = relationship("CompanyTerm", back_populates="company", order_by="CompanyTerm.serial_number", cascade="all, delete-orphan")

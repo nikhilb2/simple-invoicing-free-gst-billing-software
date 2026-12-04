@@ -48,6 +48,20 @@ When you like it, tap **Save invoice design**. Customers see the new look on PDF
 
 Invoice design is for **A4** bills only. A5 and roll-printer (thermal) bills keep today's look.
 
+### Highlight text and change the font
+
+With **Modern** or **Classic**, you can make one part of every bill stand out. Under **Highlight text on your bills**, each of these parts has its own buttons:
+
+- **Serial / IMEI numbers**: **B** (bold), *I* (italic), and a colour: Black, Design colour, Red or Green.
+- **Item description**: bold, italic and underline, a colour (Black, Grey, Design colour, Red, Green or Blue), and a size: **Same as item name** or **Smaller**.
+- **Item name**: bold, italic, and the same 4 colours as the serial numbers.
+
+The small preview under the serial numbers shows the result as you tap. **Design colour** is your Modern accent colour; Classic prints in black and white, so it has no design colour. Every colour stays readable on a black-and-white printer. **Reset to the design's look** puts the three parts back to how the design prints them.
+
+Under **Font for the whole bill**, pick **Clean (Noto Sans)**, the default, or **Classic (Noto Serif)**. Both print ₹ and Hindi.
+
+These choices apply to every bill of this business, old bills included, when you save the invoice design. The text you type in a description stays plain text. Standard keeps today's text and font.
+
 ## Which documents can print on thermal
 
 Thermal is offered for:
