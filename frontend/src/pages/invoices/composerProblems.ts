@@ -194,6 +194,11 @@ export function unsavedItemMessage(name: string): string {
   return `“${shortItemName(name)}” isn't saved as an item yet.`;
 }
 
+/** The message after the server lookup for a typed name failed: nothing is known about the name, so no add button is offered. */
+export function lookupFailedCustomerMessage(name: string): string {
+  return `Couldn't check “${shortItemName(name)}”. Check your internet, then pick the customer from the list.`;
+}
+
 /** The button after it, which opens the add-item sheet with the line's name and price. */
 export function addItemButtonLabel(name: string): string {
   return `Add “${shortItemName(name)}” as a new item`;

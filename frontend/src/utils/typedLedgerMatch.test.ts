@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blurAction, customerProblem, ledgersContaining, ledgersMayBePartial, matchTypedLedger } from './typedLedgerMatch';
+import { blurAction, customerProblem, ledgersContaining, ledgersMayBePartial, matchTypedLedger, outsideMouseDownAction } from './typedLedgerMatch';
 
 /* #1252: a name typed into the Customer box and not picked. */
 const ledgers = [
@@ -138,5 +138,50 @@ describe('ledgersMayBePartial', () => {
     expect(ledgersMayBePartial(true, 500)).toBe(true);
     expect(ledgersMayBePartial(true, 499)).toBe(false);
     expect(customerProblem('', 'Sharma Ji', [], undefined, ledgersMayBePartial(true, 0))).toEqual({ kind: 'customer-unsaved', name: 'Sharma Ji' });
+  });
+});
+
+/* The mouse: the document mousedown runs first, then the input's blur, then the click (#1252). */
+describe('outsideMouseDownAction', () => {
+  const ramesh = 'Ramesh Stores';
+
+  it('leaves the text alone while the input has focus, so the blur decides', () => {
+    expect(outsideMouseDownAction(true)).toBe('close-only');
+    expect(outsideMouseDownAction(false)).toBe('close-and-restore');
+  });
+
+  /** What the box does for a click outside it: the mousedown, then the blur. Returns the text left in the box and the blur's action. */
+  function mouseClickOutside(typed: string, focused: boolean) {
+    let text = typed;
+    if (outsideMouseDownAction(focused) === 'close-and-restore') text = ramesh;
+    return { text, blur: blurAction(text, ramesh, ledgers) };
+  }
+
+  it('picks the other customer when an exact name is typed over a picked one and a mouse click leaves the box', () => {
+    expect(mouseClickOutside('Gupta Kirana', true).blur).toEqual({ kind: 'select', ledger: ledgers[2] });
+  });
+
+  it('puts the picked label back when the typed text is not one name', () => {
+    expect(mouseClickOutside('Sharma Ji', true).blur).toEqual({ kind: 'restore' });
+  });
+
+  it('gives the same answer as Tab, which is a blur with no mousedown', () => {
+    for (const typed of ['Gupta Kirana', 'Sharma Ji', 'Ramesh', ramesh]) {
+      expect(mouseClickOutside(typed, true).blur).toEqual(blurAction(typed, ramesh, ledgers));
+    }
+  });
+});
+
+describe('customerProblem after a failed lookup', () => {
+  it('says the check failed, with no add offer, when the lookup for this name failed', () => {
+    expect(customerProblem('', 'Sharma Ji', ledgers, { name: 'Sharma Ji', found: null, failed: true }, true)).toEqual({ kind: 'customer-lookup-failed', name: 'Sharma Ji' });
+  });
+
+  it('forgets the failure when the text changes', () => {
+    expect(customerProblem('', 'Sharma Jii', ledgers, { name: 'Sharma Ji', found: null, failed: true }, true)).toEqual({ kind: 'customer-pending' });
+  });
+
+  it('still names an ambiguous or exact match first', () => {
+    expect(customerProblem('', 'Ramesh', ledgers, { name: 'Ramesh', found: null, failed: true }, true)).toEqual({ kind: 'customer-ambiguous', name: 'Ramesh', count: 2 });
   });
 });

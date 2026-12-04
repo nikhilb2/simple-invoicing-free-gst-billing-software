@@ -50,6 +50,13 @@ describe('LedgerCombobox blur wiring', () => {
     expect(blur).toContain("onTextChange?.('')");
   });
 
+  it('leaves the text to the blur while the input has focus, so a mouse click on Create invoice decides like Tab', () => {
+    const outside = box.slice(box.indexOf('function handleOutside'), box.indexOf("document.addEventListener('mousedown'"));
+    expect(outside).toContain('outsideMouseDownAction(document.activeElement === inputRef.current)');
+    expect(outside.indexOf("=== 'close-only') return;")).toBeGreaterThan(-1);
+    expect(outside.indexOf("=== 'close-only') return;")).toBeLessThan(outside.indexOf('setQuery(formatLedgerLabel(l))'));
+  });
+
   it('tells the page the typed text is gone when Escape or an outside click puts the label back', () => {
     expect(box.match(/setQuery\(formatLedgerLabel\(l\)\); setTyped\(false\); onTextChange\?\.\(''\);/g)).toHaveLength(2);
   });

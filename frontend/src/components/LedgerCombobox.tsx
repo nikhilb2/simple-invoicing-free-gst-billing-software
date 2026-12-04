@@ -5,7 +5,7 @@ import type { Ledger } from '../types/api';
 import { focusLeftCombobox } from './comboboxFocus';
 import ComboboxCreateRow from './ComboboxCreateRow';
 import { createOption, enterAction, filtersOnFocus, reachableRows } from './productComboboxCreate';
-import { blurAction, ledgersContaining } from '../utils/typedLedgerMatch';
+import { blurAction, ledgersContaining, outsideMouseDownAction } from '../utils/typedLedgerMatch';
 
 type LedgerComboboxProps = {
   id: string;
@@ -262,6 +262,8 @@ export default function LedgerCombobox({ id, ledgers, value, onChange, onClear, 
         clearServerSearch();
         setOpen(false);
         setSearching(false);
+        /* The input's blur comes right after this mousedown and decides what the text was (pick, restore or hand to the page): restoring here first made a click on Create invoice save the old customer. */
+        if (outsideMouseDownAction(document.activeElement === inputRef.current) === 'close-only') return;
         const l = ledgers.find((ledger) => String(ledger.id) === value);
         if (l) { setQuery(formatLedgerLabel(l)); setTyped(false); onTextChange?.(''); }
       }

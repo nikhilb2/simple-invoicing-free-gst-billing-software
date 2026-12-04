@@ -881,7 +881,7 @@ export default function InvoicesPage() {
     fieldErrors.dismiss('invoice-ledger');
   }
 
-  /** Null when the search failed: then the box says nothing rather than guess "isn't saved". */
+  /** Null when the search failed: then the box says it could not check the name, and offers no add button (#1252). */
   function lookUpLedgerName(name: string): Promise<Ledger[] | null> {
     const key = name.trim().toLowerCase();
     let lookup = ledgerLookupsRef.current.get(key);
@@ -914,7 +914,7 @@ export default function InvoicesPage() {
       setLedgerLookup({ name, found: null });
       const found = await lookUpLedgerName(name);
       if (customerTextRef.current.trim() !== name || useInvoiceComposerStore.getState().selectedLedgerId) return;
-      if (found === null) { setLedgerLookup(undefined); return; }
+      if (found === null) { setLedgerLookup({ name, found: null, failed: true }); return; }
       setLedgerLookup({ name, found });
       match = matchTypedLedger(name, [...found, ...ledgers]);
     }

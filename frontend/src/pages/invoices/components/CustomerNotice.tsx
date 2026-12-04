@@ -1,5 +1,5 @@
 import type { CustomerProblem } from '../../../utils/typedLedgerMatch';
-import { addCustomerButtonLabel, ambiguousCustomerMessage, unsavedCustomerMessage } from '../composerProblems';
+import { addCustomerButtonLabel, ambiguousCustomerMessage, lookupFailedCustomerMessage, unsavedCustomerMessage } from '../composerProblems';
 
 type CustomerNoticeProps = {
   /** The box's id (`invoice-ledger`): the block is `<id>-error`. */
@@ -33,6 +33,9 @@ export default function CustomerNotice({ boxId, problem, noun, missingMessage, o
   }
   if (problem.kind === 'customer-ambiguous') {
     return <small id={`${boxId}-error`} className={className} role="alert" onClick={onFocusBox}>{ambiguousCustomerMessage(problem.name, problem.count, noun)}</small>;
+  }
+  if (problem.kind === 'customer-lookup-failed') {
+    return <small id={`${boxId}-error`} className={className} role="alert" onClick={onFocusBox}>{lookupFailedCustomerMessage(problem.name)}</small>;
   }
   return (
     <small id={`${boxId}-error`} className={className} role="alert" onClick={onFocusBox}>

@@ -45,13 +45,16 @@ export function matchTypedLedger<L extends MatchableLedger>(text: string, ledger
 }
 
 /** What the page asked the server about a typed name, when the loaded ledgers are only the first page. `found` is null while it is asked. */
-export type LedgerLookup<L extends MatchableLedger = MatchableLedger> = { name: string; found: L[] | null };
+/** `found: null` is a lookup still running; with `failed` it ended without an answer (#1252). */
+export type LedgerLookup<L extends MatchableLedger = MatchableLedger> = { name: string; found: L[] | null; failed?: boolean };
 
 /**
  * The Customer box's problem after Create invoice was refused, or null when a
  * ledger is picked.
  * - `customer`: nothing typed ("Choose a customer, or type a new name").
  * - `customer-unsaved` / `customer-ambiguous`: the typed text and what it came to.
+ * - `customer-lookup-failed`: the server lookup for the typed name failed, so
+ *   nothing is known about the name: no add button, retried on the next leave.
  * - `customer-pending`: typed, and not settled yet (the server has not answered,
  *   or an exact name is about to be picked): nothing is said about the name.
  */
@@ -59,6 +62,7 @@ export type CustomerProblem =
   | { kind: 'customer' }
   | { kind: 'customer-unsaved'; name: string }
   | { kind: 'customer-ambiguous'; name: string; count: number }
+  | { kind: 'customer-lookup-failed'; name: string }
   | { kind: 'customer-pending' };
 
 export function customerProblem<L extends MatchableLedger>(
@@ -75,6 +79,7 @@ export function customerProblem<L extends MatchableLedger>(
   const match = matchTypedLedger(name, [...(asked ? lookup.found ?? [] : []), ...ledgers]);
   if (match.kind === 'exact') return { kind: 'customer-pending' };
   if (match.kind === 'several') return { kind: 'customer-ambiguous', name, count: match.count };
+  if (asked && lookup.failed) return { kind: 'customer-lookup-failed', name };
   if (ledgersMayBePartial && !(asked && lookup.found !== null)) return { kind: 'customer-pending' };
   return { kind: 'customer-unsaved', name };
 }
@@ -108,6 +113,16 @@ export function blurAction<L extends MatchableLedger>(
   const match = matchTypedLedger(query, ledgers);
   if (match.kind === 'exact') return { kind: 'select', ledger: match.ledger };
   return selectedLabel !== null ? { kind: 'restore' } : { kind: 'leave', text: query };
+}
+
+/**
+ * The document mousedown outside the box runs before the input's blur. While
+ * the input still has focus it only closes the list and leaves the text to the
+ * blur (blurAction), so the mouse and the keyboard decide the same way (#1252).
+ * Otherwise nothing is typed, and the picked label is put back.
+ */
+export function outsideMouseDownAction(inputFocused: boolean): 'close-only' | 'close-and-restore' {
+  return inputFocused ? 'close-only' : 'close-and-restore';
 }
 
 /** The composer loads one page of this many ledgers. */
