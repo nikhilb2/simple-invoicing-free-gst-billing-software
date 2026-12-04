@@ -1717,6 +1717,118 @@ input[type='radio'] {
   }
 }
 
+/* The side of an amount. Wider screens name it in the column heading. */
+.register__side {
+  display: none;
+}
+
+/* Day Book on a phone: each voucher is a stacked row, with no sideways scroll. */
+@media (max-width: 720px) {
+  .register-scroll {
+    overflow-x: visible;
+  }
+
+  .register-scroll > .register {
+    min-width: 0;
+  }
+
+  .register__head,
+  .register__num--empty {
+    display: none;
+  }
+
+  .register__side {
+    display: inline;
+    font-size: 0.82rem;
+    font-weight: 700;
+  }
+
+  /* Reads number and amount, party, type and date, particulars. An amount too
+     long to sit beside its number wraps under it. */
+  .register__row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding-block: 12px;
+  }
+
+  /* The tag and the number leave their shared cell to sit on different lines. */
+  .register__row .register__voucher {
+    display: contents;
+  }
+
+  .register__row .register__ref {
+    order: 1;
+    min-width: 0;
+    font-size: 1rem;
+    overflow-wrap: anywhere;
+  }
+
+  .register__row .register__num {
+    order: 2;
+    margin-left: auto;
+    font-size: 1rem;
+    font-weight: 800;
+  }
+
+  .register__row .register__ledger {
+    order: 3;
+    flex: 0 0 100%;
+    font-weight: 600;
+  }
+
+  .register__row .register__tag {
+    order: 4;
+    margin-right: 6px;
+    padding: 2px 9px;
+    font-size: 0.76rem;
+  }
+
+  .register__row .register__date {
+    order: 5;
+    display: block;
+    font-size: 0.82rem;
+  }
+
+  .register__row .register__particulars {
+    order: 6;
+    flex: 0 0 100%;
+    font-size: 0.82rem;
+  }
+
+  /* The totals are a card under the last voucher. */
+  .register__foot {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 6px 10px;
+    margin-top: 12px;
+    padding: 14px;
+    border: 1px solid var(--line-strong);
+    border-radius: 14px;
+  }
+
+  .register__foot > span:empty {
+    display: none;
+  }
+
+  .register__foot-label {
+    flex: 0 0 100%;
+    font-size: 0.72rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .register__foot .register__num {
+    font-size: 1.05rem;
+  }
+
+  .register__foot .register__credit {
+    margin-left: auto;
+  }
+}
+
 .stat-card,
 .panel,
 .card {

@@ -939,7 +939,11 @@ def _quotation_summary(
         amount_label=_fmt_currency(float(quotation.total_amount or 0), quotation.company_currency_code or currency),
         date_label=_fmt_date(quotation.quotation_date),
         pdf_filename=f"{quotation.document_type}_{number}.pdf",
-        available=quotation.status != STATUS_CANCELLED,
+        # A deleted customer's quotation is closed whatever its status says (#1364),
+        # so links minted before the fix stop working too.
+        available=quotation.status != STATUS_CANCELLED
+        and quotation.ledger is not None
+        and quotation.ledger.deleted_at is None,
         logo_data=quotation.company_logo_data or logo_data,
         logo_mime_type=quotation.company_logo_mime_type or logo_mime_type,
         document_note=NOT_A_TAX_INVOICE_NOTE,
