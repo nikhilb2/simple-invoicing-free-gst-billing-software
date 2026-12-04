@@ -2097,6 +2097,11 @@ input[type='radio'] {
   grid-column: 1 / -1;
 }
 
+.field .field-question {
+  font-size: inherit;
+  font-weight: inherit;
+}
+
 .field label,
 .field--full label {
   font-size: 0.92rem;

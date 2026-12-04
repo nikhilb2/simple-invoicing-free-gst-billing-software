@@ -8,13 +8,14 @@ import type { Product, ProductCreate } from '../../types/api';
 import SerialChips from '../invoices/components/SerialChips';
 import type { CatalogueRow } from './types';
 import GstRateSelect from './GstRateSelect';
-import { saveEditedProduct, type SavedProduct } from './saveProductStock';
+import { saveEditedProduct, StockReadError, type SavedProduct } from './saveProductStock';
 import {
   NO_STOCK_SAVED_NOTE,
   NO_STOCK_WARNING,
   CURRENT_STOCK_FAILED,
   CURRENT_STOCK_HELPER,
   CURRENT_STOCK_NOTE,
+  CURRENT_STOCK_REFUSED,
   CURRENT_STOCK_ZERO_WARNING,
   asksCurrentStock,
   currentStockProblem,
@@ -410,11 +411,14 @@ export default function ProductFormModal({
         if (outcome.stockError) {
           submitGuard.release();
           setSubmitting(false);
-          // A network failure or 5xx keeps the spec's line; a refusal says why.
+          // Fixed lines only, never the server's sentence: the read failure and a
+          // network or 5xx failure say what to do; a 4xx refusal says to check the number.
           setError(
-            isConnectionOrServerError(outcome.stockError)
-              ? CURRENT_STOCK_FAILED
-              : getApiErrorMessage(outcome.stockError, CURRENT_STOCK_FAILED),
+            outcome.stockError instanceof StockReadError
+              ? outcome.stockError.message
+              : isConnectionOrServerError(outcome.stockError)
+                ? CURRENT_STOCK_FAILED
+                : CURRENT_STOCK_REFUSED,
           );
           return;
         }
@@ -754,8 +758,10 @@ export default function ProductFormModal({
                     </p>
 
                     {asksStock ? (
-                      <label className="field" htmlFor="product-current-stock">
-                        <span>How many do you have now?</span>
+                      <div className="field">
+                        <label className="field-question" htmlFor="product-current-stock">
+                          How many do you have now?
+                        </label>
                         <div className="field-with-unit">
                           <input
                             id="product-current-stock"
@@ -767,24 +773,25 @@ export default function ProductFormModal({
                             placeholder="0"
                             value={stockNow}
                             onChange={(e) => setStockNow(e.target.value)}
-                            {...(stockNowProblem
-                              ? { 'aria-invalid': true as const, 'aria-describedby': 'product-current-stock-error' }
-                              : {})}
+                            aria-describedby={`product-current-stock-unit ${
+                              stockNowProblem ? 'product-current-stock-error' : 'product-current-stock-note'
+                            }`}
+                            {...(stockNowProblem ? { 'aria-invalid': true as const } : {})}
                           />
-                          <span className="field-with-unit__unit">{resolvedUnit || 'Pieces'}</span>
+                          <span className="field-with-unit__unit" id="product-current-stock-unit">{resolvedUnit || 'Pieces'}</span>
                         </div>
                         {stockNowProblem ? (
                           <p className="field-error field-error--block" id="product-current-stock-error" role="alert">
                             {stockNowProblem}
                           </p>
                         ) : startingStock > 0 ? (
-                          <p className="field-hint">{CURRENT_STOCK_HELPER}</p>
+                          <p className="field-hint" id="product-current-stock-note">{CURRENT_STOCK_HELPER}</p>
                         ) : (
-                          <p className="field-warning" role="status" data-testid="product-current-stock-warning">
+                          <p className="field-warning" role="status" id="product-current-stock-note" data-testid="product-current-stock-warning">
                             {CURRENT_STOCK_ZERO_WARNING}
                           </p>
                         )}
-                      </label>
+                      </div>
                     ) : null}
                   </>
                 ) : null}

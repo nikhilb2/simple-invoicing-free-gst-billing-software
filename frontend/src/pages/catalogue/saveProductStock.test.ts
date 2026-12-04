@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { saveEditedProduct, type SavedProduct, type StockApi } from './saveProductStock';
+import { readStock, STOCK_READ_FAILED, StockReadError, saveEditedProduct, type SavedProduct, type StockApi } from './saveProductStock';
 
 /** A small in-memory server: one product, one stock quantity, and the calls made. */
 function fakeApi(opts: { stock?: number; failAdjust?: ('lost' | 'refuse' | null)[] } = {}) {
@@ -149,5 +149,39 @@ describe('saveEditedProduct', () => {
     const saved: SavedProduct | null = null;
     await run(api, { stock: null, saved });
     expect(server.calls.some((call) => call.startsWith('GET') || call.startsWith('POST'))).toBe(false);
+  });
+});
+
+describe('readStock', () => {
+  const product = { id: 7, sku: 'R' };
+  const item = (id: number) => ({ product_id: id, quantity: id === 7 ? 12.5 : 1 });
+
+  test('keeps reading pages until it finds the product, narrowed to counted products', async () => {
+    const calls: Record<string, unknown>[] = [];
+    const api = {
+      async get(_url: string, config?: { params?: Record<string, unknown> }) {
+        calls.push(config?.params ?? {});
+        const page = Number(config?.params?.page);
+        return { data: { items: page === 3 ? [item(7)] : [item(page)], page, total_pages: 3 } } as never;
+      },
+    } as unknown as StockApi;
+    expect(await readStock(api, product)).toBe(12.5);
+    expect(calls.map((c) => c.page)).toEqual([1, 2, 3]);
+    expect(calls.every((c) => c.maintain_inventory === true && c.search === 'R')).toBe(true);
+  });
+
+  test('not found on the last page, or a failed read, gives the stock-read message', async () => {
+    const empty = {
+      async get() {
+        return { data: { items: [item(1)], page: 1, total_pages: 2 } } as never;
+      },
+    } as unknown as StockApi;
+    await expect(readStock(empty, product)).rejects.toBeInstanceOf(StockReadError);
+    const down = {
+      async get() {
+        throw new Error('Network Error');
+      },
+    } as unknown as StockApi;
+    await expect(readStock(down, product)).rejects.toThrow(STOCK_READ_FAILED);
   });
 });

@@ -25,14 +25,44 @@ export interface SaveOutcome {
 
 const round3 = (value: number) => Math.round(value * 1000) / 1000;
 
-/** The quantity the server holds now. Read fresh each attempt so a retry never adds twice. */
+/** The stock quantity could not be read (network, server, or the product is not in the list). */
+export class StockReadError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'StockReadError';
+  }
+}
+
+export const STOCK_READ_FAILED =
+  'Stock counting is on, but we could not check your current stock. Check your internet and press Save changes again.';
+
+const READ_PAGE_SIZE = 500;
+
+/**
+ * The quantity the server holds now. Read fresh each attempt so a retry never adds twice.
+ * The search matches names as well as SKUs, so it keeps reading pages until the product
+ * turns up or the last page is done.
+ */
 export async function readStock(api: StockApi, product: Pick<Product, 'id' | 'sku'>): Promise<number> {
-  const res = await api.get<{ items: { product_id: number; quantity: number }[] }>('/inventory/', {
-    params: { search: product.sku, page_size: 500 },
-  });
-  const item = res.data.items.find((entry) => entry.product_id === product.id);
-  if (!item) throw new Error('Could not read the current stock');
-  return Number(item.quantity);
+  try {
+    let page = 1;
+    for (;;) {
+      const res = await api.get<{
+        items: { product_id: number; quantity: number }[];
+        page?: number;
+        total_pages?: number;
+      }>('/inventory/', {
+        params: { search: product.sku, maintain_inventory: true, page, page_size: READ_PAGE_SIZE },
+      });
+      const item = res.data.items.find((entry) => entry.product_id === product.id);
+      if (item) return Number(item.quantity);
+      if (page >= (res.data.total_pages ?? 1)) break;
+      page += 1;
+    }
+  } catch {
+    throw new StockReadError(STOCK_READ_FAILED);
+  }
+  throw new StockReadError(STOCK_READ_FAILED);
 }
 
 /**
