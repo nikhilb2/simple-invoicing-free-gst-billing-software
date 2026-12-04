@@ -74,3 +74,19 @@ describe('"Add … as a new item"', () => {
     expect(page).toContain("scrollIntoView({ block: 'center'");
   });
 });
+
+/* #1350 should-fix 2 and 3: the Customer box text and the composer load. */
+describe('customer typed text and the composer load', () => {
+  it('clears the typed text and its ref when the picked customer changes from outside', () => {
+    expect(page).toMatch(/useEffect\(\(\) => \{\s*customerTextRef\.current = '';\s*setCustomerText\(''\);\s*\}, \[selectedLedgerId\]\);/);
+  });
+
+  it('keeps the picked ledger when the composer load replaces the list', () => {
+    expect(page).toContain('keepPickedLedger(loadedLedgers, current, useInvoiceComposerStore.getState().selectedLedgerId)');
+    expect(page).not.toContain('setLedgers(composerQuery.data.ledgers)');
+  });
+
+  it('asks the server whenever the list is partial and the page has no exact match', () => {
+    expect(page).toContain('needsServerLookup(match, ledgersPartial)');
+  });
+});

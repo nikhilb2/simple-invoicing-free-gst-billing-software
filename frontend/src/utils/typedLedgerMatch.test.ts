@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blurAction, customerProblem, ledgersContaining, ledgersMayBePartial, matchTypedLedger, outsideMouseDownAction } from './typedLedgerMatch';
+import { blurAction, customerProblem, ledgersContaining, keepPickedLedger, ledgersMayBePartial, matchTypedLedger, needsServerLookup, outsideMouseDownAction } from './typedLedgerMatch';
 
 /* #1252: a name typed into the Customer box and not picked. */
 const ledgers = [
@@ -183,5 +183,42 @@ describe('customerProblem after a failed lookup', () => {
 
   it('still names an ambiguous or exact match first', () => {
     expect(customerProblem('', 'Ramesh', ledgers, { name: 'Ramesh', found: null, failed: true }, true)).toEqual({ kind: 'customer-ambiguous', name: 'Ramesh', count: 2 });
+  });
+});
+
+/* #1350 should-fix 3: the composer's load replaces the list while a server-found customer is picked. */
+describe('keepPickedLedger', () => {
+  const page = [ledgers[0], ledgers[1]];
+  const past = { id: 900, name: 'Sharma Traders', gst: '' };
+
+  it('keeps a picked ledger that is not in the loaded page', () => {
+    expect(keepPickedLedger(page, [...ledgers, past], '900')).toEqual([...page, past]);
+  });
+
+  it('does not add it twice when the loaded page has it, and adds nothing when none is picked', () => {
+    expect(keepPickedLedger([...page, past], [past], '900')).toEqual([...page, past]);
+    expect(keepPickedLedger(page, [past], '')).toEqual(page);
+    expect(keepPickedLedger(page, [], '900')).toEqual(page);
+  });
+});
+
+/* #1350 should-fix 4: a part of a name on the page does not settle a partial list. */
+describe('server lookup on a partial list', () => {
+  const page = [{ id: 1, name: 'Ravi Traders', gst: '' }];
+  const ravi = { id: 77, name: 'Ravi', gst: '' };
+
+  it('asks the server when the page has only a part of the name, and not when it has the exact name', () => {
+    expect(needsServerLookup(matchTypedLedger('Ravi', page), true)).toBe(true);
+    expect(needsServerLookup(matchTypedLedger('Zed', page), true)).toBe(true);
+    expect(needsServerLookup(matchTypedLedger('Ravi Traders', page), true)).toBe(false);
+    expect(needsServerLookup(matchTypedLedger('Ravi', page), false)).toBe(false);
+  });
+
+  it('says nothing about a partly matching name until the server answers, then counts what it found', () => {
+    expect(customerProblem('', 'Ravi', page, { name: 'Ravi', found: null }, true)).toEqual({ kind: 'customer-pending' });
+    expect(customerProblem('', 'Ravi', page, undefined, true)).toEqual({ kind: 'customer-pending' });
+    expect(customerProblem('', 'Ravi', page, { name: 'Ravi', found: [ravi] }, true)).toEqual({ kind: 'customer-pending' });
+    expect(customerProblem('', 'Ravi', page, { name: 'Ravi', found: [page[0]] }, true)).toEqual({ kind: 'customer-ambiguous', name: 'Ravi', count: 1 });
+    expect(customerProblem('', 'Ravi', page, undefined, false)).toEqual({ kind: 'customer-ambiguous', name: 'Ravi', count: 1 });
   });
 });

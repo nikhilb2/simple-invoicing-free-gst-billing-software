@@ -100,7 +100,7 @@ import { lineDroppedOnSave, lineEnterAction, lineEnterField, linesToSave } from 
 import { LineDetailsToggle, MORE_OPTIONS_ID, MoreOptionsToggle, PlaceOfSupplyLine, PricesIncludeGstNote } from './components/ComposerDisclosures';
 import { FieldError, useFormFieldErrors } from '../../hooks/useFormFieldErrors';
 import { matchTypedItem } from '../../components/typedItemMatch';
-import { customerProblem, ledgersMayBePartial, matchTypedLedger, type LedgerLookup } from '../../utils/typedLedgerMatch';
+import { customerProblem, keepPickedLedger, ledgersMayBePartial, matchTypedLedger, needsServerLookup, type LedgerLookup } from '../../utils/typedLedgerMatch';
 import CustomerNotice from './components/CustomerNotice';
 import { itemNotice, itemProblem, linePickedWith, nextUnsavedLineId, priceAfterAdd, recheckTypedLines, sheetPriceFromLine, type TypedItemCheck } from './typedItem';
 import TypedItemNotice from './components/TypedItemNotice';
@@ -437,7 +437,9 @@ export default function InvoicesPage() {
     }
 
     setProducts(composerQuery.data.products);
-    setLedgers(composerQuery.data.ledgers);
+    const loadedLedgers = composerQuery.data.ledgers;
+    /* A customer picked from the server lookup while this loaded must not drop out of the list (#1350). */
+    setLedgers((current) => keepPickedLedger(loadedLedgers, current, useInvoiceComposerStore.getState().selectedLedgerId));
     setInvoiceTotal(composerQuery.data.invoiceTotal);
     setCompany(composerQuery.data.company);
     // No customer or product is chosen for the user: a pre-picked first ledger could be invoiced unnoticed.
@@ -874,6 +876,12 @@ export default function InvoicesPage() {
   /** The composer loads one page of 500 ledgers, so a longer list may hold a name it does not have. Until it has loaded, the list is empty, so a saved name must go to the server too. */
   const ledgersPartial = ledgersMayBePartial(Boolean(composerQuery.data), ledgers.length);
 
+  /* A customer set from outside the box (the add sheet, a saved document) leaves no typed text behind. Typing over a picked customer does not change the id, so it is not touched. */
+  useEffect(() => {
+    customerTextRef.current = '';
+    setCustomerText('');
+  }, [selectedLedgerId]);
+
   function changeCustomerText(text: string) {
     customerTextRef.current = text;
     setCustomerText(text);
@@ -910,7 +918,7 @@ export default function InvoicesPage() {
     const name = text.trim();
     if (!name || useInvoiceComposerStore.getState().selectedLedgerId) return;
     let match = matchTypedLedger(name, ledgers);
-    if (match.kind === 'none' && ledgersPartial) {
+    if (needsServerLookup(match, ledgersPartial)) {
       setLedgerLookup({ name, found: null });
       const found = await lookUpLedgerName(name);
       if (customerTextRef.current.trim() !== name || useInvoiceComposerStore.getState().selectedLedgerId) return;

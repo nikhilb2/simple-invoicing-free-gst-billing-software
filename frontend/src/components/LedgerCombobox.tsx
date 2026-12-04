@@ -197,6 +197,8 @@ export default function LedgerCombobox({ id, ledgers, value, onChange, onClear, 
   // label. Anything else typed is handed to the page (#1252). Only the page's
   // ledgers are matched (see blurAction).
   function handleBlur() {
+    /* A server row picked by hand is not in `ledgers`: a same-named page ledger must not replace it. */
+    if (value && !selectedLedger) return;
     const action = blurAction(query, value && selectedLedger ? formatLedgerLabel(selectedLedger) : null, ledgers);
     if (action.kind === 'select') handleSelect(action.ledger);
     else if (action.kind === 'restore') {

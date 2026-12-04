@@ -44,7 +44,7 @@ describe('LedgerCombobox blur wiring', () => {
   });
 
   it('runs the blur check also when a ledger is already picked, and puts its label back when the text is not one name', () => {
-    expect(blur).not.toMatch(/if \(value/);
+    expect(blur).not.toMatch(/if \(value &&? ?selectedLedger\)/);
     expect(blur).toContain("action.kind === 'restore'");
     expect(blur).toContain('setQuery(formatLedgerLabel(selectedLedger as Ledger))');
     expect(blur).toContain("onTextChange?.('')");
@@ -55,6 +55,11 @@ describe('LedgerCombobox blur wiring', () => {
     expect(outside).toContain('outsideMouseDownAction(document.activeElement === inputRef.current)');
     expect(outside.indexOf("=== 'close-only') return;")).toBeGreaterThan(-1);
     expect(outside.indexOf("=== 'close-only') return;")).toBeLessThan(outside.indexOf('setQuery(formatLedgerLabel(l))'));
+  });
+
+  it('does nothing on blur for a picked server row that is not in the page ledgers', () => {
+    expect(blur).toContain('if (value && !selectedLedger) return;');
+    expect(blur.indexOf('if (value && !selectedLedger) return;')).toBeLessThan(blur.indexOf('blurAction('));
   });
 
   it('tells the page the typed text is gone when Escape or an outside click puts the label back', () => {

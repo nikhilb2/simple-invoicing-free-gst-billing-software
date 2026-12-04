@@ -78,9 +78,10 @@ export function customerProblem<L extends MatchableLedger>(
   const asked = lookup !== undefined && lookup.name === name;
   const match = matchTypedLedger(name, [...(asked ? lookup.found ?? [] : []), ...ledgers]);
   if (match.kind === 'exact') return { kind: 'customer-pending' };
-  if (match.kind === 'several') return { kind: 'customer-ambiguous', name, count: match.count };
-  if (asked && lookup.failed) return { kind: 'customer-lookup-failed', name };
+  if (asked && lookup.failed) return match.kind === 'several' ? { kind: 'customer-ambiguous', name, count: match.count } : { kind: 'customer-lookup-failed', name };
+  /* The page has no exact name and may be partial: the server is asked first, whatever the page holds (#1350). */
   if (ledgersMayBePartial && !(asked && lookup.found !== null)) return { kind: 'customer-pending' };
+  if (match.kind === 'several') return { kind: 'customer-ambiguous', name, count: match.count };
   return { kind: 'customer-unsaved', name };
 }
 
@@ -135,4 +136,24 @@ export const LEDGER_PAGE_SIZE = 500;
  */
 export function ledgersMayBePartial(loaded: boolean, count: number): boolean {
   return !loaded || count >= LEDGER_PAGE_SIZE;
+}
+
+/**
+ * Whether the server must be asked about a typed name: the page's ledgers may be
+ * partial and hold no exact match. A part of a name on the page ("Ravi" for
+ * "Ravi Traders") does not settle it, since "Ravi" may be saved past the page.
+ */
+export function needsServerLookup(match: TypedLedgerMatch, partial: boolean): boolean {
+  return partial && match.kind !== 'exact' && match.kind !== 'empty';
+}
+
+/**
+ * The page's ledgers after the composer's load replaces them: the picked ledger
+ * stays even when it is not in the loaded page (a customer found by the server
+ * lookup while the composer was still loading).
+ */
+export function keepPickedLedger<L extends MatchableLedger>(loaded: readonly L[], current: readonly L[], pickedId: string): L[] {
+  if (!pickedId || loaded.some((ledger) => String(ledger.id) === pickedId)) return [...loaded];
+  const picked = current.find((ledger) => String(ledger.id) === pickedId);
+  return picked ? [...loaded, picked] : [...loaded];
 }
