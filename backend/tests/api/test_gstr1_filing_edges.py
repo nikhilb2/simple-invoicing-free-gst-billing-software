@@ -726,3 +726,18 @@ def test_hsn_preview_and_export_round_stored_quantities_to_two_decimals(client, 
 
     assert (row["uqc"], row["quantity"]) == ("KGS", expected)
     assert _export(client)["hsn"]["hsn_b2c"][0]["qty"] == expected
+
+
+@pytest.mark.parametrize("lead", ["=", "+", "-", "@"])
+def test_tax_ledger_csv_neutralises_formula_leads_in_party_name(client, seller, lead):
+    product = _create_product(client, "TL-FORMULA", "Widget", hsn_sac="8471")
+    buyer = _create_ledger(client, f'{lead}HYPERLINK("http://x","a") Evil')
+    _sale(client, buyer, product)
+
+    response = client.get("/api/ledgers/tax-ledger/csv", params=_period())
+    assert response.status_code == 200, response.text
+
+    rows = list(csv.reader(StringIO(response.content.decode("utf-8-sig"))))
+    party_names = {row[3] for row in rows[1:] if len(row) > 3}
+    assert f"'{lead}HYPERLINK(\"http://x\",\"a\") Evil" in party_names
+    assert f"{lead}HYPERLINK(\"http://x\",\"a\") Evil" not in party_names

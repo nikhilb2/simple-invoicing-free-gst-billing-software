@@ -1162,3 +1162,21 @@ class TestCsvExports:
         assert "Gross Profit" in body
         assert "Widget" in body
         assert "Month,Quantity,Revenue" in body  # the second section
+
+    @pytest.mark.parametrize("lead", ["=", "+", "-", "@"])
+    def test_analytics_csv_neutralises_formula_leads_in_product_fields(self, client, lead):
+        product = _create_product(client, "AN-FORMULA", f'{lead}HYPERLINK("http://x","a") Evil', 10)
+        ledger = _create_ledger(client, "Acme")
+        _create_invoice(client, ledger, [{"product_id": product, "quantity": 1, "unit_price": 10, "gst_rate": 18}],
+                        invoice_date=datetime(2026, 4, 10, 12, 0))
+        params = {"from_date": "2026-04-01", "to_date": "2026-04-30"}
+        raw = f'{lead}HYPERLINK("http://x","a") Evil'
+        quoted = f"'{raw}"
+
+        for report in ("sales-by-product", "profit-loss"):
+            res = client.get(f"/api/analytics/{report}/csv", params=params)
+            assert res.status_code == 200, res.text
+            rows = list(csv.reader(StringIO(res.content.decode("utf-8-sig"))))
+            first_cells = {row[0] for row in rows if row}
+            assert quoted in first_cells, report
+            assert raw not in first_cells, report

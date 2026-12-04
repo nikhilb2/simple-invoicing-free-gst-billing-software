@@ -353,3 +353,15 @@ def test_a_statement_starting_mid_year_is_unchanged_by_the_opening_voucher(clien
     assert body["period_debit"] == 0
     assert body["period_credit"] == 0
     assert body["entries"] == []
+
+
+def test_statement_csv_neutralises_formula_leads_in_particulars(client, db_session):
+    _seed_statement(db_session, ledger_name='=HYPERLINK("http://x","a") Evil')
+
+    response = client.get("/api/ledgers/1/statement/csv", params=PERIOD)
+    assert response.status_code == 200, response.text
+
+    rows = _rows(response)
+    particulars = {row[3] for row in rows if len(row) > 3 and row[3]}
+    assert "'=HYPERLINK(\"http://x\",\"a\") Evil" in particulars
+    assert '=HYPERLINK("http://x","a") Evil' not in particulars
