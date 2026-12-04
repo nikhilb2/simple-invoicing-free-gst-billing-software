@@ -1,5 +1,5 @@
 import { ReactNode, useCallback, useEffect, useRef } from 'react';
-import { MoreHorizontal } from 'lucide-react';
+import { Loader2, MoreHorizontal } from 'lucide-react';
 import useMediaQuery, { PHONE_QUERY } from '../hooks/useMediaQuery';
 import ModalCloseButton from './ModalCloseButton';
 
@@ -20,7 +20,39 @@ export type PreviewAction = {
    * what used to wrap the header into four rows.
    */
   overflowOnPhone?: boolean;
+  /**
+   * Waiting on the server: the button is disabled, shows a spinner instead of its icon
+   * and `busyLabel` instead of its label, and keeps full colour. Its `label` stays the
+   * same, so the button is not remounted and keyboard focus stays where it is.
+   */
+  busy?: boolean;
+  /** Shown while `busy`. Short, so it fits the phone button (about 128px). */
+  busyLabel?: string;
+  /** The tooltip and accessible name while `busy`. Falls back to `busyLabel`. */
+  busyTitle?: string;
 };
+
+const buttonClass = (base: string, action: PreviewAction) => (action.busy ? `${base} is-busy` : base);
+
+const actionTitle = (action: PreviewAction) =>
+  action.busy ? (action.busyTitle ?? action.busyLabel ?? action.label) : (action.title ?? action.label);
+
+function ActionContent({ action }: { action: PreviewAction }) {
+  if (!action.busy) {
+    return (
+      <>
+        {action.icon}
+        {action.label}
+      </>
+    );
+  }
+  return (
+    <>
+      <Loader2 className="button__spinner" size={16} stroke="currentColor" aria-hidden="true" />
+      {action.busyLabel ?? action.label}
+    </>
+  );
+}
 
 type PreviewToolbarProps = {
   eyebrow: string;
@@ -121,14 +153,14 @@ export default function PreviewToolbar({
   const primaryButton = (
     <button
       type="button"
-      className="button button--primary"
+      className={buttonClass('button button--primary', primary)}
       onClick={primary.onClick}
-      disabled={primary.disabled}
-      title={primary.title ?? primary.label}
-      aria-label={primary.title ?? primary.label}
+      disabled={primary.disabled || primary.busy}
+      aria-busy={primary.busy ? 'true' : undefined}
+      title={actionTitle(primary)}
+      aria-label={actionTitle(primary)}
     >
-      {primary.icon}
-      {primary.label}
+      <ActionContent action={primary} />
     </button>
   );
 
@@ -136,14 +168,14 @@ export default function PreviewToolbar({
     <button
       key={action.label}
       type="button"
-      className="button button--ghost"
+      className={buttonClass('button button--ghost', action)}
       onClick={action.onClick}
-      disabled={action.disabled}
-      title={action.title ?? action.label}
-      aria-label={action.title ?? action.label}
+      disabled={action.disabled || action.busy}
+      aria-busy={action.busy ? 'true' : undefined}
+      title={actionTitle(action)}
+      aria-label={actionTitle(action)}
     >
-      {action.icon}
-      {action.label}
+      <ActionContent action={action} />
     </button>
   );
 
@@ -154,11 +186,11 @@ export default function PreviewToolbar({
       className="action-dropdown__item"
       role="menuitem"
       onClick={() => runAndClose(action)}
-      disabled={action.disabled}
-      aria-label={action.title ?? action.label}
+      disabled={action.disabled || action.busy}
+      aria-busy={action.busy ? 'true' : undefined}
+      aria-label={actionTitle(action)}
     >
-      {action.icon}
-      {action.label}
+      <ActionContent action={action} />
     </button>
   );
 

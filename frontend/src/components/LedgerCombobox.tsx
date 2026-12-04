@@ -4,7 +4,8 @@ import api from '../api/client';
 import type { Ledger } from '../types/api';
 import { focusLeftCombobox } from './comboboxFocus';
 import ComboboxCreateRow from './ComboboxCreateRow';
-import { createOption, enterAction, reachableRows } from './productComboboxCreate';
+import { createOption, enterAction, filtersOnFocus, reachableRows } from './productComboboxCreate';
+import { blurAction, ledgersContaining, outsideMouseDownAction } from '../utils/typedLedgerMatch';
 
 type LedgerComboboxProps = {
   id: string;
@@ -47,11 +48,22 @@ type LedgerComboboxProps = {
   focusOnce?: boolean;
   /** Told whenever the list opens or closes, so the page can hide a hint the list would cover. */
   onOpenChange?: (open: boolean) => void;
+  /** Told the text in the box as it is typed ('' once a ledger is picked or cleared), so the page can word what is wrong with it (#1252). */
+  onTextChange?: (text: string) => void;
+  /**
+   * Called when the box is left holding typed text that picked nothing (no
+   * single exact name), so the page can check it against the server (#1252).
+   */
+  onLeaveUnpicked?: (text: string) => void;
+  /**
+   * Focus the box when `id` changes (not on mount): with the list open, or
+   * without (the focus after a refused save, so the list does not cover the message).
+   */
+  focusRequest?: { id: number; open: boolean };
 };
 
-export default function LedgerCombobox({ id, ledgers, value, onChange, onClear, required, disabled, requiredMessage = 'Pick a ledger from the list.', emptyPlaceholder = 'No ledgers available', keepEnabledWhenEmpty, onCreateNew, noun = 'ledger', emptyHint, focusOnce, onOpenChange }: LedgerComboboxProps) {
+export default function LedgerCombobox({ id, ledgers, value, onChange, onClear, required, disabled, requiredMessage = 'Pick a ledger from the list.', emptyPlaceholder = 'No ledgers available', keepEnabledWhenEmpty, onCreateNew, noun = 'ledger', emptyHint, focusOnce, onOpenChange, onTextChange, onLeaveUnpicked, focusRequest }: LedgerComboboxProps) {
   const formatLedgerLabel = (ledger: Ledger) => ledger.gst ? `${ledger.name} (${ledger.gst})` : ledger.name;
-  const formatSearchText = (ledger: Ledger) => `${ledger.name} ${ledger.gst || ''}`.toLowerCase();
   const selectedLedger = ledgers.find((l) => String(l.id) === value);
   const [query, setQuery] = useState(selectedLedger ? formatLedgerLabel(selectedLedger) : '');
   const [open, setOpen] = useState(false);
@@ -76,6 +88,17 @@ export default function LedgerCombobox({ id, ledgers, value, onChange, onClear, 
     inputRef.current?.focus();
     skipOpenOnFocus.current = false;
   }, [focusOnce]);
+
+  const requestedFocus = useRef(focusRequest?.id ?? 0);
+  useEffect(() => {
+    if (!focusRequest || focusRequest.id === requestedFocus.current) return;
+    requestedFocus.current = focusRequest.id;
+    skipOpenOnFocus.current = !focusRequest.open;
+    inputRef.current?.focus();
+    skipOpenOnFocus.current = false;
+    // Already focused: no focus event, so open the list here.
+    if (focusRequest.open) { setOpen(true); setActiveIndex(-1); }
+  }, [focusRequest]);
 
   const clearServerSearch = useCallback(() => {
     latestRequest.current += 1;
@@ -109,7 +132,7 @@ export default function LedgerCombobox({ id, ledgers, value, onChange, onClear, 
     ? serverResults !== null
       ? serverResults
       : searching && query.trim() !== ''
-        ? ledgers.filter((l) => formatSearchText(l).includes(query.toLowerCase()))
+        ? ledgersContaining(query, ledgers)
         : ledgers
     : [];
 
@@ -135,7 +158,12 @@ export default function LedgerCombobox({ id, ledgers, value, onChange, onClear, 
     setSearching(true);
     setOpen(true);
     setActiveIndex(-1);
+    onTextChange?.(val);
+    searchServer(val);
+  }
 
+  /* The server search for the text, 250 ms after the last key (or the focus). */
+  function searchServer(val: string) {
     clearServerSearch();
     if (val.trim() === '') return;
     const requestId = latestRequest.current;
@@ -160,7 +188,35 @@ export default function LedgerCombobox({ id, ledgers, value, onChange, onClear, 
     setActiveIndex(-1);
     setSearching(false);
     setTyped(false);
+    onTextChange?.('');
     onChange(String(ledger.id));
+  }
+
+  // On blur, a typed name that is exactly one ledger's name selects it, also
+  // over a picked ledger; other text over a picked ledger goes back to its
+  // label. Anything else typed is handed to the page (#1252). Only the page's
+  // ledgers are matched (see blurAction).
+  function handleBlur() {
+    /* A server row picked by hand is not in `ledgers`: a same-named page ledger must not replace it. */
+    if (value && !selectedLedger) return;
+    const action = blurAction(query, value && selectedLedger ? formatLedgerLabel(selectedLedger) : null, ledgers);
+    if (action.kind === 'select') handleSelect(action.ledger);
+    else if (action.kind === 'restore') {
+      clearServerSearch();
+      setQuery(formatLedgerLabel(selectedLedger as Ledger));
+      setTyped(false);
+      setSearching(false);
+      onTextChange?.('');
+    } else if (action.kind === 'leave') onLeaveUnpicked?.(action.text);
+  }
+
+  function handleFocus() {
+    const filter = filtersOnFocus(query, selectedLedger ? formatLedgerLabel(selectedLedger) : null);
+    if (!skipOpenOnFocus.current) setOpen(true);
+    setSearching(filter);
+    setTyped(false);
+    inputRef.current?.select();
+    if (filter && !skipOpenOnFocus.current) searchServer(query);
   }
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
@@ -189,7 +245,7 @@ export default function LedgerCombobox({ id, ledgers, value, onChange, onClear, 
       setActiveIndex(-1);
       setSearching(false);
       const l = ledgers.find((ledger) => String(ledger.id) === value);
-      if (l) { setQuery(formatLedgerLabel(l)); setTyped(false); }
+      if (l) { setQuery(formatLedgerLabel(l)); setTyped(false); onTextChange?.(''); }
     }
   }
 
@@ -208,13 +264,15 @@ export default function LedgerCombobox({ id, ledgers, value, onChange, onClear, 
         clearServerSearch();
         setOpen(false);
         setSearching(false);
+        /* The input's blur comes right after this mousedown and decides what the text was (pick, restore or hand to the page): restoring here first made a click on Create invoice save the old customer. */
+        if (outsideMouseDownAction(document.activeElement === inputRef.current) === 'close-only') return;
         const l = ledgers.find((ledger) => String(ledger.id) === value);
-        if (l) { setQuery(formatLedgerLabel(l)); setTyped(false); }
+        if (l) { setQuery(formatLedgerLabel(l)); setTyped(false); onTextChange?.(''); }
       }
     }
     document.addEventListener('mousedown', handleOutside);
     return () => document.removeEventListener('mousedown', handleOutside);
-  }, [value, ledgers, clearServerSearch]);
+  }, [value, ledgers, clearServerSearch, onTextChange]);
 
   const listboxId = `${id}-listbox`;
   const showClear = Boolean(onClear && value);
@@ -228,6 +286,7 @@ export default function LedgerCombobox({ id, ledgers, value, onChange, onClear, 
     setSearching(false);
     setActiveIndex(-1);
     setTyped(false);
+    onTextChange?.('');
     onClear?.();
     inputRef.current?.focus();
   }
@@ -258,8 +317,9 @@ export default function LedgerCombobox({ id, ledgers, value, onChange, onClear, 
         aria-activedescendant={activeIndex >= 0 ? `${id}-option-${activeIndex}` : undefined}
         value={query}
         onChange={handleInputChange}
-        onFocus={() => { if (!skipOpenOnFocus.current) setOpen(true); setSearching(false); setTyped(false); inputRef.current?.select(); }}
+        onFocus={handleFocus}
         onKeyDown={handleKeyDown}
+        onBlur={handleBlur}
         placeholder={ledgers.length === 0 ? emptyPlaceholder : 'Search by name or GSTIN…'}
         required={required}
         disabled={disabled || (ledgers.length === 0 && !keepEnabledWhenEmpty)}

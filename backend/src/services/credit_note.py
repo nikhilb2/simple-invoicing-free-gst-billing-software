@@ -6,6 +6,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from src.core.document_limits import QUANTITY_STORAGE_CUTOFF
+from src.core.validation import gst_rate_warning
 from src.models.buyer import Buyer as Ledger
 from src.models.credit_note import CreditNote, CreditNoteInvoiceRef, CreditNoteItem
 from src.models.inventory import Inventory
@@ -461,6 +462,15 @@ def create_credit_note(
             warning = section34_warning(cn_date, inv.invoice_date, inv.invoice_number or f"#{inv.id}")
             if warning:
                 gst_warnings.append(warning)
+        for item in payload.items:
+            source = invoice_item_map[item.invoice_item_id]
+            warning = gst_rate_warning(source.gst_rate)
+            if (source.invoice.company_gst or "").strip() and warning:
+                gst_warnings.append(
+                    f"Invoice {source.invoice.invoice_number}, item #{source.id}: {warning} "
+                    "Correct the invoice first; if this note is saved, cancel it before editing "
+                    "the invoice and then raise the note again. GSTR-1 export remains blocked."
+                )
     dated_fy = get_fy_for_date(db, cn_date, company_id=company_id)
     if dated_fy:
         fy = dated_fy

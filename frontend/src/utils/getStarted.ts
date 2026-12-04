@@ -1,4 +1,5 @@
 import type { DashboardMetrics } from '../types/api';
+import { getPageCompanyId } from '../lib/pageCompany';
 
 export type GetStartedStepId = 'address' | 'customer' | 'product' | 'invoice' | 'bank';
 
@@ -157,10 +158,7 @@ export function writeGetStartedDismissed(companyId: string | null): void {
   }
 }
 
+/** This tab's company (see lib/pageCompany), not whatever another tab last stored. */
 export function activeCompanyId(): string | null {
-  try {
-    return localStorage.getItem('active_company_id');
-  } catch {
-    return null;
-  }
+  return getPageCompanyId();
 }

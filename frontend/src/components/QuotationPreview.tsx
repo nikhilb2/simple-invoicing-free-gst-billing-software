@@ -10,6 +10,8 @@ import { usePaperChoice } from '../hooks/usePaperChoice';
 import type { Quotation } from '../types/api';
 import { QUOTATION_DOCUMENT_LABELS, allowedQuotationActions } from '../utils/quotationStatus';
 import { printPdf } from '../utils/printPdf';
+import { usePdfDownload } from '../hooks/usePdfDownload';
+import { PDF_BUSY_LABEL, PDF_BUSY_TITLE, PDF_DOWNLOAD_FAILED, pdfFileNameFor } from '../utils/pdfDownload';
 
 type QuotationPreviewProps = {
   quotation: Quotation;
@@ -18,9 +20,11 @@ type QuotationPreviewProps = {
   meta?: ReactNode;
   onClose: () => void;
   onError?: (message: string) => void;
+  /** Called with "<file>.pdf downloaded. Check your Downloads." after Download saves the PDF. */
+  onSuccess?: (message: string) => void;
 };
 
-export default function QuotationPreview({ quotation, menuActions = [], meta, onClose, onError }: QuotationPreviewProps) {
+export default function QuotationPreview({ quotation, menuActions = [], meta, onClose, onError, onSuccess }: QuotationPreviewProps) {
   const [showShareModal, setShowShareModal] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [paper, setPaper, requestPaper] = usePaperChoice();
@@ -75,19 +79,14 @@ export default function QuotationPreview({ quotation, menuActions = [], meta, on
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [quotation.id, quotation.status, requestPaper]);
 
-  const handleDownload = async () => {
-    try {
-      const blob = await fetchQuotationPdf(quotation.id, 'Unable to download PDF', requestPaper);
-      const url = window.URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `${quotation.document_type}_${quotation.quotation_number.replace(/\//g, '_')}.pdf`;
-      link.click();
-      window.URL.revokeObjectURL(url);
-    } catch (err) {
-      onError?.(err instanceof Error ? err.message : 'Unable to download PDF');
-    }
-  };
+  const { busy: downloading, download: handleDownload } = usePdfDownload({
+    fileName: pdfFileNameFor(quotation.document_type, quotation.quotation_number),
+    // pdfUrl is cleared whenever the paper size changes, so a set one is current.
+    readyUrl: pdfUrl && !loadingPdf ? pdfUrl : null,
+    fetchBlob: () => fetchQuotationPdf(quotation.id, PDF_DOWNLOAD_FAILED, requestPaper),
+    onSuccess,
+    onError,
+  });
 
   const handleOpenInNewTab = () => {
     if (pdfUrl) window.open(pdfUrl, '_blank', 'noopener,noreferrer');
@@ -96,8 +95,11 @@ export default function QuotationPreview({ quotation, menuActions = [], meta, on
   const downloadAction: PreviewAction = {
     label: 'Download',
     icon: <Download size={16} aria-hidden="true" />,
-    onClick: handleDownload,
+    onClick: () => void handleDownload(),
     title: `Download ${label.toLowerCase()} PDF`,
+    busy: downloading,
+    busyLabel: PDF_BUSY_LABEL,
+    busyTitle: PDF_BUSY_TITLE,
   };
 
   return (
