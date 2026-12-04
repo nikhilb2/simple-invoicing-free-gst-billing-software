@@ -11837,3 +11837,55 @@ a.ledger-chip:focus-visible {
     max-width: 260px;
   }
 }
+
+/* ── Produce items: parts against stock (#1342) ─────────────────────── */
+.table-list.produce-parts .table-row.produce-part {
+  grid-template-columns: minmax(0, 1fr) 76px 76px;
+  gap: 4px 12px;
+  align-items: start;
+}
+
+.produce-part--head {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.produce-part--head span:not(:first-child),
+.produce-part__figure {
+  text-align: right;
+}
+
+.produce-part__figure {
+  display: grid;
+}
+
+.produce-part__figure--short > strong {
+  color: var(--danger);
+}
+
+.produce-part__short {
+  grid-column: 1 / -1;
+  margin-top: 8px;
+}
+
+.produce-max {
+  margin: 8px 0 0;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.produce-shortfall {
+  display: grid;
+  gap: 10px;
+}
+
+.produce-shortfall__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.produce-shortfall__actions .button--small {
+  min-height: 44px;
+}

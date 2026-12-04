@@ -1390,6 +1390,10 @@ export type BOMComponent = {
   component_price: number;
   component_unit: string;
   component_allow_decimal: boolean;
+  /** Stock on hand now; 0 when the part has no stock record. */
+  component_stock: number;
+  /** False for parts that don't keep stock: production skips them. */
+  component_maintain_inventory: boolean;
 };
 
 export type BOMCreate = {
