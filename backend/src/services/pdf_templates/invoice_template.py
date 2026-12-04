@@ -281,7 +281,7 @@ def _build_invoice_html(invoice: Invoice, products: list[Product], invoice_bank_
     # when the terms would not fit beside the signature.
     terms_html = ""
     terms_line_count = len([line for line in (invoice.company_terms_text or "").split("\n") if line.strip()])
-    signature_in_terms = not compact or terms_line_count <= 4
+    signature_in_terms = not compact or (terms_line_count <= 4 and len(invoice.company_terms_text or "") <= 400)
     if invoice.company_terms_text:
         terms_lines = invoice.company_terms_text.split("\n")
         terms_items = "\n".join(f"<div class=\"invoice-sheet__terms-item\">{_e(line)}</div>" for line in terms_lines if line.strip())

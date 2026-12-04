@@ -908,10 +908,35 @@ def test_long_terms_keep_the_signature_on_the_totals_page(paper):
         first = pages[0].lower()
         assert "authorised signatory" in first and "total due" in first, (paper, count, len(pages))
         assert "terms & conditions" in " ".join(pages).lower()
+        # The terms start on page 1 and flow on (display: block), they do not jump to page 2.
+        assert "goods once sold" in first, (paper, count)
         if paper == "a5":
             # Long terms no longer cost the bill its page: terms that do not fit continue
             # on page 2, the totals and the signature stay on page 1.
             assert len(pages) <= 2
+
+
+PARAGRAPH_TERMS = "\n".join(
+    f"{n}. " + ("Goods once sold will not be taken back or exchanged, and any claim for damage must be reported in writing "
+                "within three days of delivery with the invoice number, the batch number and photographs of the goods and of "
+                "the packing, or the claim will not be accepted by the seller. ")[:248]
+    for n in range(1, 5)
+)
+
+
+def test_a5_with_four_paragraph_terms_keeps_the_signature_on_the_totals_page():
+    # Four terms of about 250 characters are 4 lines by count but a long block by length. Beside
+    # the signature they wrapped in a narrow column and a 1-item bill printed as 2 pages with the
+    # signature on page 2, away from the totals. Main fits it on one page.
+    assert len(PARAGRAPH_TERMS.split("\n")) == 4 and 950 < len(PARAGRAPH_TERMS) < 1100
+    for count in (1, 4):
+        invoice, products = _typical_bill(count, PARAGRAPH_TERMS)
+        html = _typical_bill_html(invoice, products, "a5")
+        assert 'class="invoice-sheet__sign-row"' in html
+        pages = _page_texts(_documents(html, "a5")[0])
+        first = pages[0].lower()
+        assert "authorised signatory" in first and "total due" in first, (count, len(pages))
+        assert "goods once sold" in first, count
 
 
 @pytest.mark.parametrize("paper", ["a4", "a5"])
