@@ -66,8 +66,8 @@ describe('keyboard with the add row', () => {
 
 describe('labelForValueChange', () => {
   const bulb = { name: 'LED Bulb 9W', sku: 'LED-9W' };
-  it('shows the selected product', () => {
-    expect(labelForValueChange('', '7', bulb)).toBe('LED Bulb 9W (LED-9W)');
+  it('shows the selected product name in the input', () => {
+    expect(labelForValueChange('', '7', bulb)).toBe('LED Bulb 9W');
   });
   it('clears the old name when the form resets the line', () => {
     expect(labelForValueChange('7', '', undefined)).toBe('');

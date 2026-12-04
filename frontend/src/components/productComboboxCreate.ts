@@ -33,9 +33,9 @@ export function createOption({ query, typed, canCreate, noun = 'product' }: Crea
 export function labelForValueChange(
   previousValue: string,
   value: string,
-  product: { name: string; sku: string } | undefined,
+  product: { name: string } | undefined,
 ): string | null {
-  if (product) return `${product.name} (${product.sku})`;
+  if (product) return product.name;
   if (previousValue && !value) return '';
   return null;
 }

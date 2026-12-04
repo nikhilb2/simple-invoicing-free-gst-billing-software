@@ -88,6 +88,7 @@ test.describe('Invoices', () => {
     await modal.locator('#modal-product-sku').fill(sku);
     await modal.locator('#modal-product-price').fill('125');
     await modal.locator('#modal-product-gst-rate').selectOption('18');
+    await modal.getByRole('checkbox', { name: 'Maintain inventory for this product' }).check();
     await modal.locator('#modal-product-opening-stock').fill('5');
     await modal.getByRole('button', { name: 'Save product' }).click();
 
@@ -96,12 +97,14 @@ test.describe('Invoices', () => {
 
     // No picking from the dropdown: the empty first line already holds it.
     const productInputId = (await page.locator('[id^="invoice-product-"]').first().getAttribute('id')) || 'invoice-product-1';
-    await expect(page.locator(`#${productInputId}`)).toHaveValue(`${productName} (${sku})`);
+    await expect(page.locator(`#${productInputId}`)).toHaveValue(productName);
+    await expect(page.locator(`#${productInputId}`)).toHaveAttribute('title', `${productName} (${sku})`);
     await expect(page.locator('[id^="invoice-price-"]').first()).toHaveValue('125');
 
     // It stays selectable the usual way too.
     await selectComboboxOption(page, productInputId, sku);
-    await expect(page.locator(`#${productInputId}`)).toHaveValue(`${productName} (${sku})`);
+    await expect(page.locator(`#${productInputId}`)).toHaveValue(productName);
+    await expect(page.locator(`#${productInputId}`)).toHaveAttribute('title', `${productName} (${sku})`);
   });
 
   test('updates stock from the invoice quick action modal', async ({ authedPage: page }) => {
