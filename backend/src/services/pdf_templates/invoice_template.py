@@ -272,16 +272,17 @@ def _build_invoice_html(invoice: Invoice, products: list[Product], invoice_bank_
       <p class="invoice-sheet__signature-line">Authorised signatory</p>
     </div>"""
 
-    # A5 is too narrow to put the signature beside the terms: long terms wrap on every
-    # line and the block, which cannot split, moves to page 2 with the signature, away
-    # from the totals. So on A5, when the terms are long (more than about four lines),
-    # the signature row sits right under the totals and the terms follow it in a block
-    # and may continue on the next page. A4, and A5 with short terms, keep the two
-    # columns: the separate row costs four item lines on A5, so it is only worth it
-    # when the terms would not fit beside the signature.
+    # The totals and the signature close the page together, and when the signature sits
+    # beside the terms the terms are in that block too, which cannot split. So the signature
+    # sits beside the terms only while they are short: up to 20 lines or 2,000 characters on
+    # A4, up to 8 lines or 400 characters on A5, which is narrower and wraps every line. Past
+    # that the signature gets its own short row under the totals and the terms follow it in a
+    # block that may continue on the next page. The separate row costs item lines, so short
+    # terms keep the two columns.
     terms_html = ""
     terms_line_count = len([line for line in (invoice.company_terms_text or "").split("\n") if line.strip()])
-    signature_in_terms = not compact or (terms_line_count <= 4 and len(invoice.company_terms_text or "") <= 400)
+    max_lines, max_chars = (8, 400) if compact else (20, 2000)
+    signature_in_terms = terms_line_count <= max_lines and len(invoice.company_terms_text or "") <= max_chars
     if invoice.company_terms_text:
         terms_lines = invoice.company_terms_text.split("\n")
         terms_items = "\n".join(f"<div class=\"invoice-sheet__terms-item\">{_e(line)}</div>" for line in terms_lines if line.strip())
@@ -302,7 +303,7 @@ def _build_invoice_html(invoice: Invoice, products: list[Product], invoice_bank_
         closing_html = terms_html
         trailing_terms_html = ""
     else:
-        # No terms to sit beside, or A5 with long terms: the signature gets its own
+        # No terms to sit beside, or terms too long to sit beside it: the signature gets its own
         # short row under the totals, and only the terms follow it.
         closing_html = f"""
   <section class="invoice-sheet__sign-row">{signature_html}</section>"""

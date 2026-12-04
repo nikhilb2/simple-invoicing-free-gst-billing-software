@@ -981,3 +981,35 @@ def test_keeping_the_signature_with_the_totals_does_not_cost_item_lines(paper, t
     html = _typical_bill_html(invoice, products, paper)
     first = _page_texts(_documents(html, paper)[0])[0].lower()
     assert "total due" in first and "authorised signatory" in first
+
+
+def _first_page_has_totals_and_signature(html: str, paper: str) -> tuple[bool, int]:
+    pages = [page.lower() for page in _page_texts(_documents(html, paper)[0])]
+    holding_total = [page for page in pages if "total due" in page]
+    return (len(holding_total) == 1 and "authorised signatory" in holding_total[0], len(pages))
+
+
+@pytest.mark.parametrize("line_count", [25, 90])
+def test_a4_with_very_long_terms_keeps_the_totals_and_signature_together_on_page_one(line_count):
+    # Beside the signature, 25 long lines made a block too tall for page 1 under the header, so the
+    # totals, terms and signature all moved to page 2; with 90 lines the signature ended on page 4.
+    terms = "\n".join(
+        f"{n}. Goods once sold will not be taken back or exchanged under any circumstances whatsoever ok."[:92]
+        for n in range(1, line_count + 1)
+    )
+    invoice, products = _typical_bill(1, terms)
+    html = _typical_bill_html(invoice, products, "a4")
+    pages = [page.lower() for page in _page_texts(_documents(html, "a4")[0])]
+    assert "total due" in pages[0] and "authorised signatory" in pages[0], len(pages)
+
+
+def test_a5_with_five_short_terms_lines_keeps_the_two_columns_and_the_bill_on_one_page():
+    # The separate signature row cost item lines here and pushed the terms to page 2. Five short
+    # lines fit beside the signature, so a 6-item bill is one page again.
+    terms = "\n".join(f"{n}. {text}" for n, text in enumerate(
+        ["No returns.", "Pay in 15 days.", "Local jurisdiction.", "E and OE.", "Goods stay with seller."], 1))
+    invoice, products = _typical_bill(6, terms)
+    html = _typical_bill_html(invoice, products, "a5")
+    assert 'class="invoice-sheet__sign-row"' not in html
+    ok, page_count = _first_page_has_totals_and_signature(html, "a5")
+    assert ok and page_count == 1
