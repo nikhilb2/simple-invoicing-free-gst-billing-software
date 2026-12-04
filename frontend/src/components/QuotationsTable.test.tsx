@@ -111,4 +111,28 @@ describe('QuotationsTable', () => {
     const html = render([quotation()]);
     expect(html).not.toMatch(/Paid|Unpaid|Due|Balance/);
   });
+
+  it('renders a phone card with the party, amount and status, and Convert only when allowed', () => {
+    const open = render([quotation()]);
+    expect(open).toContain('data-testid="quotations-cards"');
+    const cardAt = open.indexOf('data-testid="quotation-card-1"');
+    expect(cardAt).toBeGreaterThan(-1);
+    const card = open.slice(cardAt);
+    expect(card).toContain('Quotation');
+    expect(card).toContain('QT-2026-001');
+    expect(card).toContain('Acme &amp; Sons');
+    expect(card).toContain('236');
+    expect(card).toContain('Open');
+    expect(card).toContain('Valid until');
+    expect(card).toContain('01-07-2026');
+    expect(card).toContain('>View<');
+    expect(card).toContain('Convert to invoice');
+
+    const declined = render([quotation({ status: 'declined', display_status: 'declined' })]);
+    const declinedAt = declined.indexOf('data-testid="quotation-card-1"');
+    expect(declinedAt).toBeGreaterThan(-1);
+    const declinedCard = declined.slice(declinedAt);
+    expect(declinedCard).toContain('>View<');
+    expect(declinedCard).not.toContain('Convert to invoice');
+  });
 });

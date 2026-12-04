@@ -14,9 +14,76 @@ type QuotationsTableProps = {
   onConvert: (quotation: Quotation) => void;
 };
 
+function validityNote(quotation: Quotation) {
+  if (quotation.is_expired) {
+    return <span className="error-text">Expired</span>;
+  }
+  if (!quotation.valid_until) {
+    return <>No expiry</>;
+  }
+  return <>Valid until {formatDate(quotation.valid_until)}</>;
+}
+
+function QuotationCard({
+  quotation,
+  onOpen,
+  onConvert,
+}: {
+  quotation: Quotation;
+  onOpen: QuotationsTableProps['onOpen'];
+  onConvert: QuotationsTableProps['onConvert'];
+}) {
+  const canConvert = allowedQuotationActions(quotation).includes('convert');
+  return (
+    <div
+      className="panel quotations-card"
+      data-testid={`quotation-card-${quotation.id}`}
+      style={{ padding: '16px', minWidth: 0 }}
+    >
+      <div className="panel__header">
+        <div>
+          <p className="eyebrow">{QUOTATION_DOCUMENT_LABELS[quotation.document_type]}</p>
+          <h3 className="nav-panel__title" style={{ fontSize: '1rem' }}>{quotation.quotation_number}</h3>
+        </div>
+        <span className={quotationStatusBadgeClass(quotation.display_status)}>
+          {QUOTATION_STATUS_LABELS[quotation.display_status]}
+        </span>
+      </div>
+      <p className="quotations-card__party">{quotation.ledger_name || '—'}</p>
+      <p className="muted-text quotations-card__meta">
+        {formatDate(quotation.quotation_date)}
+        {' · '}
+        {validityNote(quotation)}
+        {quotation.converted_invoice_number ? (
+          <>
+            {' · '}
+            <Link to={`/invoices-view?search=${encodeURIComponent(quotation.converted_invoice_number)}`}>
+              {quotation.converted_invoice_number}
+            </Link>
+          </>
+        ) : null}
+      </p>
+      <p className="quotations-card__amount">
+        <strong>{formatCurrency(quotation.total_amount, quotation.company_currency_code || 'INR')}</strong>
+      </p>
+      <div className="quotations-card__actions">
+        <button type="button" className="button button--secondary" onClick={() => onOpen(quotation)}>
+          View
+        </button>
+        {canConvert ? (
+          <button type="button" className="button button--primary" onClick={() => onConvert(quotation)}>
+            Convert to invoice
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 export default function QuotationsTable({ quotations, onOpen, onConvert }: QuotationsTableProps) {
   return (
-    <div className="invoice-feed-table-wrap">
+    <>
+    <div className="invoice-feed-table-wrap quotations-table">
       <table className="invoice-feed-table" data-testid="quotations-table">
         <thead>
           <tr>
@@ -81,5 +148,16 @@ export default function QuotationsTable({ quotations, onOpen, onConvert }: Quota
         </tbody>
       </table>
     </div>
+    <div className="stack quotations-cards" data-testid="quotations-cards" style={{ gap: '12px' }}>
+      {quotations.map((quotation) => (
+        <QuotationCard
+          key={quotation.id}
+          quotation={quotation}
+          onOpen={onOpen}
+          onConvert={onConvert}
+        />
+      ))}
+    </div>
+    </>
   );
 }
