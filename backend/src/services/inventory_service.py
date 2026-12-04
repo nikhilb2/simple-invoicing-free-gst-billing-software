@@ -52,8 +52,9 @@ def shortfall_detail(
     The refusal never claims to know why the stock went: it left through sales,
     delivery challans, supplier returns or a manual change, and an owner sent
     looking for sales that don't exist is worse off than one told to add stock.
-    ``voucher_type`` only picks the noun: a sale is an invoice, a purchase is a
-    bill (#1332).
+    ``voucher_type`` picks the noun (a sale is an invoice, a purchase is a bill)
+    and the ending of an edit refusal: only a purchase bill gets "reduce the
+    quantity by N or less" (#1332).
     """
     if not product_name:
         return f"Insufficient inventory while {context}"
@@ -65,12 +66,17 @@ def shortfall_detail(
             "stock changes that used it."
         )
     if action == "edit" and document:
-        noun = "invoice" if voucher_type == "sales" else "bill"
-        return (
-            f"Can't save {noun} {document}: {product_name} would go below zero ({stock} in "
-            f"stock, this change takes out {need}). Add stock for {product_name} first, "
-            f"or reduce the quantity by {stock} or less."
+        message = (
+            f"Can't save {'invoice' if voucher_type == 'sales' else 'bill'} {document}: "
+            f"{product_name} would go below zero ({stock} in stock, this change takes out "
+            f"{need}). Add stock for {product_name} first."
         )
+        # "Reduce the quantity by N or less" only fits a purchase bill being
+        # lowered. A sale that went above stock has to come down by at least
+        # the shortfall, and at 0 in stock there is no number to give.
+        if voucher_type != "sales" and on_hand > 0:
+            message = f"{message[:-1]}, or reduce the quantity by {stock} or less."
+        return message
     if action == "return" and document:
         return f"Can't return {need} {product_name} on credit note {document}: stock is only {stock}."
     return f"Not enough {product_name} in stock: {stock} in stock, {need} needed."

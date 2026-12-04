@@ -6,6 +6,7 @@ from fastapi import HTTPException
 
 from src.schemas.invoice import InvoiceCreate, InvoiceItemCreate
 from src.models.buyer import Buyer
+from src.models.inventory import Inventory
 from src.services.inventory_service import InventoryManager, shortfall_detail
 from tests.services.test_inventory_service import (
     add_item,
@@ -59,7 +60,7 @@ def test_editing_a_purchase_bill_down_names_the_bill_and_the_item(db_session):
     )
 
 
-def test_editing_a_sales_invoice_down_calls_it_an_invoice(db_session):
+def test_raising_a_sales_invoice_above_stock_calls_it_an_invoice_and_gives_no_cap(db_session):
     company, product, invoice = _bought_5_sold_4(db_session)
     # The same bill read as a sale: an owner calls a purchase a bill and a sale an
     # invoice (#1332).
@@ -77,7 +78,29 @@ def test_editing_a_sales_invoice_down_calls_it_an_invoice(db_session):
         InventoryManager(db_session).apply_invoice_changes(invoice, payload, company_id=company.id)
     assert err.value.detail == (
         f"Can't save invoice INV-2026-014: {product.name} would go below zero (1 in stock, "
-        f"this change takes out 2). Add stock for {product.name} first, or reduce the quantity by 1 or less."
+        f"this change takes out 2). Add stock for {product.name} first."
+    )
+    # A sale over stock has to come down by at least the shortfall, so the
+    # "reduce by N or less" ending of a purchase bill would be wrong here.
+    assert "or less" not in err.value.detail
+
+
+def test_editing_a_purchase_bill_with_nothing_in_stock_gives_no_reduce_clause(db_session):
+    company, product, bill = _bought_5_sold_4(db_session)
+    db_session.query(Inventory).filter_by(product_id=product.id, company_id=company.id).one().quantity = 0
+    ledger = Buyer(company_id=company.id, name="L", address="A", gst="29AABCU9603R1ZJ", phone_number="11")
+    db_session.add(ledger)
+    db_session.flush()
+    payload = InvoiceCreate(
+        ledger_id=ledger.id,
+        voucher_type="purchase",
+        items=[InvoiceItemCreate(product_id=product.id, quantity=1)],
+    )
+    with pytest.raises(HTTPException) as err:
+        InventoryManager(db_session).apply_invoice_changes(bill, payload, company_id=company.id)
+    assert err.value.detail == (
+        f"Can't save bill PINV-2026-008: {product.name} would go below zero (0 in stock, "
+        f"this change takes out 4). Add stock for {product.name} first."
     )
 
 
