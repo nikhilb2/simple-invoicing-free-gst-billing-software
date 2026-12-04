@@ -1,8 +1,5 @@
 import { forwardRef } from 'react';
-import { PDF_DOWNLOAD_FAILED } from '../utils/pdfDownload';
-
-/** Try again helps when nothing was wrong with the bill (no answer, a server error). A reason the server gave with a 4xx answer ("Invoice not found") will not change on a retry. */
-export const canRetryPdf = (message: string) => message === PDF_DOWNLOAD_FAILED;
+import { canRetryPdf } from '../utils/pdfDownload';
 
 type Props = {
   message: string;

@@ -166,7 +166,7 @@ export default function InvoicePreview({ invoice, onClose, onError, onSuccess, o
   useEffect(() => {
     if (!focusDownloadRef.current || !pdfUrl || loadingPdf) return;
     focusDownloadRef.current = false;
-    viewerRef.current?.closest('.modal-panel')?.querySelector<HTMLButtonElement>('[data-preview-primary]')?.focus();
+    viewerRef.current?.closest('.modal-panel')?.querySelector<HTMLButtonElement>('button[title="Download invoice PDF"]')?.focus();
   }, [pdfUrl, loadingPdf]);
 
   const handleRetry = () => {

@@ -9,6 +9,9 @@ export const PDF_DOWNLOAD_FAILED = "Couldn't make the PDF. Check your internet a
 /** How long a PDF request may take. The shared client keeps 10 s for everything else. */
 export const PDF_REQUEST_TIMEOUT_MS = 30000;
 
+/** Try again helps when nothing was wrong with the bill (no answer, a server error). A reason the server gave with a 4xx answer ("Invoice not found") will not change on a retry. */
+export const canRetryPdf = (message: string) => message === PDF_DOWNLOAD_FAILED;
+
 /** The name the browser saves a file under: it turns `/` into `_` itself, so say that. */
 export function pdfFileNameFor(prefix: string, number: string | number): string {
   return `${prefix}_${String(number).replace(/[/\\]/g, '_')}.pdf`;

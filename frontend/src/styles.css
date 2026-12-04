@@ -3892,6 +3892,11 @@ a.invoice-row {
   padding-top: clamp(24px, 6vh, 64px);
 }
 
+.invoice-pdf-viewer--message > .error-text {
+  text-align: center;
+  padding: 0 16px;
+}
+
 .invoice-pdf-viewer__message {
   display: grid;
   gap: 10px;

@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { PDF_DOWNLOAD_FAILED } from '../utils/pdfDownload';
-import PdfLoadFailed, { canRetryPdf } from './PdfLoadFailed';
+import { PDF_DOWNLOAD_FAILED, canRetryPdf } from '../utils/pdfDownload';
+import PdfLoadFailed from './PdfLoadFailed';
 
 const render = (message: string, retrying: boolean) =>
   renderToStaticMarkup(<PdfLoadFailed message={message} retrying={retrying} onRetry={() => {}} />);
