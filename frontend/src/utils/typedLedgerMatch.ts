@@ -157,3 +157,16 @@ export function keepPickedLedger<L extends MatchableLedger>(loaded: readonly L[]
   const picked = current.find((ledger) => String(ledger.id) === pickedId);
   return picked ? [...loaded, picked] : [...loaded];
 }
+
+/**
+ * The text typed over a picked customer that Create invoice must not save past
+ * (#1252). The box's blur puts the picked label back and clears the page's text
+ * before the click reaches the form, so the page notes the text when the
+ * pointer goes down on the button (that runs before the blur) and reads it
+ * here. The live text wins; the note is the fallback. Empty when nobody is
+ * picked (the unpicked path has its own rules) or nothing was typed.
+ */
+export function typedOverPicked(pickedId: string, liveText: string, notedText: string): string {
+  if (!pickedId) return '';
+  return liveText.trim() || notedText.trim();
+}

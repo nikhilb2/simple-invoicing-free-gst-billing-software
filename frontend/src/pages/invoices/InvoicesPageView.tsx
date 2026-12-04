@@ -100,7 +100,7 @@ import { lineDroppedOnSave, lineEnterAction, lineEnterField, linesToSave } from 
 import { LineDetailsToggle, MORE_OPTIONS_ID, MoreOptionsToggle, PlaceOfSupplyLine, PricesIncludeGstNote } from './components/ComposerDisclosures';
 import { FieldError, useFormFieldErrors } from '../../hooks/useFormFieldErrors';
 import { matchTypedItem } from '../../components/typedItemMatch';
-import { customerProblem, keepPickedLedger, ledgersMayBePartial, matchTypedLedger, needsServerLookup, type LedgerLookup } from '../../utils/typedLedgerMatch';
+import { customerProblem, keepPickedLedger, ledgersMayBePartial, matchTypedLedger, needsServerLookup, typedOverPicked, type LedgerLookup } from '../../utils/typedLedgerMatch';
 import CustomerNotice from './components/CustomerNotice';
 import { itemNotice, itemProblem, linePickedWith, nextUnsavedLineId, priceAfterAdd, recheckTypedLines, sheetPriceFromLine, type TypedItemCheck } from './typedItem';
 import TypedItemNotice from './components/TypedItemNotice';
@@ -869,6 +869,8 @@ export default function InvoicesPage() {
   /** The text in the Customer box while no customer is picked, and what the server said about it. */
   const [customerText, setCustomerText] = useState('');
   const customerTextRef = useRef('');
+  /** The text in the Customer box when the pointer went down on a save button: the box's blur runs before the click and puts the picked name back (#1252). */
+  const customerTextAtPressRef = useRef('');
   const [ledgerLookup, setLedgerLookup] = useState<LedgerLookup<Ledger>>();
   const ledgerLookupsRef = useRef(new Map<string, Promise<Ledger[] | null>>());
   const [customerFocus, setCustomerFocus] = useState({ id: 0, open: false });
@@ -881,6 +883,33 @@ export default function InvoicesPage() {
     customerTextRef.current = '';
     setCustomerText('');
   }, [selectedLedgerId]);
+
+  /* The note only lives from a press on a save button to the click it starts. A press that is released elsewhere, cancelled, or followed by the keyboard must not refuse a later save. */
+  useEffect(() => {
+    const press = () => { customerTextAtPressRef.current = ''; };
+    const release = (event: PointerEvent) => {
+      const bar = composerFormRef.current?.querySelector('.composer-submit');
+      const under = document.elementFromPoint(event.clientX, event.clientY);
+      if (!bar || !under || !bar.contains(under)) press();
+    };
+    const outside = (event: PointerEvent) => {
+      if (!(event.target instanceof Element) || !event.target.closest('.composer-submit button')) press();
+    };
+    document.addEventListener('pointerdown', outside, true);
+    document.addEventListener('pointerup', release, true);
+    document.addEventListener('pointercancel', press, true);
+    document.addEventListener('keydown', press, true);
+    return () => {
+      document.removeEventListener('pointerdown', outside, true);
+      document.removeEventListener('pointerup', release, true);
+      document.removeEventListener('pointercancel', press, true);
+      document.removeEventListener('keydown', press, true);
+    };
+  }, []);
+
+  function noteCustomerTextAtPress() {
+    customerTextAtPressRef.current = customerTextRef.current;
+  }
 
   function changeCustomerText(text: string) {
     customerTextRef.current = text;
@@ -1846,9 +1875,15 @@ export default function InvoicesPage() {
     /* A name typed in the Customer box and not picked (#1252): an exact saved
        name is picked first, and the save runs again once it is. Any other is
        checked now (the box may not have been left, say with Ctrl+S). */
-    if (selectedLedgerId && customerText.trim() !== '') {
-      /* Typed over a picked customer and the box not left (Ctrl+S): never save for the old one. */
-      const customerMatch = matchTypedLedger(customerText, ledgers);
+    const typedOver = typedOverPicked(selectedLedgerId, customerText, customerTextAtPressRef.current);
+    customerTextAtPressRef.current = '';
+    if (typedOver !== '') {
+      /* Typed over a picked customer and the box not left (Ctrl+S), or left by the same press that saves (the blur put the picked name back): never save for the old one. */
+      let customerMatch = matchTypedLedger(typedOver, ledgers);
+      if (needsServerLookup(customerMatch, ledgersPartial)) {
+        const found = await lookUpLedgerName(typedOver);
+        if (found !== null) customerMatch = matchTypedLedger(typedOver, [...found, ...ledgers]);
+      }
       if (customerMatch.kind === 'exact') {
         pickCustomer(customerMatch.ledger);
         window.setTimeout(() => composerFormRef.current?.requestSubmit(), 0);
@@ -3309,19 +3344,19 @@ export default function InvoicesPage() {
                 {submitReason ? <p className="form-error composer-submit__reason" role="alert" onClick={revealFirstProblem}>{submitReason}</p> : null}
                 <span className="composer-submit__total">{totalBarLabel(formatCurrency(projectedTotalAmount, activeCurrencyCode))}</span>
               {voucherType === 'payment' ? (
-                <button className="button button--primary" disabled={submitting} title="Create payment voucher" aria-label="Create payment voucher">
+                <button onPointerDown={noteCustomerTextAtPress} onMouseDown={noteCustomerTextAtPress} className="button button--primary" disabled={submitting} title="Create payment voucher" aria-label="Create payment voucher">
                   {submitting ? 'Creating payment...' : 'Create payment voucher'}
                 </button>
               ) : voucherType === 'receipt' ? (
-                <button className="button button--primary" title="Record receipt" aria-label="Record receipt">
+                <button onPointerDown={noteCustomerTextAtPress} onMouseDown={noteCustomerTextAtPress} className="button button--primary" title="Record receipt" aria-label="Record receipt">
                   Record receipt
                 </button>
               ) : isQuote ? (
-                <button className="button button--primary" disabled={submitting}>
+                <button onPointerDown={noteCustomerTextAtPress} onMouseDown={noteCustomerTextAtPress} className="button button--primary" disabled={submitting}>
                   {submitting ? 'Saving...' : `${editingQuotation ? 'Update' : 'Create'} ${documentName}`}
                 </button>
               ) : (
-                <button data-tour="create-invoice" className="button button--primary" disabled={submitting} title={editingInvoiceId ? 'Update invoice' : 'Create invoice'} aria-label={editingInvoiceId ? 'Update invoice' : 'Create invoice'}>
+                <button data-tour="create-invoice" onPointerDown={noteCustomerTextAtPress} onMouseDown={noteCustomerTextAtPress} className="button button--primary" disabled={submitting} title={editingInvoiceId ? 'Update invoice' : 'Create invoice'} aria-label={editingInvoiceId ? 'Update invoice' : 'Create invoice'}>
                   {submitting ? (editingInvoiceId ? 'Updating invoice...' : 'Creating invoice...') : editingInvoiceId ? 'Update invoice' : 'Create invoice'}
                 </button>
               )}

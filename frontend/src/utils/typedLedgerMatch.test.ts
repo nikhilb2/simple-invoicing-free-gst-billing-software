@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blurAction, customerProblem, ledgersContaining, keepPickedLedger, ledgersMayBePartial, matchTypedLedger, needsServerLookup, outsideMouseDownAction } from './typedLedgerMatch';
+import { blurAction, customerProblem, ledgersContaining, keepPickedLedger, ledgersMayBePartial, matchTypedLedger, needsServerLookup, outsideMouseDownAction, typedOverPicked } from './typedLedgerMatch';
 
 /* #1252: a name typed into the Customer box and not picked. */
 const ledgers = [
@@ -220,5 +220,20 @@ describe('server lookup on a partial list', () => {
     expect(customerProblem('', 'Ravi', page, { name: 'Ravi', found: [ravi] }, true)).toEqual({ kind: 'customer-pending' });
     expect(customerProblem('', 'Ravi', page, { name: 'Ravi', found: [page[0]] }, true)).toEqual({ kind: 'customer-ambiguous', name: 'Ravi', count: 1 });
     expect(customerProblem('', 'Ravi', page, undefined, false)).toEqual({ kind: 'customer-ambiguous', name: 'Ravi', count: 1 });
+  });
+});
+
+/* #1350 must fix: the blur of a press on Create invoice puts the picked name back before the click. */
+describe('typedOverPicked', () => {
+  it('is the typed text when a customer is picked, from the box or from the note taken at the press', () => {
+    expect(typedOverPicked('1', 'Sharma Ji', '')).toBe('Sharma Ji');
+    expect(typedOverPicked('1', '', ' Sharma Ji ')).toBe('Sharma Ji');
+    expect(typedOverPicked('1', 'Gupta Kir', 'Sharma Ji')).toBe('Gupta Kir');
+  });
+
+  it('is empty when nothing was typed or nobody is picked', () => {
+    expect(typedOverPicked('1', '', '')).toBe('');
+    expect(typedOverPicked('1', '  ', '  ')).toBe('');
+    expect(typedOverPicked('', 'Sharma Ji', 'Sharma Ji')).toBe('');
   });
 });

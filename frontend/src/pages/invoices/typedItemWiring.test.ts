@@ -90,3 +90,37 @@ describe('customer typed text and the composer load', () => {
     expect(page).toContain('needsServerLookup(match, ledgersPartial)');
   });
 });
+
+/* #1350 must fix (#1252): a press on a save button runs before the Customer box's blur, which puts the
+   picked name back and clears the page's text. The page notes the text at the press and refuses on it. */
+describe('Create invoice with text typed over a picked customer', () => {
+  const submit = page.slice(page.indexOf('async function handleSubmitInvoice'));
+
+  it('notes the Customer box text when the pointer goes down on every save button', () => {
+    expect(page.match(/onPointerDown=\{noteCustomerTextAtPress\} onMouseDown=\{noteCustomerTextAtPress\}/g)).toHaveLength(4);
+    expect(page).toContain('customerTextAtPressRef.current = customerTextRef.current;');
+  });
+
+  it('reads the note, clears it, and refuses or picks before the fields are checked', () => {
+    const read = submit.indexOf('typedOverPicked(selectedLedgerId, customerText, customerTextAtPressRef.current)');
+    const clear = submit.indexOf("customerTextAtPressRef.current = '';");
+    const refuse = submit.indexOf('setCustomerFocus(');
+    const check = submit.indexOf('checkValidity()');
+    expect(read).toBeGreaterThan(0);
+    expect(clear).toBeGreaterThan(read);
+    expect(refuse).toBeGreaterThan(clear);
+    expect(refuse).toBeLessThan(check);
+  });
+
+  it('asks the server when the page may be partial, as the unpicked path does', () => {
+    const branch = submit.slice(0, submit.indexOf('checkValidity()'));
+    expect(branch).toContain('needsServerLookup(customerMatch, ledgersPartial)');
+    expect(branch).toContain('lookUpLedgerName(typedOver)');
+  });
+
+  it('drops a stale note when the press is released elsewhere, cancelled, or the keyboard is used', () => {
+    for (const event of ["'pointerdown'", "'pointerup'", "'pointercancel'", "'keydown'"]) {
+      expect(page).toContain(`document.addEventListener(${event},`);
+    }
+  });
+});
