@@ -22,7 +22,6 @@ from .builders import (
     _pdf_display_unit,
     _pdf_unit_price,
     invoice_cancellation_html,
-    line_tax_split,
 )
 from .design_parts import (
     amount_in_words,
@@ -30,9 +29,11 @@ from .design_parts import (
     buyer_state_code,
     invoice_date_text,
     item_sub_lines_html,
+    line_tax,
     logo_img,
     money,
     multiline_html,
+    page_footer_css,
     rate,
     rule48_copy_label,
     seller_state_code,
@@ -58,6 +59,10 @@ MODERN_HSN_COLUMNS_INTRA = [12, 18, 10, 15, 10, 15, 20]
 MODERN_HSN_COLUMNS_INTER = [18, 22, 16, 22, 22]
 
 
+# The grey of Modern's small labels (.eyebrow); the page footer uses it too.
+MUTED = "#6b7280"
+
+
 def _colgroup(widths: list[float]) -> str:
     return "<colgroup>" + "".join(f'<col style="width: {w}%;" />' for w in widths) + "</colgroup>"
 
@@ -70,7 +75,7 @@ def _css(accent: str, tint: str, rule: str) -> str:
     font-family: -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, 'Noto Sans', 'Noto Sans Devanagari', sans-serif;
     font-size: 10px; color: #1f2937; line-height: 1.5;
   }}
-  .eyebrow {{ font-size: 8px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: #6b7280; margin-bottom: 2px; }}
+  .eyebrow {{ font-size: 8px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: {MUTED}; margin-bottom: 2px; }}
   .band {{ background: {accent}; color: #ffffff; border-radius: 8px; padding: 16px 20px; display: flex; justify-content: space-between; align-items: center; }}
   .brand {{ display: flex; align-items: center; flex: 1 1 auto; min-width: 0; }}
   .brand .who {{ flex: 1 1 auto; min-width: 0; }}
@@ -269,7 +274,7 @@ def build_modern_invoice_html(
         hsn = _e(item.hsn_sac or (prod.hsn_sac if prod else None) or "N/A")
         unit = _e(_pdf_display_unit(getattr(prod, "unit", None) if prod else None))
         qty = _pdf_display_quantity(item.quantity, getattr(prod, "allow_decimal", None) if prod else None)
-        split = line_tax_split(item, interstate_supply)
+        split = line_tax(item, interstate_supply)
         if interstate_supply:
             tax_cells = f'<td class="r">{rate(split.igst_rate)}</td><td class="r">{money(split.igst, currency, symbol=False)}</td>'
         else:
@@ -378,7 +383,9 @@ def build_modern_invoice_html(
 <html>
 <head>
 <meta charset="utf-8">
-<style>{_css(accent, tint, rule)}</style>
+<style>{_css(accent, tint, rule)}
+  {page_footer_css(inv_number, MUTED)}
+</style>
 </head>
 <body>
 <div class="invoice-sheet invoice-sheet--modern {logo_class}">

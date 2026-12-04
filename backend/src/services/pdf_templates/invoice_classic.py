@@ -23,18 +23,20 @@ from .builders import (
     _pdf_display_unit,
     _pdf_unit_price,
     invoice_cancellation_html,
-    line_tax_split,
 )
 from .design_parts import (
     after_tax_lines,
     amount_in_words,
+    bill_tax,
     build_hsn_summary,
     buyer_state_code,
     invoice_date_text,
     item_sub_lines_html,
+    line_tax,
     logo_img,
     money,
     multiline_html,
+    page_footer_css,
     rate,
     rule48_copy_label,
     seller_state_code,
@@ -50,6 +52,10 @@ from .purchase_template import _extract_pan_from_gstin
 # Sl, Description, HSN/SAC, GST %, Quantity, Rate, per, Taxable Value, <tax amount columns>
 CLASSIC_COLUMNS_INTRA = [4, 27, 8, 6, 10, 9, 5, 11, 10, 10]
 CLASSIC_COLUMNS_INTER = [4, 31, 8, 6, 10, 10, 5, 13, 13]
+
+
+# 10mm at the foot (was 6mm) so the page number sits where a printer can reach it.
+CLASSIC_A4_MARGIN = "8mm 9mm 10mm"
 
 
 def _colgroup(widths: list[float]) -> str:
@@ -265,7 +271,7 @@ def build_classic_invoice_html(
         hsn = _e(item.hsn_sac or (prod.hsn_sac if prod else None) or "N/A")
         unit = _e(_pdf_display_unit(getattr(prod, "unit", None) if prod else None))
         qty = _pdf_display_quantity(item.quantity, getattr(prod, "allow_decimal", None) if prod else None)
-        split = line_tax_split(item, interstate_supply)
+        split = line_tax(item, interstate_supply)
         tax_cells = (
             f'<td class="r">{m(split.igst)}</td>' if interstate_supply
             else f'<td class="r">{m(split.cgst)}</td><td class="r">{m(split.sgst)}</td>'
@@ -280,13 +286,16 @@ def build_classic_invoice_html(
     summary = build_hsn_summary(items, product_map, interstate_supply)
     tot = summary.total
     blank6 = "<td></td>" * 5
+    # The Total row is the bill's own taxable value and tax, as saved, so it and the
+    # rows below always add up to Total (incl. GST), old bills included (bill_tax).
+    tax = bill_tax(invoice, interstate_supply)
     total_tax_cells = (
-        f'<td class="r"><b>{m(tot.igst)}</b></td>' if interstate_supply
-        else f'<td class="r"><b>{m(tot.cgst)}</b></td><td class="r"><b>{m(tot.sgst)}</b></td>'
+        f'<td class="r"><b>{m(tax.igst)}</b></td>' if interstate_supply
+        else f'<td class="r"><b>{m(tax.cgst)}</b></td><td class="r"><b>{m(tax.sgst)}</b></td>'
     )
     sum_rows = [
         f'<tr class="sum first"><td></td><td class="tot-lab">Total</td>{blank6}'
-        f'<td class="r"><b>{m(tot.taxable)}</b></td>{total_tax_cells}</tr>'
+        f'<td class="r"><b>{m(invoice.taxable_amount or 0)}</b></td>{total_tax_cells}</tr>'
     ]
     for line in after_tax_lines(invoice):
         sum_rows.append(
@@ -373,7 +382,8 @@ def build_classic_invoice_html(
 <head>
 <meta charset="utf-8">
 <style>
-  {page_css("a4", a4_margin="8mm 9mm 6mm")}
+  {page_css("a4", a4_margin=CLASSIC_A4_MARGIN)}
+  {page_footer_css(inv_number, "#000000")}
 {CLASSIC_CSS}</style>
 </head>
 <body>

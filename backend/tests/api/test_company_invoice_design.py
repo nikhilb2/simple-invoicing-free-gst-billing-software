@@ -149,6 +149,9 @@ def test_the_downloaded_invoice_follows_the_saved_design(client, company):
     text = _pdf_text(classic.content)
     for label in ("Original for recipient", "Duplicate for transporter", "Triplicate for supplier"):
         assert label in text
+    # Each copy is numbered on its own: "Page 1 of 1" three times, not "Page 2 of 3".
+    assert text.count(f"{invoice['invoice_number']} · Page 1 of 1") == 3
+    assert "of 3" not in text
 
     # A5 keeps today's layout whatever the design.
     a5 = _pdf_text(client.get(url, params={"paper": "a5"}).content)

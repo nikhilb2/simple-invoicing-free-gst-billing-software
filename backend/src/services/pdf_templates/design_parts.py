@@ -22,6 +22,7 @@ from .builders import (
     bill_discount_share_label,
     bill_discount_total,
     invoice_discount_amount,
+    LineTax,
     line_discount_label,
     line_tax_split,
     shows_discount_before_tax,
@@ -138,6 +139,29 @@ def item_sub_lines_html(
     return "".join(out)
 
 
+def line_tax(item: InvoiceItem, interstate_supply: bool) -> LineTax:
+    """A line's GST as Modern and Classic print it: ``line_tax_split``, made to add
+    up to the line's own ``tax_amount``.
+
+    A line saved today always does (CGST + SGST, or IGST, is its tax). On a bill
+    saved before the split columns, the ``20260416000002`` backfill gave the last
+    line whatever the bill-level split left over, which on an odd-paise intrastate
+    bill is a paisa too much (tax 30.01 split 15.01 + 15.01). Such a line is split
+    again from its tax: half each, the odd paisa on CGST. Today's layout keeps
+    ``line_tax_split`` as it is.
+    """
+    split = line_tax_split(item, interstate_supply)
+    tax = Decimal(str(item.tax_amount or 0))
+    if tax <= 0 or split.tax == tax:
+        return split
+    zero = Decimal("0")
+    gst_rate = Decimal(str(item.gst_rate or 0))
+    if interstate_supply:
+        return LineTax(zero, zero, tax, zero, gst_rate)
+    cgst = _money(tax / Decimal("2"))
+    return LineTax(cgst, tax - cgst, zero, gst_rate / 2, zero)
+
+
 # ---------------------------------------------------------------------------
 # HSN/SAC-wise tax summary
 # ---------------------------------------------------------------------------
@@ -184,7 +208,7 @@ def build_hsn_summary(
         product = product_map.get(item.product_id)
         gst_rate = Decimal(str(item.gst_rate or 0)).normalize()
         key = (line_hsn(item, product), gst_rate)
-        split = line_tax_split(item, interstate_supply)
+        split = line_tax(item, interstate_supply)
         row = by_key.get(key)
         if row is None:
             row = HsnRow(hsn=key[0], gst_rate=gst_rate)
@@ -216,6 +240,38 @@ class TotalLine:
     bold: bool = False
 
 
+@dataclass(frozen=True)
+class BillTax:
+    cgst: Decimal
+    sgst: Decimal
+    igst: Decimal
+
+
+def bill_tax(invoice: Invoice, interstate_supply: bool) -> BillTax:
+    """The bill's CGST, SGST and IGST as saved on the invoice: what its total adds up from.
+
+    Every bill saved today stores the split, equal to its lines' sums, and that is
+    used as is. Bills saved before the split columns (April 2026) can store only
+    ``total_tax_amount``, with CGST, SGST and IGST all 0. The
+    ``20260416000002`` backfill split their lines, and on an intrastate bill with
+    an odd-paise tax it rounded the tax up by a paisa (60.01 became 30.01 + 30.01).
+    So neither the stored split nor the lines add up to the bill there; the saved
+    total tax does. It is split here as ``line_tax`` splits a line: half each, the
+    odd paisa on CGST, or all IGST.
+    """
+    cgst = Decimal(str(invoice.cgst_amount or 0))
+    sgst = Decimal(str(invoice.sgst_amount or 0))
+    igst = Decimal(str(invoice.igst_amount or 0))
+    total = Decimal(str(invoice.total_tax_amount or 0)) or (cgst + sgst + igst)
+    zero = Decimal("0")
+    if interstate_supply:
+        return BillTax(zero, zero, total)
+    if igst == 0 and cgst + sgst == total:
+        return BillTax(cgst, sgst, zero)
+    half = _money(total / Decimal("2"))
+    return BillTax(half, total - half, zero)
+
+
 def totals_lines(invoice: Invoice, interstate_supply: bool) -> list[TotalLine]:
     """Everything between the taxable value and the total due, in today's order.
 
@@ -231,11 +287,12 @@ def totals_lines(invoice: Invoice, interstate_supply: bool) -> list[TotalLine]:
         lines.append(TotalLine("Taxable value", float(taxable), bold=True))
     else:
         lines.append(TotalLine("Taxable value", float(taxable)))
+    tax = bill_tax(invoice, interstate_supply)
     if interstate_supply:
-        lines.append(TotalLine("IGST", float(invoice.igst_amount or 0)))
+        lines.append(TotalLine("IGST", float(tax.igst)))
     else:
-        lines.append(TotalLine("CGST", float(invoice.cgst_amount or 0)))
-        lines.append(TotalLine("SGST", float(invoice.sgst_amount or 0)))
+        lines.append(TotalLine("CGST", float(tax.cgst)))
+        lines.append(TotalLine("SGST", float(tax.sgst)))
     lines.extend(after_tax_lines(invoice))
     return lines
 
@@ -260,6 +317,53 @@ def after_tax_lines(invoice: Invoice) -> list[TotalLine]:
 def amount_in_words(value: Decimal | float, currency: str | None) -> str:
     """Today's words and today's order (``… Rupees Only``), as on A5, thermal and the share page."""
     return _amount_in_words_indian(float(value), currency)
+
+
+# ---------------------------------------------------------------------------
+# Page footer
+# ---------------------------------------------------------------------------
+
+# Characters that must not appear raw in a CSS string inside <style>: they could
+# end the string or the style element.
+_CSS_UNSAFE = set('\\"\'<>&')
+
+
+def css_string(text: str) -> str:
+    """``text`` as a double-quoted CSS string, safe inside a ``<style>`` element.
+
+    Quotes, backslashes, ``<``, ``>``, ``&`` and control characters become CSS hex
+    escapes; everything else (``INV/25-26/014``, Hindi) stays as typed.
+    """
+    out = []
+    for ch in text:
+        if ch in _CSS_UNSAFE or ord(ch) < 0x20 or ord(ch) == 0x7F:
+            out.append(f"\\{ord(ch):x} ")
+        else:
+            out.append(ch)
+    return '"' + "".join(out) + '"'
+
+
+PAGE_FOOTER_FONT = "-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, 'Noto Sans', 'Noto Sans Devanagari', sans-serif"
+
+
+def page_footer_css(invoice_number: str, colour: str) -> str:
+    """``<invoice no.> · Page n of N`` in the bottom-right page margin (Naina, #1358).
+
+    A bill whose footer moves to page 2 still says which bill that page belongs
+    to. WeasyPrint counts ``pages`` per document, so each copy of a multi-copy
+    print is rendered as its own document (see ``_build_multi_copy_invoice_html``).
+    The template's bottom page margin must leave room for it: 10mm.
+    """
+    label = css_string(f"{invoice_number} · Page ")
+    return (
+        "@page { @bottom-right { "
+        f'content: {label} counter(page) " of " counter(pages); '
+        f"font-family: {PAGE_FOOTER_FONT}; font-size: 7.5pt; color: {colour}; "
+        # Just under the content, not in the middle of the margin: the bottom 4-5mm
+        # of a sheet is out of reach of many printers.
+        "vertical-align: top; padding-top: 2mm; "
+        "} }"
+    )
 
 
 # ---------------------------------------------------------------------------

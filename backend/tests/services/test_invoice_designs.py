@@ -24,11 +24,14 @@ from src.services.invoice_design_sample import build_sample_invoice
 from src.services.pdf_templates import _build_invoice_html, _build_multi_copy_invoice_html
 from src.services.pdf_templates.design_parts import (
     RULE48_COPY_LABELS,
+    bill_tax,
     build_hsn_summary,
     item_sub_lines_html,
+    line_tax,
     rule48_copy_label,
     serials_by_line,
 )
+from src.services.pdf_templates.builders import line_tax_split
 from src.services.pdf_templates.invoice_classic import CLASSIC_COLUMNS_INTER, CLASSIC_COLUMNS_INTRA
 from src.services.pdf_templates.invoice_design import (
     INVOICE_ACCENTS,
@@ -208,7 +211,7 @@ def test_rule48_copy_labels():
 @pytest.mark.parametrize("design", [MODERN, CLASSIC])
 def test_new_designs_use_rule48_labels_and_today_keeps_its_own(design):
     invoice = make_invoice(2)
-    html = _build_multi_copy_invoice_html(invoice, _products(), [], 3, design=design)
+    html = "".join(_build_multi_copy_invoice_html(invoice, _products(), [], 3, design=design))
     for label in RULE48_COPY_LABELS:
         assert label in html
     today = _build_multi_copy_invoice_html(invoice, _products(), [], 3)
@@ -432,3 +435,206 @@ def test_imei_numbers_never_break(design, kw):
     texts = [_line_text(line) for cells in _item_rows(document) for line in _lines(cells[1])]
     for number in [n for nums in serials.values() for n in nums]:
         assert any(number in text for text in texts), f"{number} broken across lines"
+
+
+# ---------------------------------------------------------------------------
+# Page footer: "<invoice no.> · Page n of N" (Naina's must on #1358)
+# ---------------------------------------------------------------------------
+
+FOOTER = '"INV-2026-0000118 · Page " counter(page) " of " counter(pages)'
+
+
+@pytest.mark.parametrize("design", [MODERN, CLASSIC, InvoiceDesign("modern", "green", "centre")])
+def test_modern_and_classic_print_the_invoice_number_and_page_count(design):
+    html = _build_invoice_html(make_invoice(3), _products(), _accounts(), design=design)
+    assert FOOTER in html
+    assert "@bottom-right" in html
+
+
+def test_the_page_footer_is_grey_in_modern_and_black_in_classic():
+    modern = _build_invoice_html(make_invoice(3), _products(), [], design=MODERN)
+    classic = _build_invoice_html(make_invoice(3), _products(), [], design=CLASSIC)
+    assert re.search(r"counter\(pages\);[^}]*font-size: 7\.5pt; color: #6b7280;", modern)
+    assert re.search(r"counter\(pages\);[^}]*font-size: 7\.5pt; color: #000000;", classic)
+
+
+@pytest.mark.parametrize("paper", ["a4", "a5"])
+def test_standard_a5_and_purchase_bills_print_no_page_footer(paper):
+    invoice = make_invoice(3)
+    for html in (
+        _build_invoice_html(invoice, _products(), _accounts(), paper=paper),
+        _build_invoice_html(invoice, _products(), _accounts(), paper=paper, design=InvoiceDesign("standard", "blue", "left")),
+        _build_invoice_html(make_invoice(3, voucher_type="purchase"), _products(), [], paper=paper, design=MODERN),
+    ):
+        assert "· Page" not in html and "counter(pages)" not in html
+    if paper == "a5":
+        assert "· Page" not in _build_invoice_html(invoice, _products(), [], paper=paper, design=CLASSIC)
+
+
+def test_the_invoice_number_cannot_break_out_of_the_page_footer():
+    invoice = make_invoice(2)
+    invoice.invoice_number = 'INV/25-26/"7"\\</style><script>x</script>&\n'
+    html = _build_invoice_html(invoice, _products(), [], design=MODERN)
+    assert '"INV/25-26/\\22 7\\22 \\5c \\3c /style\\3e \\3c script\\3e x\\3c /script\\3e \\26 \\a  · Page "' in html
+    assert html.count("</style>") == 1 and "<script>" not in html
+
+
+def _pdf_footers(pdf: bytes) -> list[str]:
+    pypdf = pytest.importorskip("pypdf")
+    from io import BytesIO
+
+    footers = []
+    for page in pypdf.PdfReader(BytesIO(pdf)).pages:
+        lines = [line.strip() for line in page.extract_text().splitlines() if " · Page " in line]
+        assert len(lines) == 1, lines
+        footers.append(lines[0])
+    return footers
+
+
+def _sample_bill(design, lines=5, copies=1):
+    invoice, products, serials = _sample()
+    invoice.invoice_number = "INV-2026-014"
+    base = list(invoice.items)
+    for k in range(lines - len(base)):
+        line = base[2 + k % 3]
+        invoice.items.append(InvoiceItem(
+            product_id=line.product_id, hsn_sac=line.hsn_sac, quantity=line.quantity, unit_price=line.unit_price,
+            gst_rate=line.gst_rate, taxable_amount=line.taxable_amount, tax_amount=line.tax_amount,
+            cgst_amount=line.cgst_amount, sgst_amount=line.sgst_amount, igst_amount=D("0"), line_total=line.line_total,
+        ))
+    from src.services.share_documents import build_pay_qr_card_html
+
+    html = _build_multi_copy_invoice_html(invoice, products, _accounts(), copies, serials=serials,
+                                          pay_qr_html=build_pay_qr_card_html("https://app.example.com/s/t"),
+                                          design=design)
+    return pdf_paper.render_pdf(html, "a4")
+
+
+@pytest.mark.parametrize("design", [MODERN, CLASSIC, InvoiceDesign("modern", "green", "centre")])
+@pytest.mark.parametrize("lines", [5, 40])
+def test_every_page_says_which_bill_and_which_page_it_is(design, lines):
+    footers = _pdf_footers(_sample_bill(design, lines))
+    pages = len(footers)
+    assert footers == [f"INV-2026-014 · Page {n} of {pages}" for n in range(1, pages + 1)]
+    if lines == 40:
+        assert pages >= 2
+
+
+@pytest.mark.parametrize("design", [MODERN, CLASSIC])
+def test_each_copy_counts_its_own_pages(design):
+    one = _pdf_footers(_sample_bill(design, 40))
+    three = _pdf_footers(_sample_bill(design, 40, copies=3))
+    assert len(one) >= 2
+    assert three == one * 3  # "Page 1 of 2", "Page 2 of 2" per copy, not "Page 3 of 6"
+
+
+def test_copies_are_one_document_each_only_for_modern_and_classic():
+    invoice = make_invoice(2)
+    copies = _build_multi_copy_invoice_html(invoice, _products(), [], 3, design=CLASSIC)
+    assert isinstance(copies, list) and len(copies) == 3
+    assert isinstance(_build_multi_copy_invoice_html(invoice, _products(), [], 3), str)
+    assert isinstance(_build_multi_copy_invoice_html(invoice, _products(), [], 3, paper="a5", design=CLASSIC), str)
+
+
+# ---------------------------------------------------------------------------
+# Totals on old bills (Vikram's must on #1358)
+# ---------------------------------------------------------------------------
+
+def _old_bill(interstate=False):
+    """A bill saved before the GST split columns (April 2026), as the
+    20260416000002 backfill left it: the invoice has only its total tax (60.01, an
+    odd paisa) and 0 CGST / SGST / IGST; the lines were split afterwards, and on an
+    intrastate bill the last line took the odd paisa up (tax 30.01 split 15.01 +
+    15.01, so the lines add up to 30.01 + 30.01)."""
+    invoice, products, _ = _sample(interstate=interstate)
+    if interstate:
+        lines = [("166.69", "30.00", "0", "0", "30.00"), ("166.70", "30.01", "0", "0", "30.01")]
+    else:
+        lines = [("166.69", "30.00", "15.00", "15.00", "0"), ("166.70", "30.01", "15.01", "15.01", "0")]
+    invoice.items = [
+        InvoiceItem(product_id=pid, hsn_sac="8517", quantity=D("1"), unit_price=D(t), gst_rate=D("18"),
+                    taxable_amount=D(t), tax_amount=D(tax), cgst_amount=D(c), sgst_amount=D(s), igst_amount=D(i),
+                    line_total=D(t) + D(tax))
+        for pid, (t, tax, c, s, i) in zip((1, 3), lines)
+    ]
+    invoice.taxable_amount = D("333.39")
+    invoice.total_tax_amount = D("60.01")
+    invoice.cgst_amount = invoice.sgst_amount = invoice.igst_amount = D("0")
+    invoice.apply_round_off = False
+    invoice.round_off_amount = D("0")
+    invoice.total_amount = D("393.40")
+    return invoice, products
+
+
+def _number(text: str) -> D:
+    return D(re.sub(r"[^\d.-]", "", text))
+
+
+def _classic_sum(html: str) -> D:
+    """The Total row and every row under it down to Total (incl. GST), added up."""
+    rows = re.findall(r'<tr class="sum[^"]*">(.*?)</tr>', html)
+    return sum((_number(n) for row in rows for n in re.findall(r"<b>([^<]+)</b>", row)), D("0"))
+
+
+def _modern_sum(html: str) -> D:
+    rows = re.findall(r'<div class="row[^"]*"><span>[^<]*</span><b>([^<]+)</b></div>', html)
+    return sum((_number(n) for n in rows), D("0"))
+
+
+def _grand(html: str) -> D:
+    if 'class="grand"><td>' in html:  # Classic
+        return _number(re.search(r'<tr class="grand">.*?colspan="\d">([^<]+)</td>', html).group(1))
+    return _number(re.search(r'<span class="v">([^<]+)</span>', html).group(1))
+
+
+@pytest.mark.parametrize("interstate", [False, True], ids=["cgst-sgst", "igst"])
+def test_old_bills_add_up_to_their_total_in_both_designs(interstate):
+    invoice, products = _old_bill(interstate)
+    classic = _build_invoice_html(invoice, products, [], design=CLASSIC)
+    modern = _build_invoice_html(invoice, products, [], design=MODERN)
+    assert _grand(classic) == _grand(modern) == D("393.40")
+    assert _classic_sum(classic) == D("393.40")
+    assert _modern_sum(modern) == D("393.40")
+    if interstate:
+        assert '<b>333.39</b></td><td class="r"><b>60.01</b></td></tr>' in classic
+        assert "<span>IGST</span><b>₹60.01</b>" in modern
+    else:
+        # The bill's 60.01 split as a line is: the odd paisa on CGST.
+        assert '<b>333.39</b></td><td class="r"><b>30.01</b></td><td class="r"><b>30.00</b></td></tr>' in classic
+        assert "<span>CGST</span><b>₹30.01</b>" in modern and "<span>SGST</span><b>₹30.00</b>" in modern
+        # The line that took the paisa is split from its own tax again (15.01 + 15.00),
+        # so the SGST column adds up to the Total row too.
+        assert '<td class="r">15.01</td><td class="r">15.00</td></tr>' in classic
+    for html in (classic, modern):
+        # The HSN/SAC summary and the tax in words come to the bill's 60.01, not 60.02.
+        assert re.search(r'<td class="r">60\.01</td></tr>', html)
+        assert "60.02" not in html
+        assert "Sixty Rupees and One Paise Only" in html
+
+
+@pytest.mark.parametrize("interstate", [False, True], ids=["cgst-sgst", "igst"])
+@pytest.mark.parametrize("design", [MODERN, CLASSIC])
+def test_a_bill_saved_today_adds_up_from_its_saved_split(design, interstate):
+    invoice, products, serials = _sample(interstate=interstate)
+    html = _build_invoice_html(invoice, products, [], serials=serials, design=design)
+    added = _classic_sum(html) if design is CLASSIC else _modern_sum(html)
+    assert added == _grand(html) == D(str(invoice.total_amount))
+
+
+def test_line_tax_adds_up_to_the_lines_own_tax():
+    backfilled = _item(1, rate="18", taxable="166.70", tax="30.01", cgst="15.01", sgst="15.01")
+    split = line_tax(backfilled, False)
+    assert (split.cgst, split.sgst, split.half_rate) == (D("15.01"), D("15.00"), D("9"))
+    igst = _item(1, rate="18", taxable="166.70", tax="30.01", cgst="0", sgst="0", igst="30.02")
+    assert (line_tax(igst, True).igst, line_tax(igst, True).igst_rate) == (D("30.01"), D("18"))
+    today = _item(1, rate="18", taxable="166.70", tax="30.00", cgst="15.00", sgst="15.00")
+    assert line_tax(today, False) == line_tax_split(today, False)
+
+
+def test_bill_tax_uses_the_saved_split_and_splits_only_a_bill_without_one():
+    invoice, _ = _old_bill()
+    assert (bill_tax(invoice, False).cgst, bill_tax(invoice, False).sgst) == (D("30.01"), D("30.00"))
+    assert bill_tax(invoice, True).igst == D("60.01")
+    invoice.cgst_amount, invoice.sgst_amount = D("30.00"), D("30.01")  # saved: kept as saved
+    assert (bill_tax(invoice, False).cgst, bill_tax(invoice, False).sgst, bill_tax(invoice, False).igst) == (
+        D("30.00"), D("30.01"), 0)

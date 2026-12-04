@@ -48,6 +48,11 @@ def _copy_label(n: int) -> str:
     return f"{n}{suffix} Copy"
 
 
+def _uses_design(design: InvoiceDesign | None, paper: str) -> bool:
+    """Whether a sales invoice prints in Modern or Classic: A4 only."""
+    return design is not None and paper == "a4" and design.name in ("modern", "classic")
+
+
 def _invoice_is_interstate(invoice: Invoice) -> bool:
     # A buyer with no GSTIN gives nothing to compare, so the place of supply decides.
     if getattr(invoice, "place_of_supply", None):
@@ -69,7 +74,7 @@ def _build_invoice_html(invoice: Invoice, products: list[Product], invoice_bank_
     if invoice.voucher_type == "purchase":
         return _build_purchase_invoice_html(invoice, products, serials, settlement=settlement, paper=paper)
 
-    if design is not None and paper == "a4" and design.name in ("modern", "classic"):
+    if _uses_design(design, paper):
         build = build_modern_invoice_html if design.name == "modern" else build_classic_invoice_html
         return build(
             invoice,
@@ -670,12 +675,23 @@ def _build_invoice_html(invoice: Invoice, products: list[Product], invoice_bank_
     return html
 
 
-def _build_multi_copy_invoice_html(invoice: Invoice, products: list[Product], invoice_bank_accounts: list[CompanyAccount], copies: int, show_sku: bool = True, serials: dict[int, list[str]] | None = None, pay_qr_html: str = "", settlement: dict[str, float] | None = None, paper: str = "a4", design: InvoiceDesign | None = None) -> str:
-    """Generate HTML for multiple copies of an invoice in a single document."""
+def _build_multi_copy_invoice_html(invoice: Invoice, products: list[Product], invoice_bank_accounts: list[CompanyAccount], copies: int, show_sku: bool = True, serials: dict[int, list[str]] | None = None, pay_qr_html: str = "", settlement: dict[str, float] | None = None, paper: str = "a4", design: InvoiceDesign | None = None) -> str | list[str]:
+    """Generate HTML for multiple copies of an invoice in a single document.
+
+    Modern and Classic print ``<invoice no.> · Page n of N`` in the page margin,
+    and a CSS page count covers the whole document. So for them each copy is its
+    own document, one HTML string per copy, and ``render_pdf`` joins the pages:
+    every copy counts its own pages ("Page 1 of 1", not "Page 2 of 3").
+    """
     if invoice.voucher_type == "purchase":
         return _build_purchase_invoice_html(invoice, products, serials, settlement=settlement, paper=paper)
     if copies == 1:
         return _build_invoice_html(invoice, products, invoice_bank_accounts, copy_label=_copy_label(1), show_sku=show_sku, serials=serials, pay_qr_html=pay_qr_html, paper=paper, design=design, copy_number=1)
+    if _uses_design(design, paper):
+        return [
+            _build_invoice_html(invoice, products, invoice_bank_accounts, copy_label=_copy_label(i), show_sku=show_sku, serials=serials, pay_qr_html=pay_qr_html, paper=paper, design=design, copy_number=i)
+            for i in range(1, copies + 1)
+        ]
 
     pages = []
     first_html: str | None = None
