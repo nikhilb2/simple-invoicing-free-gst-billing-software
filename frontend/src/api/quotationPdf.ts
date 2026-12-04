@@ -1,4 +1,4 @@
-import api, { getBlobErrorMessage } from './client';
+import api, { toBlobRequestError } from './client';
 import type { PdfPaper } from '../types/api';
 
 /**
@@ -11,6 +11,6 @@ export async function fetchQuotationPdf(quotationId: number, fallback: string, p
     const response = await api.get(`/quotations/${quotationId}/pdf`, { params: { paper }, responseType: 'blob' });
     return response.data as Blob;
   } catch (err) {
-    throw new Error(await getBlobErrorMessage(err, fallback));
+    throw await toBlobRequestError(err, fallback);
   }
 }

@@ -253,6 +253,7 @@ def _company_to_out(company: CompanyProfile) -> CompanyProfileOut:
 def list_companies(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    requested_company_id: int | None = Depends(get_requested_company_id),
 ):
     query = db.query(CompanyProfile)
     allowed_ids = accessible_company_ids(db, current_user)
@@ -263,13 +264,19 @@ def list_companies(
             allowed_ids = allowed_ids & {pinned_id}
         query = query.filter(CompanyProfile.id.in_(allowed_ids))
     companies = query.order_by(CompanyProfile.name.asc(), CompanyProfile.id.asc()).all()
+    # The company this request names is the active one (#1306), so the sidebar matches
+    # "Billing as" and saves even when another device stored a different company. A header
+    # id outside the user's list falls back to the stored selection. Nothing is persisted.
+    active_id = current_user.active_company_id
+    if requested_company_id is not None and any(c.id == requested_company_id for c in companies):
+        active_id = requested_company_id
     return [
         CompanyListItem(
             id=company.id,
             name=company.name,
             gst=company.gst or "",
             currency_code=company.currency_code,
-            is_active=company.id == current_user.active_company_id,
+            is_active=company.id == active_id,
         )
         for company in companies
     ]
@@ -401,10 +408,16 @@ def get_company_profile(
     current_user: User = Depends(get_current_user),
     requested_company_id: int | None = Depends(get_requested_company_id),
 ):
-    # Single tenant has always ignored X-Company-Id here, and a stale header
-    # must not end in the blank-company fallback below. Shared hosting honours
-    # it so an MCP grant bound to one company reads that company's profile.
-    if not settings.is_shared_hosting:
+    # Resolve the company exactly as PUT does, so the profile a form shows is the
+    # one a save writes to. Shared hosting answers 403 for a company the user is
+    # not a member of. Single tenant has always tolerated a stale header, which
+    # must not end in a 404 or the blank-company fallback below: an id that
+    # matches no company is ignored and the stored company is read instead.
+    if (
+        requested_company_id is not None
+        and not settings.is_shared_hosting
+        and db.query(CompanyProfile.id).filter(CompanyProfile.id == requested_company_id).first() is None
+    ):
         requested_company_id = None
     try:
         company = get_active_company(
@@ -446,8 +459,14 @@ def upsert_company_profile(
     # number) keeps the saved address; an explicit "" still clears it.
     if "address" in payload.model_fields_set:
         profile.address = payload.address.strip()
-    profile.gst = payload.gst.strip().upper()
-    if "pan" in payload.model_fields_set or "gst" in payload.model_fields_set:
+    # A field left out of the request keeps what is saved (#1348): the Settings
+    # form does not send the bank or additional-info fields, and an API client
+    # or AI assistant often sends only what it changes. An explicit null or ""
+    # still clears it.
+    sent = payload.model_fields_set
+    if "gst" in sent:
+        profile.gst = payload.gst.strip().upper()
+    if "pan" in sent or "gst" in sent:
         profile.pan = payload.pan
     if "tan" in payload.model_fields_set:
         profile.tan = payload.tan
@@ -456,17 +475,20 @@ def upsert_company_profile(
             payload.enable_purchase_tds if payload.enable_purchase_tds is not None else bool(profile.enable_purchase_tds),
             profile.tan,
         )
-    profile.phone_number = payload.phone_number.strip()
-    profile.currency_code = payload.currency_code.strip().upper() if payload.currency_code else "INR"
-    profile.email = payload.email.strip() if payload.email else None
-    profile.website = payload.website.strip() if payload.website else None
-    profile.bank_name = payload.bank_name.strip() if payload.bank_name else None
-    profile.branch_name = payload.branch_name.strip() if payload.branch_name else None
-    profile.account_name = payload.account_name.strip() if payload.account_name else None
-    profile.account_number = payload.account_number.strip() if payload.account_number else None
-    profile.ifsc_code = payload.ifsc_code.strip().upper() if payload.ifsc_code else None
-    profile.additional_company_info = payload.additional_company_info
-    profile.show_sku_on_pdf = payload.show_sku_on_pdf
+    if "phone_number" in sent:
+        profile.phone_number = payload.phone_number.strip()
+    if "currency_code" in sent:
+        profile.currency_code = payload.currency_code.strip().upper() if payload.currency_code else "INR"
+    for field in ("email", "website", "bank_name", "branch_name", "account_name", "account_number"):
+        if field in sent:
+            value = getattr(payload, field)
+            setattr(profile, field, value.strip() if value else None)
+    if "ifsc_code" in sent:
+        profile.ifsc_code = payload.ifsc_code.strip().upper() if payload.ifsc_code else None
+    if "additional_company_info" in sent:
+        profile.additional_company_info = payload.additional_company_info
+    if "show_sku_on_pdf" in sent:
+        profile.show_sku_on_pdf = payload.show_sku_on_pdf
     if payload.default_pdf_paper is not None:
         profile.default_pdf_paper = payload.default_pdf_paper
     # Only what the client sent: an omitted eway_* field keeps its stored value
@@ -475,8 +497,9 @@ def upsert_company_profile(
     for field in ("eway_enabled", "eway_local_threshold", "eway_interstate_threshold", "eway_always_show_button"):
         if field in payload.model_fields_set:
             setattr(profile, field, getattr(payload, field))
-    profile.show_pay_qr_on_invoice = payload.show_pay_qr_on_invoice
-    profile.show_upi_pay_button = payload.show_upi_pay_button
+    for field in ("show_pay_qr_on_invoice", "show_upi_pay_button"):
+        if field in sent:
+            setattr(profile, field, getattr(payload, field))
     # Like the eway_* fields: a client that does not know the setting keeps it.
     if payload.enable_tcs is not None:
         profile.enable_tcs = payload.enable_tcs

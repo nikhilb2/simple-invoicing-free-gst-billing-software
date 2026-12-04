@@ -359,3 +359,32 @@ def test_bom_update_accepts_the_smallest_storable_quantity(client, db_session, q
     assert response.status_code == 200, response.text
     db_session.expire_all()
     assert db_session.get(BillOfMaterial, bom_entry.id).quantity_required >= Decimal("0.001")
+
+
+def test_produce_refuses_a_product_that_does_not_keep_stock(client, db_session):
+    """A producable product with maintain_inventory off must not get stock from a run (issue #1305)."""
+    finished, component, _ = _make_setup(db_session)
+    finished.maintain_inventory = False
+    db_session.commit()
+
+    response = client.post(
+        "/api/inventory/produce",
+        json={"product_id": finished.id, "quantity": 5},
+    )
+    assert response.status_code == 400, response.text
+    assert "does not keep stock" in response.json()["detail"]
+
+    db_session.expire_all()
+    assert (
+        db_session.query(Inventory)
+        .filter(Inventory.company_id == finished.company_id, Inventory.product_id == finished.id)
+        .first()
+    ) is None
+    # The component was not used up either.
+    assert (
+        db_session.query(Inventory)
+        .filter(Inventory.company_id == finished.company_id, Inventory.product_id == component.id)
+        .one()
+        .quantity
+    ) == Decimal("5")
+    assert db_session.query(ProductionTransaction).filter(ProductionTransaction.product_id == finished.id).count() == 0

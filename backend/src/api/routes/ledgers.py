@@ -1249,6 +1249,7 @@ def update_ledger(
     company_id = getattr(active_company, "id", None)
     ledger = _get_ledger_or_404(db, ledger_id, company_id)
 
+    sent = payload.model_fields_set
     gst = payload.gst
     if gst:
         gst_owner_query = db.query(Ledger).filter(
@@ -1265,20 +1266,26 @@ def update_ledger(
     # what is saved; an explicit blank or null clears it.
     if "address" in payload.model_fields_set:
         ledger.address = payload.address
-    ledger.gst = gst
-    ledger.pan = payload.pan
-    ledger.party_type = payload.party_type
+    # Like address and phone: a field left out of the request keeps what is
+    # saved, so an API client or AI assistant that sends only the changed field
+    # does not wipe the GSTIN, PAN, email or bank details (#1348). An explicit
+    # null or "" still clears it.
+    if "gst" in sent:
+        ledger.gst = gst
+    if "pan" in sent:
+        ledger.pan = payload.pan
+    if "party_type" in sent:
+        ledger.party_type = payload.party_type
     if payload.tcs_declaration_received is not None:
         ledger.tcs_declaration_received = payload.tcs_declaration_received
     if "phone_number" in payload.model_fields_set:
         ledger.phone_number = payload.phone_number
-    ledger.email = payload.email.strip() if payload.email else None
-    ledger.website = payload.website.strip() if payload.website else None
-    ledger.bank_name = payload.bank_name.strip() if payload.bank_name else None
-    ledger.branch_name = payload.branch_name.strip() if payload.branch_name else None
-    ledger.account_name = payload.account_name.strip() if payload.account_name else None
-    ledger.account_number = payload.account_number.strip() if payload.account_number else None
-    ledger.ifsc_code = payload.ifsc_code.strip().upper() if payload.ifsc_code else None
+    for field in ("email", "website", "bank_name", "branch_name", "account_name", "account_number"):
+        if field in sent:
+            value = getattr(payload, field)
+            setattr(ledger, field, value.strip() if value else None)
+    if "ifsc_code" in sent:
+        ledger.ifsc_code = payload.ifsc_code.strip().upper() if payload.ifsc_code else None
     # A client that does not send the field keeps the stored opening balance; an explicit
     # null or 0 still removes it.
     if "opening_balance" in payload.model_fields_set:

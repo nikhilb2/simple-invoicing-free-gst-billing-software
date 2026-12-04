@@ -33,6 +33,55 @@ def _plain_quantity(value: Decimal) -> str:
     return format(value.normalize(), "f")
 
 
+def shortfall_detail(
+    action: str | None,
+    document: str | None,
+    product_name: str | None,
+    on_hand: Decimal,
+    needed: Decimal,
+    context: str,
+    voucher_type: str | None = None,
+) -> str:
+    """The 400 text for stock that can't cover a reversal, edit or return.
+
+    Names the document by its number and the item by its name, never a database
+    id. ``action`` is "cancel", "edit" or "return"; anything else reads as the
+    general "not enough in stock" line. Without a product name it falls back to
+    the older wording.
+
+    The refusal never claims to know why the stock went: it left through sales,
+    delivery challans, supplier returns or a manual change, and an owner sent
+    looking for sales that don't exist is worse off than one told to add stock.
+    ``voucher_type`` picks the noun (a sale is an invoice, a purchase is a bill)
+    and the ending of an edit refusal: only a purchase bill gets "reduce the
+    quantity by N or less" (#1332).
+    """
+    if not product_name:
+        return f"Insufficient inventory while {context}"
+    stock, need = _plain_quantity(on_hand), _plain_quantity(needed)
+    if action == "cancel" and document:
+        return (
+            f"Can't cancel bill {document}: it added {need} {product_name}, but stock is now "
+            f"{stock}. Add stock for {product_name} first, or undo the sales, challans or "
+            "stock changes that used it."
+        )
+    if action == "edit" and document:
+        message = (
+            f"Can't save {'invoice' if voucher_type == 'sales' else 'bill'} {document}: "
+            f"{product_name} would go below zero ({stock} in stock, this change takes out "
+            f"{need}). Add stock for {product_name} first."
+        )
+        # "Reduce the quantity by N or less" only fits a purchase bill being
+        # lowered. A sale that went above stock has to come down by at least
+        # the shortfall, and at 0 in stock there is no number to give.
+        if voucher_type != "sales" and on_hand > 0:
+            message = f"{message[:-1]}, or reduce the quantity by {stock} or less."
+        return message
+    if action == "return" and document:
+        return f"Can't return {need} {product_name} on credit note {document}: stock is only {stock}."
+    return f"Not enough {product_name} in stock: {stock} in stock, {need} needed."
+
+
 _DEFERRED_STOCK_CHECK = "deferred_stock_check"
 
 
@@ -151,6 +200,9 @@ class InventoryManager:
         company_id: int | None,
         context: str,
         product_name: str | None = None,
+        action: str | None = None,
+        document: str | None = None,
+        voucher_type: str | None = None,
     ) -> None:
         """Apply *quantity_delta* to the inventory row for *product_id*.
 
@@ -195,7 +247,15 @@ class InventoryManager:
             )
             raise HTTPException(
                 status_code=400,
-                detail=f"Insufficient inventory while {context}",
+                detail=shortfall_detail(
+                    action,
+                    document,
+                    product_name,
+                    Decimal(str(inventory.quantity or 0)),
+                    -quantity_delta,
+                    context,
+                    voucher_type,
+                ),
             )
         if new_quantity >= Decimal(str(QUANTITY_STORAGE_CUTOFF)):
             name = product_name or f"product {product_id}"
@@ -310,6 +370,25 @@ class InventoryManager:
             )
         return policy
 
+    def _quantity_by_product(
+        self, invoice: Invoice, company_id: int | None, context: str
+    ) -> tuple[dict[int, Decimal], dict[int, Product]]:
+        """The quantity each product moved on *invoice*, with the product row.
+
+        Summed over the lines that moved stock before anything is applied: the
+        same item on two lines takes its whole quantity out at once, so a
+        refusal names the bill's own total rather than a running balance (#1332).
+        """
+        totals: dict[int, Decimal] = defaultdict(Decimal)
+        products: dict[int, Product] = {}
+        for item in invoice.items:
+            product = self._get_product(item.product_id, company_id, context)
+            if not self.line_moved_stock(item, product):
+                continue
+            products[item.product_id] = product
+            totals[item.product_id] += Decimal(str(item.quantity))
+        return totals, products
+
     def reverse_invoice_inventory(self, invoice: Invoice) -> None:
         """Undo the inventory effect of all line items on *invoice*.
 
@@ -320,24 +399,19 @@ class InventoryManager:
             invoice.id,
             invoice.voucher_type,
         )
-        for item in invoice.items:
-            product = self._get_product(
-                item.product_id, invoice.company_id, f"reversing invoice {invoice.id}"
-            )
-            if not self.line_moved_stock(item, product):
-                continue
-
-            reverse_delta = (
-                Decimal(str(item.quantity))
-                if invoice.voucher_type == "sales"
-                else -Decimal(str(item.quantity))
-            )
+        totals, products = self._quantity_by_product(
+            invoice, invoice.company_id, f"reversing invoice {invoice.id}"
+        )
+        sign = Decimal(1) if invoice.voucher_type == "sales" else Decimal(-1)
+        for product_id, quantity in totals.items():
             self.update_quantity(
-                item.product_id,
-                reverse_delta,
+                product_id,
+                sign * quantity,
                 company_id=invoice.company_id,
                 context=f"reversing invoice {invoice.id}",
-                product_name=product.name,
+                product_name=products[product_id].name,
+                action="cancel",
+                document=invoice.invoice_number or f"#{invoice.id}",
             )
 
     def restore_invoice_inventory(
@@ -352,24 +426,17 @@ class InventoryManager:
             invoice.id,
             company_id,
         )
-        for item in invoice.items:
-            product = self._get_product(
-                item.product_id, company_id, f"restoring invoice {invoice.id}"
-            )
-            if not self.line_moved_stock(item, product):
-                continue
-
-            restore_delta = (
-                -Decimal(str(item.quantity))
-                if invoice.voucher_type == "sales"
-                else Decimal(str(item.quantity))
-            )
+        totals, products = self._quantity_by_product(
+            invoice, company_id, f"restoring invoice {invoice.id}"
+        )
+        sign = Decimal(-1) if invoice.voucher_type == "sales" else Decimal(1)
+        for product_id, quantity in totals.items():
             self.update_quantity(
-                item.product_id,
-                restore_delta,
+                product_id,
+                sign * quantity,
                 company_id=company_id,
                 context=f"restoring invoice {invoice.id}",
-                product_name=product.name,
+                product_name=products[product_id].name,
             )
 
     def apply_invoice_changes(
@@ -429,6 +496,9 @@ class InventoryManager:
                 company_id=company_id,
                 context=context,
                 product_name=product.name,
+                action="edit",
+                document=invoice.invoice_number or f"#{invoice.id}",
+                voucher_type=payload.voucher_type,
             )
         return policy
 

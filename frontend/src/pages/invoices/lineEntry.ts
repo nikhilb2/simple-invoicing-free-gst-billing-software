@@ -73,3 +73,16 @@ export function lineDroppedOnSave<T extends Parameters<typeof lineIsBlank>[0]>(
   const blank = (line: T) => lineIsBlank(line) && !started(line);
   return blank(item) && items.some((other) => !blank(other));
 }
+
+/**
+ * The composer holds a bill someone has started (#1313): a customer is picked,
+ * or a line has anything in it beyond what the composer filled in by itself
+ * (`autoFilled`), including a name typed in its item box.
+ */
+export function billHasUnsavedWork(
+  ledgerId: string,
+  items: readonly (Parameters<typeof lineIsBlank>[0] & Pick<InvoiceFormItem, 'autoFilled' | 'typedName'>)[],
+): boolean {
+  if (ledgerId) return true;
+  return items.some((item) => (!lineIsBlank(item) && !item.autoFilled) || (item.typedName ?? '').trim() !== '');
+}

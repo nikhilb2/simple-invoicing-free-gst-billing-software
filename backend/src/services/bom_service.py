@@ -288,6 +288,13 @@ def execute_production(
             "message": "Product is not marked as producable",
         }
 
+    # A product that does not keep stock has no quantity to add to.
+    if not product.maintain_inventory:
+        return {
+            "success": False,
+            "message": "This product does not keep stock, so it can't be produced",
+        }
+
     # Serial-tracked stock must stay in lockstep with its serial records, and
     # production creates no serials — producing a serial-tracked product (or
     # consuming one as a component) would desync stock from the serial list.
