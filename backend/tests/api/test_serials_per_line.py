@@ -61,9 +61,7 @@ def _sold_then_split(client, db_session, sku):
 
 def test_split_into_two_lines_shows_each_serial_once(client, db_session, pdf_html):
     product_id, sale, response = _sold_then_split(client, db_session, "SER-1369-SPLIT")
-    if response.status_code != 200:  # refusing the edit is the other acceptable answer
-        assert "serial" in response.text.lower()
-        return
+    assert response.status_code == 200, response.text
     invoice = client.get(f"/api/invoices/{sale['id']}").json()
     assert _line_serials(invoice, 0) == ["AAA1"]
     assert _line_serials(invoice, 1) == ["BBB2"]
@@ -118,18 +116,60 @@ def test_untouched_single_line_serial_bill_prints_its_serials(client, db_session
 
 
 def test_purchase_split_into_two_lines_prints_each_serial_once(client, db_session, pdf_html):
+    """A tracked product can't be on two lines of a new bill, so the split is made
+    the way the sale test does it: tracking off, then edit one line into two."""
     supplier = _create_ledger(client, name="Supplier purchase 1369")
     product_id = _create_product(client, db_session, sku="SER-1369-PUR")
+    purchase = _create_invoice(client, supplier, "purchase", product_id, 2, ["AAA1", "BBB2"])
+    from src.models.product import Product
+
+    db_session.query(Product).filter(Product.id == product_id).update({"track_serials": False})
+    db_session.commit()
     payload = _split_payload(supplier, product_id)
     payload["voucher_type"] = "purchase"
-    payload["items"][0]["serial_numbers"] = ["AAA1"]
-    payload["items"][1]["serial_numbers"] = ["BBB2"]
-    response = client.post("/api/invoices/", json=payload)
-    if response.status_code != 200:
-        assert "serial" in response.text.lower()
-        return
-    invoice = response.json()
+    response = client.put(f"/api/invoices/{purchase['id']}", json=payload)
+    assert response.status_code == 200, response.text
+    invoice = client.get(f"/api/invoices/{purchase['id']}").json()
     for paper in PAPERS:
-        html = pdf_html(invoice["id"], paper)
+        html = pdf_html(purchase["id"], paper)
         assert html.count("AAA1") == 1, paper
         assert html.count("BBB2") == 1, paper
+    assert sorted(_line_serials(invoice, 0) + _line_serials(invoice, 1)) == ["AAA1", "BBB2"]
+    assert _line_serials(invoice, 0) != _line_serials(invoice, 1)
+
+
+def _track(db_session, product_id, on):
+    from src.models.product import Product
+
+    db_session.query(Product).filter(Product.id == product_id).update({"track_serials": on})
+    db_session.commit()
+
+
+def test_cancelled_split_bill_restores_both_units(client, db_session):
+    product_id, sale, response = _sold_then_split(client, db_session, "SER-1369-RESTORE")
+    assert response.status_code == 200, response.text
+    assert client.delete(f"/api/invoices/{sale['id']}").status_code == 200
+    _track(db_session, product_id, True)
+
+    restore = client.post(f"/api/invoices/{sale['id']}/restore")
+    assert restore.status_code == 200, restore.text
+    invoice = client.get(f"/api/invoices/{sale['id']}").json()
+    assert _line_serials(invoice, 0) == ["AAA1"]
+    assert _line_serials(invoice, 1) == ["BBB2"]
+    assert assert_serial_invariant(db_session, product_id) == 0
+
+
+def test_cancelled_split_bill_whose_unit_was_resold_is_refused_naming_it(client, db_session):
+    product_id, sale, response = _sold_then_split(client, db_session, "SER-1369-RESOLD")
+    assert response.status_code == 200, response.text
+    assert client.delete(f"/api/invoices/{sale['id']}").status_code == 200
+    _track(db_session, product_id, True)
+    customer = sale["ledger_id"]
+    _create_invoice(client, customer, "sales", product_id, 1, ["BBB2"])
+
+    refused = client.post(f"/api/invoices/{sale['id']}/restore")
+    assert refused.status_code == 400, refused.text
+    assert "BBB2" in refused.json()["detail"]
+    invoice = client.get(f"/api/invoices/{sale['id']}").json()
+    assert _line_serials(invoice, 0) == ["AAA1"]
+    assert _line_serials(invoice, 1) == ["BBB2"]

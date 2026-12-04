@@ -44,9 +44,9 @@ def serials_by_line(items: Sequence[Any], by_product: dict[int, list[str]] | Non
 
     *by_product* is the pool per product. A product on one line shows its whole
     pool. A product on several lines shows each line's own record
-    (``billed_serials``) when the records are complete and share nothing; a bill
-    saved without them, or with the same serials recorded on two lines (#1369),
-    has the pool shared over its lines by quantity instead.
+    (``billed_serials``) when every line has a record and no serial is on two
+    lines. A bill saved without them, or with the same serials recorded on two
+    lines (#1369), has the pool shared over its lines by quantity instead.
     """
     by_product = by_product or {}
     positions: dict[int, list[int]] = {}
