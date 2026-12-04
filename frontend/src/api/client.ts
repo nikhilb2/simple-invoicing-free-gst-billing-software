@@ -391,6 +391,18 @@ export async function getBlobErrorMessage(error: unknown, fallback = 'Something 
   return (await getApiErrorDetails(error, fallback)).message;
 }
 
+/** An Error carrying the decoded message, plus whether the request got no answer at all. */
+export type BlobRequestError = Error & { noResponse: boolean };
+
+/**
+ * The Error a blob request throws: the server's own message (see getBlobErrorMessage),
+ * and `noResponse` so a caller can tell "no answer" (offline, timeout) from a server error.
+ */
+export async function toBlobRequestError(error: unknown, fallback: string): Promise<BlobRequestError> {
+  const message = await getBlobErrorMessage(error, fallback);
+  return Object.assign(new Error(message), { noResponse: axios.isAxiosError(error) && !error.response });
+}
+
 export function cleanParams(params: Record<string, unknown>) {
   return Object.fromEntries(
     Object.entries(params).filter(([, value]) => {

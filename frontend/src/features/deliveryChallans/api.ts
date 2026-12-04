@@ -1,4 +1,4 @@
-import api, { cleanParams, getBlobErrorMessage } from '../../api/client';
+import api, { cleanParams, toBlobRequestError } from '../../api/client';
 import type {
   DeliveryChallan,
   PdfPaper,
@@ -73,6 +73,6 @@ export async function fetchDeliveryChallanPdf(id: number, copies: number, fallba
     const response = await api.get(`/delivery-challans/${id}/pdf`, { params: { copies, paper }, responseType: 'blob' });
     return response.data as Blob;
   } catch (err) {
-    throw new Error(await getBlobErrorMessage(err, fallback));
+    throw await toBlobRequestError(err, fallback);
   }
 }

@@ -3223,6 +3223,7 @@ export default function InvoicesPage() {
           invoice={previewInvoice}
           onClose={() => setPreviewInvoice(null)}
           onError={(msg) => setError(msg)}
+          onSuccess={setSuccess}
           onPaymentRecorded={(message) => {
             setSuccess(message);
             refreshInvoicesAfterMutation();
@@ -3235,6 +3236,7 @@ export default function InvoicesPage() {
           quotation={previewQuotation}
           onClose={() => setPreviewQuotation(null)}
           onError={(msg) => setError(msg)}
+          onSuccess={setSuccess}
         />
       ) : null}
 

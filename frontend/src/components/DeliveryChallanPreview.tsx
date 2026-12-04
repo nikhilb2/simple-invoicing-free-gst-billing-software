@@ -10,6 +10,8 @@ import PreviewToolbar, { type PreviewAction } from './PreviewToolbar';
 import type { DeliveryChallan } from '../types/api';
 import { MAX_CHALLAN_COPIES, challanPdfFileName } from '../utils/deliveryChallan';
 import { printPdf } from '../utils/printPdf';
+import { usePdfDownload } from '../hooks/usePdfDownload';
+import { PDF_BUSY_LABEL, PDF_BUSY_TITLE, PDF_DOWNLOAD_FAILED } from '../utils/pdfDownload';
 
 type DeliveryChallanPreviewProps = {
   challan: DeliveryChallan;
@@ -18,9 +20,11 @@ type DeliveryChallanPreviewProps = {
   meta?: ReactNode;
   onClose: () => void;
   onError?: (message: string) => void;
+  /** Called with "<file>.pdf downloaded. Check your Downloads." after Download saves the PDF. */
+  onSuccess?: (message: string) => void;
 };
 
-export default function DeliveryChallanPreview({ challan, menuActions = [], meta, onClose, onError }: DeliveryChallanPreviewProps) {
+export default function DeliveryChallanPreview({ challan, menuActions = [], meta, onClose, onError, onSuccess }: DeliveryChallanPreviewProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [copies, setCopies] = useState(1);
   const [paper, setPaper, requestPaper] = usePaperChoice();
@@ -73,19 +77,14 @@ export default function DeliveryChallanPreview({ challan, menuActions = [], meta
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [challan.id, challan.status, copies, requestPaper]);
 
-  const handleDownload = async () => {
-    try {
-      const blob = await fetchDeliveryChallanPdf(challan.id, copies, 'Unable to download PDF', requestPaper);
-      const url = window.URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = challanPdfFileName(challan.challan_number);
-      link.click();
-      window.URL.revokeObjectURL(url);
-    } catch (err) {
-      onError?.(err instanceof Error ? err.message : 'Unable to download PDF');
-    }
-  };
+  const { busy: downloading, download: handleDownload } = usePdfDownload({
+    fileName: challanPdfFileName(challan.challan_number),
+    // pdfUrl is cleared whenever the copies or paper size change, so a set one is current.
+    readyUrl: pdfUrl && !loadingPdf ? pdfUrl : null,
+    fetchBlob: () => fetchDeliveryChallanPdf(challan.id, copies, PDF_DOWNLOAD_FAILED, requestPaper),
+    onSuccess,
+    onError,
+  });
 
   const handleOpenInNewTab = () => {
     if (pdfUrl) window.open(pdfUrl, '_blank', 'noopener,noreferrer');
@@ -104,8 +103,11 @@ export default function DeliveryChallanPreview({ challan, menuActions = [], meta
           primary={{
             label: 'Download',
             icon: <Download size={16} aria-hidden="true" />,
-            onClick: handleDownload,
+            onClick: () => void handleDownload(),
             title: 'Download delivery challan PDF',
+            busy: downloading,
+            busyLabel: PDF_BUSY_LABEL,
+            busyTitle: PDF_BUSY_TITLE,
           }}
           secondary={[
             {

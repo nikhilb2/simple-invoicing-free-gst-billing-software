@@ -2171,6 +2171,29 @@ input[type='radio'] {
   cursor: wait;
 }
 
+/* The spinner of a button waiting on the server (#1371). Same size as the icon it replaces,
+   so the button does not change size; nowrap keeps "Preparing…" on one line. */
+.button.is-busy {
+  white-space: nowrap;
+}
+
+.button__spinner {
+  flex: none;
+  color: var(--accent);
+  animation: restore-spin 0.9s linear infinite;
+}
+
+/* On the filled button the accent would vanish into its own background. */
+.button--primary .button__spinner {
+  color: currentColor;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .button__spinner {
+    animation: none;
+  }
+}
+
 .button--primary {
   background: linear-gradient(135deg, var(--accent) 0%, var(--accent-bright) 100%);
   color: var(--on-accent);

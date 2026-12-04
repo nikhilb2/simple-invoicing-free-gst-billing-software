@@ -1283,6 +1283,7 @@ export default function LedgerViewPage() {
           invoice={previewInvoice}
           onClose={() => setPreviewInvoice(null)}
           onError={(msg) => setError(msg)}
+          onSuccess={setSuccess}
         />
       ) : null}
 
