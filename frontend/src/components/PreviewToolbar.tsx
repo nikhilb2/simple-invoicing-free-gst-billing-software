@@ -175,6 +175,7 @@ export default function PreviewToolbar({
     <button
       type="button"
       className={buttonClass('button button--primary', primary)}
+      data-preview-primary=""
       onClick={clickHandler(primary)}
       disabled={primary.disabled}
       aria-disabled={primary.busy ? 'true' : undefined}

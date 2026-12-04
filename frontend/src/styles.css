@@ -2597,9 +2597,10 @@ input[type='radio'] {
 }
 
 /* A preview dialog's buttons are top right, where the stack sits, so while one is open the
-   stack goes to the bottom centre. The update prompt is bottom right, the sidebar bottom left (#1392). */
+   stack goes to the bottom centre. The Create invoice dialog shares the panel class but has no
+   .preview-header, so it keeps the top right. The update prompt is bottom right, the sidebar bottom left (#1392). */
 @media (min-width: 768px) {
-  body:has(.modal-panel--invoice-preview) .toast-stack:not(.toast-stack--app) {
+  body:has(.modal-panel--invoice-preview .preview-header) .toast-stack:not(.toast-stack--app) {
     top: auto;
     bottom: 24px;
     right: auto;
@@ -3882,6 +3883,29 @@ a.invoice-row {
   border-radius: 16px;
   background: rgb(var(--rgb-overlay) / 0.02);
   overflow: hidden;
+}
+
+.invoice-pdf-viewer--message {
+  /* The failure sentence and Try again sit in the top third: the toast takes the bottom 130px
+     of a short window and used to cover the button (#1392). */
+  align-items: start;
+  padding-top: clamp(24px, 6vh, 64px);
+}
+
+.invoice-pdf-viewer__message {
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+  text-align: center;
+  padding: 16px;
+}
+
+.button--try-again {
+  min-width: 8.5rem;
+}
+
+.button--try-again[aria-disabled="true"] {
+  cursor: wait;
 }
 
 .invoice-pdf-viewer__frame {

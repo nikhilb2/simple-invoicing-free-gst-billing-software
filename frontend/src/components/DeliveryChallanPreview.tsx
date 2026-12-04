@@ -11,7 +11,7 @@ import type { DeliveryChallan } from '../types/api';
 import { MAX_CHALLAN_COPIES, challanPdfFileName } from '../utils/deliveryChallan';
 import { printPdf } from '../utils/printPdf';
 import { usePdfDownload } from '../hooks/usePdfDownload';
-import { PDF_BUSY_LABEL, PDF_BUSY_TITLE, PDF_DOWNLOAD_FAILED } from '../utils/pdfDownload';
+import { PDF_BUSY_LABEL, PDF_BUSY_TITLE, PDF_DOWNLOAD_FAILED, pdfDownloadErrorMessage } from '../utils/pdfDownload';
 
 type DeliveryChallanPreviewProps = {
   challan: DeliveryChallan;
@@ -51,7 +51,7 @@ export default function DeliveryChallanPreview({ challan, menuActions = [], meta
       setPdfUrl(null);
       setPreviewFailed(false);
       try {
-        const blob = await fetchDeliveryChallanPdf(challan.id, copies, 'Unable to load PDF preview', requestPaper);
+        const blob = await fetchDeliveryChallanPdf(challan.id, copies, PDF_DOWNLOAD_FAILED, requestPaper);
         const nextUrl = window.URL.createObjectURL(blob);
         objectUrlToRevoke = nextUrl;
         if (!isMounted) {
@@ -60,8 +60,8 @@ export default function DeliveryChallanPreview({ challan, menuActions = [], meta
         }
         setPdfUrl(nextUrl);
       } catch (err) {
+        const message = await pdfDownloadErrorMessage(err);
         if (!isMounted) return;
-        const message = err instanceof Error ? err.message : 'Unable to load PDF preview';
         setPdfError(message);
         onError?.(message);
       } finally {
@@ -138,7 +138,7 @@ export default function DeliveryChallanPreview({ challan, menuActions = [], meta
 
         <PrintPaperStrip paper={paper} menuOpen={menuOpen} onOpenMenu={() => setMenuOpen(true)} />
 
-        <div className="invoice-pdf-viewer" aria-live="polite">
+        <div className={`invoice-pdf-viewer${pdfError && !loadingPdf ? ' invoice-pdf-viewer--message' : ''}`} aria-live="polite">
           {loadingPdf ? <p className="muted-text">Loading PDF preview...</p> : null}
           {!loadingPdf && pdfError ? <p className="error-text">{pdfError}</p> : null}
           {!loadingPdf && previewFailed && pdfUrl ? (

@@ -22,6 +22,7 @@ import { lacksInvoiceBankDetails } from '../utils/invoiceBankNotice';
 import BankDetailsNotice from './BankDetailsNotice';
 import { useAuth } from '../context/AuthContext';
 import { usePdfDownload } from '../hooks/usePdfDownload';
+import PdfLoadFailed from './PdfLoadFailed';
 import { PDF_BUSY_LABEL, PDF_BUSY_TITLE, PDF_REQUEST_TIMEOUT_MS, pdfDownloadErrorMessage, pdfFileNameFor } from '../utils/pdfDownload';
 
 type InvoicePreviewProps = {
@@ -46,6 +47,7 @@ export default function InvoicePreview({ invoice, onClose, onError, onSuccess, o
   const [menuOpen, setMenuOpen] = useState(false);
   // Bumped by "Try again" to load the preview PDF once more.
   const [reloadKey, setReloadKey] = useState(0);
+  const [retrying, setRetrying] = useState(false);
   const [copies, setCopies] = useState(1);
   const [paper, setPaper, requestPaper] = usePaperChoice();
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
@@ -55,6 +57,11 @@ export default function InvoicePreview({ invoice, onClose, onError, onSuccess, o
   const [ewaySettings, setEwaySettings] = useState<EwayBillSettings | null>(null);
   const [copyFeedback, setCopyFeedback] = useState<'idle' | 'copied' | 'error'>('idle');
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const viewerRef = useRef<HTMLDivElement | null>(null);
+  const retryingRef = useRef(false);
+  // Set when "Try again" is pressed: if the PDF then loads, focus moves to Download (the
+  // button it was on is gone), so a keyboard user does not drop to the page.
+  const focusDownloadRef = useRef(false);
   const copyFeedbackTimer = useRef<number | null>(null);
   const copyAttempt = useRef(0);
   const invoiceLabel = invoice.invoice_number || `#${invoice.id}`;
@@ -110,7 +117,8 @@ export default function InvoicePreview({ invoice, onClose, onError, onSuccess, o
 
     const loadPdf = async () => {
       setLoadingPdf(true);
-      setPdfError('');
+      // A retry keeps the message and its button on screen, so focus stays on the button.
+      if (!retryingRef.current) setPdfError('');
       setPdfUrl(null);
       setPreviewFailed(false);
 
@@ -126,14 +134,18 @@ export default function InvoicePreview({ invoice, onClose, onError, onSuccess, o
           window.URL.revokeObjectURL(nextUrl);
           return;
         }
+        setPdfError('');
         setPdfUrl(nextUrl);
       } catch (err) {
         if (!isMounted) return;
         const message = await pdfDownloadErrorMessage(err);
+        if (!isMounted) return;
         setPdfError(message);
         onError?.(message);
       } finally {
         if (isMounted) {
+          retryingRef.current = false;
+          setRetrying(false);
           setLoadingPdf(false);
         }
       }
@@ -150,6 +162,19 @@ export default function InvoicePreview({ invoice, onClose, onError, onSuccess, o
       }
     };
   }, [invoice.id, copies, requestPaper, reloadKey]);
+
+  useEffect(() => {
+    if (!focusDownloadRef.current || !pdfUrl || loadingPdf) return;
+    focusDownloadRef.current = false;
+    viewerRef.current?.closest('.modal-panel')?.querySelector<HTMLButtonElement>('[data-preview-primary]')?.focus();
+  }, [pdfUrl, loadingPdf]);
+
+  const handleRetry = () => {
+    retryingRef.current = true;
+    focusDownloadRef.current = true;
+    setRetrying(true);
+    setReloadKey((key) => key + 1);
+  };
 
   const { busy: downloading, download: handleDownloadPdf } = usePdfDownload({
     fileName: pdfFileNameFor('invoice', invoice.invoice_number || invoice.id),
@@ -312,15 +337,14 @@ export default function InvoicePreview({ invoice, onClose, onError, onSuccess, o
 
         {missingBank ? <BankDetailsNotice /> : null}
 
-        <div className="invoice-pdf-viewer" aria-live="polite">
-          {loadingPdf ? <p className="muted-text">Loading PDF preview...</p> : null}
-          {!loadingPdf && pdfError ? (
-            <div style={{ display: 'grid', gap: '10px', justifyItems: 'center', textAlign: 'center', padding: '16px' }}>
-              <p className="error-text">{pdfError}</p>
-              <button type="button" className="button button--ghost" onClick={() => setReloadKey((key) => key + 1)}>
-                Try again
-              </button>
-            </div>
+        <div
+          ref={viewerRef}
+          className={`invoice-pdf-viewer${pdfError && (!loadingPdf || retrying) ? ' invoice-pdf-viewer--message' : ''}`}
+          aria-live="polite"
+        >
+          {loadingPdf && !retrying ? <p className="muted-text">Loading PDF preview...</p> : null}
+          {pdfError && (!loadingPdf || retrying) ? (
+            <PdfLoadFailed message={pdfError} retrying={retrying} onRetry={handleRetry} />
           ) : null}
           {!loadingPdf && previewFailed && pdfUrl ? (
             <div style={{ display: 'grid', gap: '10px', justifyItems: 'center', textAlign: 'center', padding: '16px' }}>

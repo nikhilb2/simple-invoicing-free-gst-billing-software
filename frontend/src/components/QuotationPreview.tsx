@@ -11,7 +11,7 @@ import type { Quotation } from '../types/api';
 import { QUOTATION_DOCUMENT_LABELS, allowedQuotationActions } from '../utils/quotationStatus';
 import { printPdf } from '../utils/printPdf';
 import { usePdfDownload } from '../hooks/usePdfDownload';
-import { PDF_BUSY_LABEL, PDF_BUSY_TITLE, PDF_DOWNLOAD_FAILED, pdfFileNameFor } from '../utils/pdfDownload';
+import { PDF_BUSY_LABEL, PDF_BUSY_TITLE, PDF_DOWNLOAD_FAILED, pdfDownloadErrorMessage, pdfFileNameFor } from '../utils/pdfDownload';
 
 type QuotationPreviewProps = {
   quotation: Quotation;
@@ -53,7 +53,7 @@ export default function QuotationPreview({ quotation, menuActions = [], meta, on
       setPdfUrl(null);
       setPreviewFailed(false);
       try {
-        const blob = await fetchQuotationPdf(quotation.id, 'Unable to load PDF preview', requestPaper);
+        const blob = await fetchQuotationPdf(quotation.id, PDF_DOWNLOAD_FAILED, requestPaper);
         const nextUrl = window.URL.createObjectURL(blob);
         objectUrlToRevoke = nextUrl;
         if (!isMounted) {
@@ -62,8 +62,8 @@ export default function QuotationPreview({ quotation, menuActions = [], meta, on
         }
         setPdfUrl(nextUrl);
       } catch (err) {
+        const message = await pdfDownloadErrorMessage(err);
         if (!isMounted) return;
-        const message = err instanceof Error ? err.message : 'Unable to load PDF preview';
         setPdfError(message);
         onError?.(message);
       } finally {
@@ -148,7 +148,7 @@ export default function QuotationPreview({ quotation, menuActions = [], meta, on
 
         <PrintPaperStrip paper={paper} menuOpen={menuOpen} onOpenMenu={() => setMenuOpen(true)} />
 
-        <div className="invoice-pdf-viewer" aria-live="polite">
+        <div className={`invoice-pdf-viewer${pdfError && !loadingPdf ? ' invoice-pdf-viewer--message' : ''}`} aria-live="polite">
           {loadingPdf ? <p className="muted-text">Loading PDF preview...</p> : null}
           {!loadingPdf && pdfError ? <p className="error-text">{pdfError}</p> : null}
           {!loadingPdf && previewFailed && pdfUrl ? (
