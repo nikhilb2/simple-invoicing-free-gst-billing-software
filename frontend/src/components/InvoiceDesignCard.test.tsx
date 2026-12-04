@@ -2,11 +2,12 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { InvoiceDesignChoice } from '../types/api';
 import InvoiceDesignCard from './InvoiceDesignCard';
+import { EMPTY_TEXT_STYLES } from '../utils/invoiceTextStyles';
 
 const render = (value: Partial<InvoiceDesignChoice> = {}, hasLogo = true) =>
   renderToStaticMarkup(
     <InvoiceDesignCard
-      value={{ invoice_design: 'standard', invoice_accent: 'blue', invoice_logo_position: 'left', ...value }}
+      value={{ invoice_design: 'standard', invoice_accent: 'blue', invoice_logo_position: 'left', invoice_text_styles: EMPTY_TEXT_STYLES, ...value }}
       onChange={() => {}}
       hasLogo={hasLogo}
       saving={false}
@@ -86,7 +87,7 @@ describe('InvoiceDesignCard', () => {
     expect(render()).toMatch(/role="status"[^>]*>All changes saved</);
     const dirty = renderToStaticMarkup(
       <InvoiceDesignCard
-        value={{ invoice_design: 'modern', invoice_accent: 'blue', invoice_logo_position: 'left' }}
+        value={{ invoice_design: 'modern', invoice_accent: 'blue', invoice_logo_position: 'left', invoice_text_styles: EMPTY_TEXT_STYLES }}
         onChange={() => {}} hasLogo saving={false} dirty onPreview={() => {}} onSave={() => {}}
       />,
     );

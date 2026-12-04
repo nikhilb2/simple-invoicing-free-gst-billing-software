@@ -11,6 +11,8 @@ type InvoiceDesignCardProps = {
   dirty: boolean;
   onPreview: () => void;
   onSave: () => void;
+  /** Highlight styles and font (#1307 PR 2), shown above the preview so it shows them too. */
+  textStyles?: ReactNode;
 };
 
 // Thumbnails are small CSS sketches of an A4 sheet. `i` is a text line,
@@ -138,6 +140,7 @@ export default function InvoiceDesignCard({
   dirty,
   onPreview,
   onSave,
+  textStyles,
 }: InvoiceDesignCardProps) {
   const design = value.invoice_design;
   const accent = accentInfo(value.invoice_accent);
@@ -241,6 +244,8 @@ export default function InvoiceDesignCard({
           {!hasLogo ? <p className="invoice-design__note invoice-design__hint">Add a logo above to see it here.</p> : null}
         </div>
       ) : null}
+
+      {textStyles}
 
       <div className="invoice-design__actions">
         <button type="button" className="button button--secondary" onClick={onPreview}>
