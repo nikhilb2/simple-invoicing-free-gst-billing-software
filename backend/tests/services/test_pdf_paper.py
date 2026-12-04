@@ -855,36 +855,55 @@ def _page_texts(document) -> list[str]:
     ]
 
 
+def _typical_bill(count: int, terms_text: str):
+    """A bill shaped like Naina's and Vikram's demo: short names, one bank account, the pay QR."""
+    products = [Product(id=n, name=f"Item {n}", sku=f"S{n}", hsn_sac="84713010", unit="Pieces") for n in (1, 2, 3)]
+    invoice = make_invoice(count)
+    invoice.company_name = "Shree Ganesh Traders"
+    invoice.ledger_name = "Vertex Systems"
+    invoice.reference_notes = None
+    invoice.shipping_address = None
+    invoice.shipping_address_label = None
+    invoice.discount_type = invoice.discount_value = invoice.tcs_amount = invoice.tcs_rate = None
+    invoice.company_logo_data = invoice.company_logo_mime_type = invoice.company_additional_info = None
+    invoice.company_terms_text = terms_text
+    for item in invoice.items:
+        item.description = item.discount_type = item.discount_value = None
+        item.quantity, item.unit_price = Decimal("2"), Decimal("500")
+        item.taxable_amount, item.tax_amount, item.line_total = Decimal("1000"), Decimal("180"), Decimal("1180")
+        item.cgst_amount = item.sgst_amount = Decimal("90")
+        item.gst_rate = Decimal("18")
+    return invoice, products
+
+
+def _typical_bill_html(invoice, products, paper: str) -> str:
+    return _build_multi_copy_invoice_html(
+        invoice, products, _accounts()[:1], 1, show_sku=False, serials={},
+        pay_qr_html=_build_pdf_pay_qr_card_html("https://app.example.com/s/token", QR), paper=paper,
+    )
+
+
+LONG_TERMS = "\n".join(
+    f"{n}. Goods once sold will not be taken back or exchanged under any circumstances whatsoever ok."[:92]
+    for n in range(1, 9)
+)
+SHORT_TERMS = "\n".join(
+    [
+        "1. Goods once sold are not taken back.",
+        "2. Payment is due within 15 days.",
+        "3. Subject to local jurisdiction.",
+    ]
+)
+
+
 @pytest.mark.parametrize("paper", ["a4", "a5"])
 def test_long_terms_keep_the_signature_on_the_totals_page(paper):
-    # A typical bill (short names, one bank account, the pay QR) with 8 terms lines of
-    # about 90 characters. On A5 the lines wrapped in a narrow column, the terms block
-    # moved to page 2 with the signature, and even a 1-item bill printed as two pages
-    # with the signature on a page without the totals.
-    products = [Product(id=n, name=f"Item {n}", sku=f"S{n}", hsn_sac="84713010", unit="Pieces") for n in (1, 2, 3)]
+    # A typical bill with 8 terms lines of about 90 characters. On A5 the lines wrapped
+    # in a narrow column, the terms block moved to page 2 with the signature, and even a
+    # 1-item bill printed as two pages with the signature on a page without the totals.
     for count in (1, 4):
-        invoice = make_invoice(count)
-        invoice.company_name = "Shree Ganesh Traders"
-        invoice.ledger_name = "Vertex Systems"
-        invoice.reference_notes = None
-        invoice.shipping_address = None
-        invoice.shipping_address_label = None
-        invoice.discount_type = invoice.discount_value = invoice.tcs_amount = invoice.tcs_rate = None
-        invoice.company_logo_data = invoice.company_logo_mime_type = invoice.company_additional_info = None
-        invoice.company_terms_text = "\n".join(
-            f"{n}. Goods once sold will not be taken back or exchanged under any circumstances whatsoever ok."[:92]
-            for n in range(1, 9)
-        )
-        for item in invoice.items:
-            item.description = item.discount_type = item.discount_value = None
-            item.quantity, item.unit_price = Decimal("2"), Decimal("500")
-            item.taxable_amount, item.tax_amount, item.line_total = Decimal("1000"), Decimal("180"), Decimal("1180")
-            item.cgst_amount = item.sgst_amount = Decimal("90")
-            item.gst_rate = Decimal("18")
-        html = _build_multi_copy_invoice_html(
-            invoice, products, _accounts()[:1], 1, show_sku=False, serials={},
-            pay_qr_html=_build_pdf_pay_qr_card_html("https://app.example.com/s/token", QR), paper=paper,
-        )
+        invoice, products = _typical_bill(count, LONG_TERMS)
+        html = _typical_bill_html(invoice, products, paper)
         pages = _page_texts(_documents(html, paper)[0])
         first = pages[0].lower()
         assert "authorised signatory" in first and "total due" in first, (paper, count, len(pages))
@@ -893,3 +912,19 @@ def test_long_terms_keep_the_signature_on_the_totals_page(paper):
             # Long terms no longer cost the bill its page: terms that do not fit continue
             # on page 2, the totals and the signature stay on page 1.
             assert len(pages) <= 2
+
+
+@pytest.mark.parametrize("paper", ["a4", "a5"])
+def test_short_terms_keep_the_signature_beside_the_terms(paper):
+    # Three short terms lines fit beside the signature, so the bill keeps the two columns
+    # and does not lose the four item lines the separate signature row costs on A5: an
+    # 8-item bill stays on one page.
+    invoice, products = _typical_bill(8, SHORT_TERMS)
+    html = _typical_bill_html(invoice, products, paper)
+    assert 'class="invoice-sheet__sign-row"' not in html
+    assert 'class="invoice-sheet__signature"' in html.split('class="invoice-sheet__terms"')[1]
+    assert "display: flex" in html.split(".invoice-sheet__terms {")[1].split("}")[0]
+    pages = _page_texts(_documents(html, paper)[0])
+    assert len(pages) == 1, (paper, len(pages))
+    first = pages[0].lower()
+    assert "authorised signatory" in first and "total due" in first

@@ -274,10 +274,14 @@ def _build_invoice_html(invoice: Invoice, products: list[Product], invoice_bank_
 
     # A5 is too narrow to put the signature beside the terms: long terms wrap on every
     # line and the block, which cannot split, moves to page 2 with the signature, away
-    # from the totals. So on A5 the signature row sits right under the totals and the
-    # terms follow it and may continue on the next page. A4 keeps the two columns.
+    # from the totals. So on A5, when the terms are long (more than about four lines),
+    # the signature row sits right under the totals and the terms follow it in a block
+    # and may continue on the next page. A4, and A5 with short terms, keep the two
+    # columns: the separate row costs four item lines on A5, so it is only worth it
+    # when the terms would not fit beside the signature.
     terms_html = ""
-    signature_in_terms = not compact
+    terms_line_count = len([line for line in (invoice.company_terms_text or "").split("\n") if line.strip()])
+    signature_in_terms = not compact or terms_line_count <= 4
     if invoice.company_terms_text:
         terms_lines = invoice.company_terms_text.split("\n")
         terms_items = "\n".join(f"<div class=\"invoice-sheet__terms-item\">{_e(line)}</div>" for line in terms_lines if line.strip())
@@ -633,7 +637,7 @@ def _build_invoice_html(invoice: Invoice, products: list[Product], invoice_bank_
     line-height: 1.4;
   }}
   .invoice-sheet__terms {{
-    display: flex;
+    display: {'flex' if signature_in_terms else 'block'};
     align-items: flex-start;
     gap: {'10px' if compact else '24px'};
     border-top: 1px solid #e5e7eb;
