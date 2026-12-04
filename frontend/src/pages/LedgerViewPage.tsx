@@ -613,7 +613,11 @@ export default function LedgerViewPage() {
       setError(editAllocationError);
       return;
     }
-    const editTdsError = validateTdsAllocations(editPaymentForm.invoice_allocations, editOutstandingInvoices);
+    const editTdsError = validateTdsAllocations(
+      editPaymentForm.invoice_allocations,
+      editOutstandingInvoices,
+      editingPayment.invoice_allocations,
+    );
     if (editTdsError) {
       setError(editTdsError);
       return;

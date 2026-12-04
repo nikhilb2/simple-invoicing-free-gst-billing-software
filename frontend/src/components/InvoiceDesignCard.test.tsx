@@ -2,11 +2,13 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { InvoiceDesignChoice } from '../types/api';
 import InvoiceDesignCard from './InvoiceDesignCard';
+import { EMPTY_TEXT_STYLES } from '../utils/invoiceTextStyles';
+import InvoiceTextStylesSection, { STANDARD_TEXT_STYLES_NOTE } from './InvoiceTextStylesSection';
 
 const render = (value: Partial<InvoiceDesignChoice> = {}, hasLogo = true) =>
   renderToStaticMarkup(
     <InvoiceDesignCard
-      value={{ invoice_design: 'standard', invoice_accent: 'blue', invoice_logo_position: 'left', ...value }}
+      value={{ invoice_design: 'standard', invoice_accent: 'blue', invoice_logo_position: 'left', invoice_text_styles: EMPTY_TEXT_STYLES, ...value }}
       onChange={() => {}}
       hasLogo={hasLogo}
       saving={false}
@@ -55,9 +57,22 @@ describe('InvoiceDesignCard', () => {
     expect(html).not.toContain('Accent colour');
   });
 
-  it('replaces the swatches with a line for Standard', () => {
+  it('shows ONE muted Standard line, under the cards and above Preview', () => {
+    const value = { invoice_design: 'standard' as const, invoice_accent: 'blue' as const, invoice_logo_position: 'left' as const, invoice_text_styles: EMPTY_TEXT_STYLES };
+    const html = renderToStaticMarkup(
+      <InvoiceDesignCard
+        value={value} onChange={() => {}} hasLogo saving={false} dirty={false} onPreview={() => {}} onSave={() => {}}
+        textStyles={<InvoiceTextStylesSection design="standard" accent="blue" value={EMPTY_TEXT_STYLES} onChange={() => {}} />}
+      />,
+    );
+    expect(html.match(/Standard keeps/g)).toHaveLength(1);
+    expect(html).not.toMatch(/today(’|&#x27;)s text/);
+    expect(html.indexOf(STANDARD_TEXT_STYLES_NOTE)).toBeGreaterThan(html.lastIndexOf('invoice-design__grid'));
+    expect(html.indexOf(STANDARD_TEXT_STYLES_NOTE)).toBeLessThan(html.indexOf('Preview with sample bill'));
+  });
+
+  it('has no swatches or logo position for Standard', () => {
     const html = render({ invoice_design: 'standard' });
-    expect(html).toContain('Standard keeps the logo on the left and has no accent colour.');
     expect(html).not.toContain('invoice-design__swatch');
     expect(html).not.toContain('Logo position');
     expect(html).not.toContain('Add a logo above');
@@ -86,7 +101,7 @@ describe('InvoiceDesignCard', () => {
     expect(render()).toMatch(/role="status"[^>]*>All changes saved</);
     const dirty = renderToStaticMarkup(
       <InvoiceDesignCard
-        value={{ invoice_design: 'modern', invoice_accent: 'blue', invoice_logo_position: 'left' }}
+        value={{ invoice_design: 'modern', invoice_accent: 'blue', invoice_logo_position: 'left', invoice_text_styles: EMPTY_TEXT_STYLES }}
         onChange={() => {}} hasLogo saving={false} dirty onPreview={() => {}} onSave={() => {}}
       />,
     );

@@ -359,12 +359,16 @@ def update_payment(
 
     payment.voucher_type = payload.voucher_type
     payment.amount = payload.amount
-    payment.account_id = payload.account_id
+    if "account_id" in payload.model_fields_set:
+        payment.account_id = payload.account_id
     if payload.date is not None:
         payment.date = to_india_naive(payload.date)
-    payment.mode = payload.mode.strip() if payload.mode else None
-    payment.reference = payload.reference.strip() if payload.reference else None
-    payment.notes = payload.notes.strip() if payload.notes else None
+    if "mode" in payload.model_fields_set:
+        payment.mode = payload.mode.strip() if payload.mode else None
+    if "reference" in payload.model_fields_set:
+        payment.reference = payload.reference.strip() if payload.reference else None
+    if "notes" in payload.model_fields_set:
+        payment.notes = payload.notes.strip() if payload.notes else None
     if payload.invoice_allocations is not None:
         sync_payment_allocations(
           db,

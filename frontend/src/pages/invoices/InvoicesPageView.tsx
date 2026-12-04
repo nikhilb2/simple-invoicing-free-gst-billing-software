@@ -100,10 +100,11 @@ import { billHasUnsavedWork, lineDroppedOnSave, lineEnterAction, lineEnterField,
 import { reportUnsavedBill } from '../../lib/pageCompany';
 import { LineDetailsToggle, MORE_OPTIONS_ID, MoreOptionsToggle, PlaceOfSupplyLine, PricesIncludeGstNote } from './components/ComposerDisclosures';
 import { FieldError, useFormFieldErrors } from '../../hooks/useFormFieldErrors';
-import { matchTypedItem } from '../../components/typedItemMatch';
+import { matchTypedItem, type TypedItemMatch } from '../../components/typedItemMatch';
+import { runAfterPress, pressInProgress } from './afterPointerRelease';
 import { customerProblem, keepPickedLedger, ledgersMayBePartial, matchTypedLedger, needsServerLookup, typedOverPicked, type LedgerLookup } from '../../utils/typedLedgerMatch';
 import CustomerNotice from './components/CustomerNotice';
-import { itemNotice, itemProblem, linePickedWith, nextUnsavedLineId, priceAfterAdd, recheckTypedLines, sheetPriceFromLine, type TypedItemCheck } from './typedItem';
+import { itemNotice, itemProblem, linePickedWith, lineUnpicked, nextUnsavedLineId, priceAfterAdd, recheckTypedLines, sheetPriceFromLine, type TypedItemCheck } from './typedItem';
 import TypedItemNotice from './components/TypedItemNotice';
 import { createItem, lineDiscountType, type InvoiceFormItem } from './types';
 import { allowDecimalsPayload, canEditProducts } from './allowDecimals';
@@ -818,6 +819,22 @@ export default function InvoicesPage() {
   }
 
   /**
+   * The name in the box was typed over the picked item (#1374): the line has no
+   * item any more and works like a name that was never picked. A price still
+   * equal to the old item's catalogue price goes, so the new name is never
+   * billed at it; a price the person typed stays. Serials belonged to the old
+   * item: they wait in `droppedPick` until it comes back, and the line still
+   * counts as started, so a save can't drop it. `previous` is null for a
+   * saved line's item that isn't in the loaded products.
+   */
+  function unpickLine(itemId: number, previous: Product | null) {
+    setItems((current) => current.map((item) => (item.id === itemId
+      ? { ...lineUnpicked(item, previous?.price), autoFilled: false }
+      : item)));
+    forgetItemCheck(itemId);
+  }
+
+  /**
    * Puts a product on a line. Picked from the list, the line takes its catalogue
    * price. Picked by the page (an exact name, `byPage`), a price already typed
    * on the line stays (#1297).
@@ -852,10 +869,12 @@ export default function InvoicesPage() {
    * that several items match. With a partly loaded catalogue and no match, the
    * server is asked once first, and nothing shows until it answers.
    */
-  async function checkTypedName(itemId: number, text: string) {
+  async function checkTypedName(itemId: number, text: string, afterPress = false) {
     const name = text.trim();
     if (!name) return;
     const stillTyped = () => itemsRef.current.some((item) => item.id === itemId && !item.productId && (item.typedName ?? '').trim() === name);
+    /* The box was left by a press: it has ended by now, and the line may have changed since. */
+    if (afterPress && !stillTyped()) return;
     let match = matchTypedItem(name, products);
     if (match.kind === 'none' && productsMayBePartial) {
       setItemChecks((current) => ({ ...current, [itemId]: { name, result: 'pending' } }));
@@ -863,7 +882,17 @@ export default function InvoicesPage() {
       if (!stillTyped()) return;
       if (found === null) { forgetItemCheck(itemId); return; }
       match = matchTypedItem(name, [...found, ...products]);
+      /* The answer came while a finger was down: show it once the press ends. */
+      if (pressInProgress()) {
+        const answered = match;
+        runAfterPress(itemId, () => { if (stillTyped()) applyTypedMatch(itemId, name, answered); });
+        return;
+      }
     }
+    applyTypedMatch(itemId, name, match);
+  }
+
+  function applyTypedMatch(itemId: number, name: string, match: TypedItemMatch<Product>) {
     if (match.kind === 'exact') {
       adoptProduct(match.product);
       pickLineProduct(itemId, match.product, true);
@@ -1219,7 +1248,7 @@ export default function InvoicesPage() {
       itemId = current[emptyIndex].id;
       /* The line keeps its quantity, discount and note. Its price is the sheet's, except on a purchase, where the typed price is the cost and stays. */
       commitItems(current.map((item, index) => (index === emptyIndex
-        ? { ...item, productId: String(product.id), unit_price: priceAfterAdd(item.unit_price, product.price, isSaleLike, Boolean(item.productId)), typedName: '', autoFilled: false }
+        ? { ...item, productId: String(product.id), unit_price: priceAfterAdd(item.unit_price, product.price, isSaleLike, Boolean(item.productId)), typedName: '', autoFilled: false, droppedPick: undefined }
         : item)));
     } else {
       itemId = lineForProduct(product).item.id;
@@ -2767,7 +2796,9 @@ export default function InvoicesPage() {
                           value={item.productId}
                           onChange={(_productId, newProduct, how) => pickLineProduct(item.id, newProduct, how === 'typed')}
                           onQueryChange={(text) => setTypedName(item.id, text)}
-                          onLeaveUnpicked={(text) => void checkTypedName(item.id, text)}
+                          onUnpick={(previous) => unpickLine(item.id, previous)}
+                          /* A press on a control below the box ends first, so the hint can't move it away (#1373). */
+                          onLeaveUnpicked={(text) => runAfterPress(item.id, () => void checkTypedName(item.id, text, true))}
                           /* "Pick one: …" is a 44px button under the box (4px gap); the list opens below it. */
                           listOffset={typedNotice?.problem.kind === 'item-ambiguous' ? 48 : 0}
                           onCreateNew={(name) => openProductCreateFromLine(name, item.id, sheetPriceFromLine(item, isSaleLike))}

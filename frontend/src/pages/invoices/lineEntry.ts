@@ -37,13 +37,15 @@ export function lineEnterAction(field: LineEnterField, index: number, lineCount:
 }
 
 /**
- * A line nobody has started: no item, price, discount, note or serial. The
- * quantity is left out, as a new line starts at 1.
+ * A line nobody has started: no item, price, discount, note or serial, and no
+ * item that was typed over (#1374). The quantity is left out, as a new line
+ * starts at 1.
  */
 export function lineIsBlank(
-  item: Pick<InvoiceFormItem, 'productId' | 'unit_price' | 'description' | 'discount_value' | 'serials'>,
+  item: Pick<InvoiceFormItem, 'productId' | 'unit_price' | 'description' | 'discount_value' | 'serials' | 'droppedPick'>,
 ): boolean {
   return !item.productId
+    && !item.droppedPick
     && item.unit_price.trim() === ''
     && item.description.trim() === ''
     && item.discount_value.trim() === ''
