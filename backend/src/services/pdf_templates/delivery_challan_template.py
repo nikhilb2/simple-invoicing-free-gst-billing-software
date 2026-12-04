@@ -18,7 +18,6 @@ from src.models.product import Product
 from src.services.gst_tax_service import to_india_date
 
 from .builders import (
-    terms_lines,
     _address_html,
     _amount_in_words_indian,
     _e,
@@ -126,7 +125,8 @@ def _build_delivery_challan_html(
     if challan.terms_text:
         terms_items = "".join(
             f'<div class="sheet__terms-item">{_e(line)}</div>'
-            for line in terms_lines(challan.terms_text)
+            for line in challan.terms_text.split("\n")
+            if line.strip()
         )
         if terms_items:
             terms_html = f"""

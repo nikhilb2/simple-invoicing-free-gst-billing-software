@@ -688,7 +688,7 @@ def thermal_challan_doc(challan, products, *, copy_label: str = "", show_sku: bo
     if challan.reference_notes:
         blocks.append(("Notes", _e(challan.reference_notes)))
     if challan.terms_text:
-        blocks.append(("Terms & conditions", "<br>".join(_e(l) for l in terms_lines(challan.terms_text))))
+        blocks.append(("Terms & conditions", _lines_html(challan.terms_text)))
     blocks.append(("Received by", "Signature:<br><br>Name:<br>Date:"))
     company_name = challan.company_name or ""
     return ThermalDoc(

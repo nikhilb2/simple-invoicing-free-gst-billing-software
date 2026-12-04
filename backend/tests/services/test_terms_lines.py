@@ -54,3 +54,24 @@ def test_the_bill_prints_one_number(monkeypatch):
         assert "1. Goods once sold will not be taken back." in html
         assert "1. 1. Goods" not in html
         assert "2. 1.5 kg free sample" in html
+
+
+def test_delivery_challan_terms_stay_exactly_as_typed(monkeypatch):
+    # The challan terms box is free text where the owner types their own numbers (#1320
+    # puts challans out of scope), so a leading "i)" or "20." must not be stripped.
+    import tests.services.test_pdf_paper as t
+
+    typed = "1. i) Return empty cylinders\n15. 20. units short are billed"
+    original = t.make_challan
+
+    def with_terms(*a, **k):
+        challan = original(*a, **k)
+        challan.terms_text = typed
+        return challan
+
+    monkeypatch.setattr(t, "make_challan", with_terms)
+    for paper in ("a4", "a5", "thermal80", "thermal58"):
+        html = t.challan_html(paper)
+        html = "\n".join(html) if isinstance(html, list) else html
+        assert "1. i) Return empty cylinders" in html, paper
+        assert "15. 20. units short are billed" in html, paper
