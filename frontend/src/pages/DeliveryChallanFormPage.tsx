@@ -41,6 +41,7 @@ import {
 import { toIsoDate } from '../utils/dateRanges';
 import formatCurrency from '../utils/formatting';
 import { resolvePlaceOfSupply, type PlaceOfSupplyChoice } from '../utils/gstStates';
+import { autoPickedPrice, priceAfterUnpick } from './invoices/typedItem';
 import type { DeliveryChallanPurpose } from '../types/api';
 
 export default function DeliveryChallanFormPage() {
@@ -370,9 +371,15 @@ export default function DeliveryChallanFormPage() {
                           id={`challan-product-${n}`}
                           products={products}
                           value={line.productId}
-                          onChange={(productId, picked) => updateLine(line.id, {
+                          // Picked by the box (Escape, or a name typed and left), a typed price stays (#1374).
+                          onChange={(productId, picked, how) => updateLine(line.id, {
                             productId,
-                            unitPrice: String(picked.price),
+                            unitPrice: how === 'typed' ? autoPickedPrice(line.unitPrice, picked.price) : String(picked.price),
+                          })}
+                          // Typed over the picked item (#1374): no item on the line, and not the old item's price.
+                          onUnpick={(previous) => updateLine(line.id, {
+                            productId: '',
+                            unitPrice: priceAfterUnpick(line.unitPrice, previous?.price),
                           })}
                           required
                         />

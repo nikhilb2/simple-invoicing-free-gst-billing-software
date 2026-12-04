@@ -24,7 +24,9 @@ from .builders import (
     invoice_cancellation_html,
 )
 from .design_parts import (
+    TextStyleTargets,
     amount_in_words,
+    bill_font,
     build_hsn_summary,
     buyer_state_code,
     invoice_date_text,
@@ -41,6 +43,7 @@ from .design_parts import (
     source_challan_text,
     state_name,
     terms_lines,
+    text_styles_css,
     totals_lines,
 )
 from .invoice_design import InvoiceDesign
@@ -61,6 +64,19 @@ MODERN_HSN_COLUMNS_INTER = [18, 22, 16, 22, 22]
 
 # The grey of Modern's small labels (.eyebrow); the page footer uses it too.
 MUTED = "#6b7280"
+
+
+def text_style_targets(accent: str) -> TextStyleTargets:
+    """Where Modern prints the parts the owner can highlight (#1307 PR 2)."""
+    return TextStyleTargets(
+        item_name=".items td.item > b",
+        description=".items .sub.desc",
+        serials=".items .sub.serials",
+        ink="#1f2937",
+        design_colour=accent,
+        # The item name's size and line height (.items td).
+        same_size="font-size: 9px; line-height: 13px;",
+    )
 
 
 def _colgroup(widths: list[float]) -> str:
@@ -379,12 +395,16 @@ def build_modern_invoice_html(
   </div>"""
 
     logo_class = "invoice-sheet--logo-centre" if design.logo_position == "centre" else "invoice-sheet--logo-left"
+    # Highlight styles and font (#1307 PR 2): nothing chosen adds nothing.
+    text_css = "".join(f"\n  {r}" for r in text_styles_css(design.text_styles, text_style_targets(accent)))
+    font = bill_font(design.text_styles)
+    footer_font = (font,) if font else ()
     return f"""<!DOCTYPE html>
 <html>
 <head>
 <meta charset="utf-8">
 <style>{_css(accent, tint, rule)}
-  {page_footer_css(inv_number, MUTED)}
+  {page_footer_css(inv_number, MUTED, *footer_font)}{text_css}
 </style>
 </head>
 <body>

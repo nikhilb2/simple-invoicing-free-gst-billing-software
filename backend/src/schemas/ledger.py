@@ -1,4 +1,5 @@
 from datetime import date, datetime
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -8,6 +9,11 @@ from src.core.validation import normalize_gstin, normalize_gstin_format, normali
 # Opening balances are stored as signed NUMERIC(10, 2) payment amounts.
 # Half a paisa below the limit already rounds up to an unrepresentable value.
 _OPENING_BALANCE_LIMIT = MONEY_LIMIT - 0.005
+
+
+def stored_opening_balance(opening_balance: float) -> Decimal:
+    """The opening balance as the Numeric(10, 2) column will hold it, so "zero" is judged after rounding (#1366)."""
+    return Decimal(str(opening_balance)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
 class LedgerCreate(BaseModel):

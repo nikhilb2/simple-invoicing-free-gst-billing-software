@@ -25,7 +25,8 @@ import { GSTIN_LENGTH, gstinError, normalizeGstinInput } from '../utils/gstin';
 import FirstBusinessSetup from '../components/FirstBusinessSetup';
 import InvoiceDesignCard from '../components/InvoiceDesignCard';
 import InvoiceDesignPreview from '../components/InvoiceDesignPreview';
-import { invoiceDesignFromProfile, invoiceDesignPreviewParams, isInvoiceDesignDirty } from '../utils/invoiceDesign';
+import { invoiceDesignFromProfile, invoiceDesignSaveBody, isInvoiceDesignDirty } from '../utils/invoiceDesign';
+import InvoiceTextStylesSection from '../components/InvoiceTextStylesSection';
 import { adoptCompanyId } from '../lib/pageCompany';
 
 // ---------------------------------------------------------------------------
@@ -921,7 +922,7 @@ export default function CompanyPage() {
     setError('');
     setSuccess('');
     try {
-      const response = await api.put<CompanyProfile>('/company/invoice-design', invoiceDesignPreviewParams(designChoice));
+      const response = await api.put<CompanyProfile>('/company/invoice-design', invoiceDesignSaveBody(designChoice));
       const saved = invoiceDesignFromProfile(response.data);
       setDesignChoice(saved);
       savedDesignRef.current = saved;
@@ -1318,6 +1319,14 @@ export default function CompanyPage() {
             dirty={isInvoiceDesignDirty(designChoice, savedDesign)}
             onPreview={() => setDesignPreviewOpen(true)}
             onSave={() => { void saveInvoiceDesign(); }}
+            textStyles={(
+              <InvoiceTextStylesSection
+                design={designChoice.invoice_design}
+                accent={designChoice.invoice_accent}
+                value={designChoice.invoice_text_styles}
+                onChange={(next) => setDesignChoice((current) => ({ ...current, invoice_text_styles: next }))}
+              />
+            )}
           />
         </section>
       )}
