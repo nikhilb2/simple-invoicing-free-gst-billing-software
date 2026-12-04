@@ -12,6 +12,7 @@ from src.core.validation import GST_STATE_NAMES
 from src.models.invoice import Invoice, InvoiceItem
 from src.models.product import Product
 
+from .builders import terms_lines as printed_terms_lines
 from .builders import (
     _amount_in_words_indian,
     _e,
@@ -451,7 +452,8 @@ def multiline_html(text: str | None) -> str:
 
 
 def terms_lines(invoice: Invoice) -> list[str]:
-    return [line for line in (invoice.company_terms_text or "").split("\n") if line.strip()]
+    """The terms as the bill prints them: one number per term, like the Standard layout."""
+    return printed_terms_lines(invoice.company_terms_text)
 
 
 def source_challan_text(invoice: Invoice) -> str:

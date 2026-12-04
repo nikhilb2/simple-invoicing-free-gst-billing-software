@@ -220,6 +220,19 @@ def test_new_designs_use_rule48_labels_and_today_keeps_its_own(design):
 
 
 @pytest.mark.parametrize("design", [MODERN, CLASSIC])
+def test_a_term_typed_with_its_own_number_prints_one_number(design):
+    # The app numbers each saved term, so an owner who typed "1. Goods ..." saved "1. 1. Goods ...".
+    # The Standard layout prints one number; Modern and Classic read the terms through a second helper.
+    invoice = make_invoice(2)
+    invoice.company_terms_text = "1. 1. Goods once sold will not be taken back.\n2. 2) Payment is due in 15 days."
+    html = _build_invoice_html(invoice, _products(), _accounts(), design=design)
+    assert "Goods once sold will not be taken back." in html
+    assert "1. 1. Goods" not in html and "2. 2) Payment" not in html
+    assert "1. Goods once sold will not be taken back." in html
+    assert "2. Payment is due in 15 days." in html
+
+
+@pytest.mark.parametrize("design", [MODERN, CLASSIC])
 def test_reverse_charge_is_a_fixed_no(design):
     html = _build_invoice_html(make_invoice(2), _products(), [], design=design)
     assert re.search(r"Reverse [Cc]harge</(p|span)>\s*<(div|span) class=\"v\">No<", html)
