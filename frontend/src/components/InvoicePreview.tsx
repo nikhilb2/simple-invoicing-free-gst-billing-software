@@ -386,7 +386,7 @@ export default function InvoicePreview({ invoice, onClose, onError, onSuccess, o
           resourceId={invoice.id}
           label={`${documentNoun} ${invoiceLabel}`}
           messageLead={`${documentNoun} ${invoiceLabel}${invoice.company_name ? ` from ${invoice.company_name}` : ''} — ${formatCurrency(invoice.total_amount, invoice.company_currency_code || 'INR')}`}
-          phone={invoice.ledger_phone}
+          phone={invoice.ledger?.phone_number}
           onClose={() => setShowShareModal(false)}
         />
       )}
