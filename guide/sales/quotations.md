@@ -32,7 +32,7 @@ Click a number to open its preview, where you can **Share**, **Print** or **Down
 | **Accepted** | The customer agreed. | Edit, Convert, Reopen, Duplicate, Share, Cancel |
 | **Declined** | The customer said no. | Reopen, Duplicate, Share, Cancel |
 | **Expired** | Open or accepted, past **Valid until**. | You can still edit it to extend, or convert it. |
-| **Converted** | An invoice was made from it. | Duplicate, Share |
+| **Converted** | An invoice was made from it. Restoring that invoice after cancelling it brings this status back. | Duplicate, Share |
 | **Cancelled** | Withdrawn. It keeps its number. | Duplicate |
 
 You can add a note when you change status, such as "PO 123 by email". If you edit an accepted quotation, it stays accepted, so reopen it first if the customer needs to agree to the changes.
@@ -57,3 +57,4 @@ Good to know:
 - A quotation can only have one live invoice.
 - If you quote 10 and invoice 6, the remaining 4 do not stay open on the quotation.
 - If you cancel the invoice, the quotation returns to Open or Accepted.
+- If you restore the cancelled invoice, the quotation is marked Converted again, even if you cancelled it in the meantime. A share link you did not revoke works again; a revoked link stays revoked. None of this happens if the customer was deleted: that quotation stays Cancelled and the invoice still restores.

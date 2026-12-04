@@ -53,14 +53,14 @@ Tick **Advanced options** to see these extra fields. The app remembers whether i
 
 | Option | Notes |
 |---|---|
-| **Due date** | **No due date**, **Choose exact date**, or **Set days from invoice date**. |
+| **Due date** | **Due on the invoice date**, **Choose exact date**, or **Set days from invoice date**. |
 | **Supplier Invoice #** | Purchases. The number on the supplier's bill, which you can search for later. |
 | **Reference Notes** | A PO number or customer reference. |
 | **Shipping address same as billing address** | Untick to choose a saved address or enter a new one, which is saved to the ledger. |
 | **Apply round off** | Rounds the final total to the nearest rupee. |
 
-::: warning "No due date" still gives a due date
-Choosing **No due date** saves the invoice date as the due date. An unpaid invoice then shows as overdue from the next day. If you give credit, use **Set days from invoice date**, for example 30 days.
+::: tip
+An unpaid bill due on its invoice date shows as overdue from the next day. If you give credit, use **Set days from invoice date**, for example 30 days.
 :::
 
 Your browser remembers these for the next invoice: **Price already includes GST**, **Apply round off**, your due-date choice and days, and the bill discount type (**%** or **Flat**).

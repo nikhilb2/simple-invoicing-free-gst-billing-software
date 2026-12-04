@@ -70,3 +70,50 @@ describe('lastStep', () => {
     expect(useFirstInvoiceTourStore.getState().lastStep).toBe(1);
   });
 });
+
+describe('lastStep across a reload', () => {
+  const facts = {
+    ledgerCount: 1, productCount: 0, ledgerChosen: false, productChosen: false, isSales: true,
+    stockShortage: false, ledgerFormOpen: false, productFormOpen: false, stockFormOpen: false,
+  };
+
+  async function reloaded() {
+    vi.resetModules();
+    return (await import('./useFirstInvoiceTourStore')).useFirstInvoiceTourStore;
+  }
+
+  // The tests run in node, which has no sessionStorage.
+  beforeEach(() => {
+    const data = new Map<string, string>();
+    vi.stubGlobal('sessionStorage', {
+      getItem: (k: string) => data.get(k) ?? null,
+      setItem: (k: string, v: string) => void data.set(k, v),
+      removeItem: (k: string) => void data.delete(k),
+      clear: () => data.clear(),
+    });
+  });
+
+  it('keeps the step the tab was on when the page reloads', async () => {
+    useFirstInvoiceTourStore.getState().start();
+    useFirstInvoiceTourStore.getState().report(facts);
+    const step = useFirstInvoiceTourStore.getState().lastStep;
+    expect(step).toBeGreaterThan(1);
+    expect((await reloaded()).getState()).toMatchObject({ phase: 'running', lastStep: step });
+  });
+
+  it('falls back to step 1 for another owner or a bad saved step', async () => {
+    sessionStorage.setItem('first_invoice_tour_running_for', 'owner@example.invalid');
+    sessionStorage.setItem('first_invoice_tour_last_step', JSON.stringify({ owner: 'other@example.invalid', step: 3 }));
+    expect((await reloaded()).getState().lastStep).toBe(1);
+    sessionStorage.setItem('first_invoice_tour_last_step', JSON.stringify({ owner: 'owner@example.invalid', step: 9 }));
+    expect((await reloaded()).getState().lastStep).toBe(1);
+  });
+
+  it('forgets the step when the walkthrough is exited', async () => {
+    useFirstInvoiceTourStore.getState().start();
+    useFirstInvoiceTourStore.getState().report(facts);
+    useFirstInvoiceTourStore.getState().exit();
+    expect(sessionStorage.getItem('first_invoice_tour_last_step')).toBeNull();
+    expect((await reloaded()).getState()).toMatchObject({ phase: 'idle', lastStep: 1 });
+  });
+});

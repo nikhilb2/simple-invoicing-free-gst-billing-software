@@ -49,9 +49,12 @@ export default defineConfig({
       // claimed the app's own /api-keys route, so loading or refreshing that
       // page in dev returned the backend's {"detail":"Not Found"} JSON instead
       // of the page.
+      //
+      // changeOrigin stays off so the backend sees the browser's Host, as it does
+      // behind nginx. It builds share links from that header.
       '^/api/': {
         target: process.env.API_PROXY_TARGET || 'http://localhost:8000',
-        changeOrigin: true,
+        changeOrigin: false,
       },
       // The MCP endpoint and the OAuth discovery documents must be reachable on
       // the same origin as the app, so a single tunnel (cloudflared/ngrok) at
@@ -69,7 +72,7 @@ export default defineConfig({
       // routes this same prefix.
       '^/s/': {
         target: process.env.API_PROXY_TARGET || 'http://localhost:8000',
-        changeOrigin: true,
+        changeOrigin: false,
       },
       '^/\\.well-known/': {
         target: process.env.API_PROXY_TARGET || 'http://localhost:8000',

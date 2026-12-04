@@ -75,6 +75,82 @@ export function autoPickedPrice(linePrice: string, productPrice: number | string
 }
 
 /**
+ * The price a line has after "Add … as a new item" saved the item and it was
+ * placed on the line. On a sales bill, quotation or proforma it is the sheet's
+ * selling price. On a purchase the typed price is the cost, so it stays; the
+ * sheet's selling price only fills an empty one. A line that already held another item
+ * (the name was typed over it) has that item's price, not a typed cost, so the
+ * new item takes the sheet's price.
+ */
+export function priceAfterAdd(linePrice: string, productPrice: number | string, saleLike: boolean, lineHadItem = false): string {
+  return saleLike ? String(productPrice) : autoPickedPrice(lineHadItem ? '' : linePrice, productPrice);
+}
+
+/**
+ * The item a line held before its name was typed over (#1374), with that item's
+ * serials. While it is set the line counts as started, so a save never drops it
+ * unsaid; the serials come back if the same item returns to the line.
+ */
+export type DroppedPick = { productId: string; serials: string[] };
+
+/**
+ * What putting an item on a line does to a pick that was dropped from it
+ * (#1374): the same item gets its serials back; any item clears the memory.
+ * Another item keeps the line's serials, which are none after the drop.
+ */
+export function pickReturned(line: { droppedPick?: DroppedPick }, productId: string): { droppedPick?: DroppedPick; serials?: string[] } {
+  if (!line.droppedPick) return {};
+  return line.droppedPick.productId === productId
+    ? { droppedPick: undefined, serials: line.droppedPick.serials }
+    : { droppedPick: undefined };
+}
+
+/**
+ * The line after a product is put on it. Picked from the list (`byPage` false)
+ * the line takes the item's price; picked by the page, a price already typed stays.
+ */
+export function linePickedWith<L extends { unit_price: string; droppedPick?: DroppedPick }>(line: L, product: { id: number; price: number | string }, byPage: boolean) {
+  return {
+    ...line,
+    productId: String(product.id),
+    unit_price: byPage ? autoPickedPrice(line.unit_price, product.price) : String(product.price),
+    typedName: '',
+    autoFilled: false,
+    ...pickReturned(line, String(product.id)),
+  };
+}
+
+/**
+ * The price a line keeps when the name was typed over its picked item (#1374).
+ * A price still equal to that item's catalogue price came from the pick, so it
+ * goes: the new name is never billed at the old item's price. A price the
+ * person typed or changed stays, and so does any price when the old item isn't
+ * known (null: a saved line's item past the loaded products), as it was saved.
+ */
+export function priceAfterUnpick(linePrice: string, previousPrice: number | string | null | undefined): string {
+  if (previousPrice === null || previousPrice === undefined) return linePrice;
+  const typed = linePrice.trim();
+  if (!typed) return '';
+  const same = Number(typed) === Number(previousPrice) || typed === String(previousPrice);
+  return same ? '' : linePrice;
+}
+
+/**
+ * The line after the name in its item box was typed over the picked item
+ * (#1374): no item, not the old item's catalogue price, no serials. The item
+ * and its serials are kept in `droppedPick`, for Escape or the same name typed back.
+ */
+export function lineUnpicked<L extends { productId: string; unit_price: string; serials: string[] }>(line: L, previousPrice: number | string | null | undefined): L & { droppedPick: DroppedPick } {
+  return {
+    ...line,
+    productId: '',
+    unit_price: priceAfterUnpick(line.unit_price, previousPrice),
+    serials: [],
+    droppedPick: { productId: line.productId, serials: line.serials },
+  };
+}
+
+/**
  * The price the add-item sheet starts with when it is opened from a line. Only
  * on sales bills, quotations and proformas: on a purchase the line's price is
  * the cost, not the selling price. Never a price that came with an item picked
@@ -84,7 +160,7 @@ export function sheetPriceFromLine(line: { productId: string; unit_price: string
   return saleLike && !line.productId ? line.unit_price : '';
 }
 
-type TypedLine = { id: number; productId: string; typedName?: string; unit_price: string; autoFilled?: boolean };
+type TypedLine = { id: number; productId: string; typedName?: string; unit_price: string; autoFilled?: boolean; droppedPick?: DroppedPick };
 
 /**
  * After an item is saved from one line, the other lines still holding a typed
@@ -106,7 +182,7 @@ export function recheckTypedLines<L extends TypedLine, P extends { id: number; n
     if (result.kind === 'exact') {
       picked.push(line.id);
       delete nextChecks[line.id];
-      return { ...line, productId: String(result.product.id), unit_price: autoPickedPrice(line.unit_price, result.product.price), typedName: '', autoFilled: false };
+      return linePickedWith(line, result.product, true);
     }
     if (nextChecks[line.id] && result.kind === 'several') nextChecks[line.id] = { name, result: 'several', count: result.count };
     return line;

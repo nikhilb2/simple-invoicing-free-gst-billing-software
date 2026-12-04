@@ -102,8 +102,12 @@ export function resolveDueDate(input: {
   return addDaysToIsoDate(input.invoiceDate, parsedDays) || undefined;
 }
 
-export function createDueDateFormState(dueDate?: string | null): DueDateFormState {
-  if (!dueDate) {
+/**
+ * The form state for a saved due date. 'none' saves the invoice date as the due
+ * date, so a bill due on its invoice date opens on 'none' and keeps following it.
+ */
+export function createDueDateFormState(dueDate?: string | null, invoiceDate?: string | null): DueDateFormState {
+  if (!dueDate || dueDate.slice(0, 10) === invoiceDate?.slice(0, 10)) {
     return {
       mode: 'none',
       exactDate: '',

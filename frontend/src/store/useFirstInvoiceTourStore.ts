@@ -6,6 +6,28 @@ import { useAuthStore } from './useAuthStore';
 /** Keeps a running walkthrough alive through a page reload in this tab. Whose it is stops it following a sign-out. */
 const RUNNING_KEY = 'first_invoice_tour_running_for';
 
+/** The step the walkthrough was last on, with whose it is, so a reload on another page still says the right step. */
+const STEP_KEY = 'first_invoice_tour_last_step';
+
+function readLastStep(owner: string | null): number {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(STEP_KEY) ?? 'null');
+    if (owner && saved?.owner === owner && [1, 2, 3].includes(saved.step)) return saved.step;
+  } catch {
+    /* Falls back to step 1, as before. */
+  }
+  return 1;
+}
+
+function writeLastStep(owner: string | null, step: number | null): void {
+  try {
+    if (owner && step) sessionStorage.setItem(STEP_KEY, JSON.stringify({ owner, step }));
+    else sessionStorage.removeItem(STEP_KEY);
+  } catch {
+    /* A reload then shows step 1, which is not worth breaking anything over. */
+  }
+}
+
 function readRunningFor(): string | null {
   try {
     return sessionStorage.getItem(RUNNING_KEY);
@@ -58,16 +80,18 @@ export const useFirstInvoiceTourStore = create<TourState>((set, get) => ({
   phase: runningFor ? 'running' : 'idle',
   owner: runningFor,
   facts: null,
-  lastStep: 1,
+  lastStep: readLastStep(runningFor),
 
   start: () => {
     const owner = useAuthStore.getState().userEmail;
     writeRunningFor(owner);
+    writeLastStep(owner, 1);
     set({ phase: 'running', owner, lastStep: 1 });
   },
 
   exit: () => {
     writeRunningFor(null);
+    writeLastStep(null, null);
     set({ phase: 'idle', owner: null });
     recordTourAnswer('skipped');
   },
@@ -75,11 +99,23 @@ export const useFirstInvoiceTourStore = create<TourState>((set, get) => ({
   invoiceCreated: () => {
     if (get().phase !== 'running') return;
     writeRunningFor(null);
+    writeLastStep(null, null);
     set({ phase: 'done' });
     recordTourAnswer('completed');
   },
 
-  close: () => set({ phase: 'idle', owner: null }),
+  close: () => {
+    writeLastStep(null, null);
+    set({ phase: 'idle', owner: null });
+  },
 
-  report: (facts) => set(facts ? { facts, lastStep: guideFor(facts).step } : { facts }),
+  report: (facts) => {
+    if (!facts) {
+      set({ facts });
+      return;
+    }
+    const step = guideFor(facts).step;
+    writeLastStep(get().owner, step);
+    set({ facts, lastStep: step });
+  },
 }));

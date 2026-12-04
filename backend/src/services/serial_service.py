@@ -34,6 +34,9 @@ from src.services.inventory_service import InventoryManager
 
 logger = logging.getLogger(__name__)
 
+# The width of product_serials.serial_number.
+MAX_SERIAL_LENGTH = ProductSerial.serial_number.type.length
+
 
 class SerialManager:
     """Centralises all serial-number operations for invoices."""
@@ -54,11 +57,25 @@ class SerialManager:
         """
         return " ".join((code or "").split())
 
+    @staticmethod
+    def _checked_length(codes: list[str]) -> list[str]:
+        """Refuse a serial longer than the column holds, instead of failing at flush with a 500."""
+        for code in codes:
+            if len(code) > MAX_SERIAL_LENGTH:
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        f"Serial {code[:20]}... is {len(code)} characters long; "
+                        f"a serial number can be at most {MAX_SERIAL_LENGTH} characters"
+                    ),
+                )
+        return codes
+
     @classmethod
     def _codes_for(cls, item_schema) -> list[str]:
         """Normalized, blank-free serial numbers carried by a line-item schema."""
         raw = getattr(item_schema, "serial_numbers", None) or []
-        return [code for code in (cls.normalize(value) for value in raw) if code]
+        return cls._checked_length([code for code in (cls.normalize(value) for value in raw) if code])
 
     # ------------------------------------------------------------------
     # Row-level lookups
@@ -507,8 +524,13 @@ class SerialManager:
                     invoice_id=invoice.id,
                 )
 
-    def reverse_invoice_serials(self, invoice: Invoice) -> None:
+    def reverse_invoice_serials(self, invoice: Invoice) -> dict[int, int]:
         """Undo the serial effect of *invoice*.  Used when cancelling.
+
+        Returns ``{product_id: units}`` for a purchase: the units this cancel took
+        out of stock. The stock to remove is that count, not the billed quantity,
+        because a unit already written off is no longer in stock to remove (#1353).
+        A sale returns ``{}``.
 
         A cancelled purchase voids the units it brought in, and refuses outright
         if any of them has already gone out to a customer.  A cancelled sale
@@ -529,8 +551,9 @@ class SerialManager:
                 action="cancel it",
             )
         rows = self._invoice_rows(invoice, include_void=False)
+        removed: dict[int, int] = {}
         if not rows:
-            return
+            return removed
 
         if invoice.voucher_type == "purchase":
             for row in rows:
@@ -552,14 +575,23 @@ class SerialManager:
                     )
             for row in rows:
                 row.status = STATUS_VOID
+                # Remembered so restore revives these units and not one that was
+                # written off or returned before the cancel (#1353).
+                row.voided_by_cancel = True
+                removed[row.product_id] = removed.get(row.product_id, 0) + 1
         else:
             for row in rows:
                 if row.status == STATUS_SOLD:
                     row.status = STATUS_IN_STOCK
         self.db.flush()
+        return removed
 
-    def restore_invoice_serials(self, invoice: Invoice, *, company_id: int) -> None:
-        """Re-apply the serial effect of a previously-cancelled *invoice*."""
+    def restore_invoice_serials(self, invoice: Invoice, *, company_id: int) -> dict[int, int]:
+        """Re-apply the serial effect of a previously-cancelled *invoice*.
+
+        Returns ``{product_id: units}`` for a purchase: the units brought back into
+        stock, which is the stock to add (#1353). A sale returns ``{}``.
+        """
         logger.info(
             "serials: restoring invoice_id=%s company_id=%s",
             invoice.id,
@@ -569,8 +601,9 @@ class SerialManager:
             voided = [
                 row
                 for row in self._invoice_rows(invoice, include_void=True)
-                if row.status == STATUS_VOID
+                if row.status == STATUS_VOID and row.voided_by_cancel
             ]
+            revived: dict[int, int] = {}
             for row in voided:
                 clash = self._live_row(row.serial_number, company_id)
                 if clash is not None:
@@ -586,10 +619,12 @@ class SerialManager:
                         detail=f"{detail}. Remove it there before restoring this purchase",
                     )
                 row.status = STATUS_IN_STOCK
+                row.voided_by_cancel = False
+                revived[row.product_id] = revived.get(row.product_id, 0) + 1
                 # Flush per row so the partial unique index sees each one before
                 # the next is checked.
                 self.db.flush()
-            return
+            return revived
 
         self._require_unserialed_lines(
             invoice,
@@ -598,6 +633,7 @@ class SerialManager:
             action="restore this invoice",
         )
         unserialed = self.unserialed_products(invoice)
+        billed = self.billed_serials(invoice)
         available: dict[int, list[ProductSerial]] = {}
         for row in self._invoice_rows(invoice, include_void=False):
             if row.status == STATUS_IN_STOCK:
@@ -610,6 +646,13 @@ class SerialManager:
             product = self._get_product(
                 item.product_id, company_id, f"restoring invoice {invoice.id}"
             )
+            if item.product_id in billed:
+                self._restore_billed(
+                    invoice, product, billed[item.product_id], item.quantity, company_id=company_id
+                )
+                continue
+            # No record on the line (saved before #1302): the rows still linked to
+            # the invoice are its units.
             rows = available.get(item.product_id, [])
             if not product.track_serials:
                 # Tracking was switched off since. The units cancel left linked are
@@ -633,6 +676,70 @@ class SerialManager:
                 row.status = STATUS_SOLD
                 row.sales_invoice_id = invoice.id
         self.db.flush()
+        return {}
+
+    def _restore_billed(
+        self,
+        invoice: Invoice,
+        product: Product,
+        codes: list[str],
+        quantity,
+        *,
+        company_id: int,
+    ) -> None:
+        """Send the units a restored sale line recorded back out on it (#1302).
+
+        The codes come from the line, not from the units' link, which a later
+        sale of the same unit takes over. Each unit must be back on the shelf; one
+        sold on a live invoice is refused, naming it. Once tracking is switched off
+        no sale can take a unit, so only the ones still on the shelf go out (#1068).
+        """
+        rows = self._live_rows(codes, company_id)
+        taken: list[ProductSerial] = []
+        for code in codes:
+            row = rows.get(code.upper())
+            if row is not None and row.product_id == product.id and (
+                row.status == STATUS_IN_STOCK or row.sales_invoice_id == invoice.id
+            ):
+                taken.append(row)
+                continue
+            if not product.track_serials:
+                continue
+            if row is not None and row.product_id == product.id and row.status == STATUS_SOLD:
+                sold_on = self._invoice_number(row.sales_invoice_id) or "another invoice"
+                logger.warning(
+                    "serials: refusing to restore invoice_id=%s — %s is sold on invoice_id=%s",
+                    invoice.id,
+                    code,
+                    row.sales_invoice_id,
+                )
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        f"Serial {code} from this invoice has since been sold on {sold_on}. "
+                        "Cancel that sale, or take the serial off it, before restoring this invoice"
+                    ),
+                )
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Serial {code} from this invoice is no longer in stock, "
+                    "so the invoice cannot be restored"
+                ),
+            )
+        required = int(Decimal(str(quantity)))
+        if product.track_serials and len(taken) < required:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"{product.name} no longer has the {required} serial "
+                    f"number{'' if required == 1 else 's'} it was invoiced "
+                    "with — they have gone out on another invoice"
+                ),
+            )
+        for row in taken:
+            row.status = STATUS_SOLD
+            row.sales_invoice_id = invoice.id
 
     # ------------------------------------------------------------------
     # Lines saved before tracking was switched on (#1068)
@@ -651,10 +758,13 @@ class SerialManager:
             item.product_id for item in invoice.items if item.serials_applied is False
         } - carried
 
-    def linked_products(self, invoice: Invoice) -> set[int]:
-        """Products with live serial rows on *invoice*: the lines that carry serials."""
+    def linked_serials(self, invoice: Invoice) -> dict[int, list[str]]:
+        """``{product_id: [serial_number]}`` of the live serial rows on *invoice*.
+
+        Its keys are the products whose lines carry serials.
+        """
         rows = (
-            self.db.query(ProductSerial.product_id)
+            self.db.query(ProductSerial.product_id, ProductSerial.serial_number)
             .filter(
                 or_(
                     ProductSerial.purchase_invoice_id == invoice.id,
@@ -662,9 +772,27 @@ class SerialManager:
                 ),
                 ProductSerial.status != STATUS_VOID,
             )
-            .distinct()
+            .order_by(ProductSerial.id.asc())
         )
-        return {product_id for (product_id,) in rows}
+        linked: dict[int, list[str]] = {}
+        for product_id, serial_number in rows:
+            linked.setdefault(product_id, []).append(serial_number)
+        return linked
+
+    @staticmethod
+    def billed_serials(invoice: Invoice) -> dict[int, list[str]]:
+        """``{product_id: [serial_number]}`` recorded on *invoice*'s sale lines (#1302).
+
+        Only lines with a record; a product without one is left to the linked
+        serial rows. Purchases record none: nothing takes their link away.
+        """
+        if invoice.voucher_type == "purchase":
+            return {}
+        billed: dict[int, list[str]] = {}
+        for item in invoice.items or []:
+            if item.billed_serials is not None:
+                billed.setdefault(item.product_id, list(item.billed_serials))
+        return billed
 
     @staticmethod
     def untracked_line_error(
@@ -822,12 +950,22 @@ class SerialManager:
             .all()
         )
 
+        # A sale line's own record wins over the rows: a cancelled sale's units
+        # may have gone out on another invoice since, which took their link (#1302).
+        billed = {invoice.id: self.billed_serials(invoice) for invoice in invoices if invoice.id in wanted}
+
         result: dict[int, dict[int, list[str]]] = {}
         for row in rows:
             for invoice_id in {row.purchase_invoice_id, row.sales_invoice_id} & wanted:
+                if row.product_id in billed.get(invoice_id, {}):
+                    continue
                 result.setdefault(invoice_id, {}).setdefault(
                     row.product_id, []
                 ).append(row.serial_number)
+        for invoice_id, by_product in billed.items():
+            for product_id, codes in by_product.items():
+                if codes:
+                    result.setdefault(invoice_id, {})[product_id] = codes
         return result
 
     def has_marked_units(self, *, product_id: int, company_id: int | None, note: str) -> bool:
@@ -849,7 +987,7 @@ class SerialManager:
     @classmethod
     def normalize_codes(cls, values: list[str] | None) -> list[str]:
         """Normalized, blank-free serial numbers from a raw payload list."""
-        return [code for code in (cls.normalize(value) for value in values or []) if code]
+        return cls._checked_length([code for code in (cls.normalize(value) for value in values or []) if code])
 
     def _require_no_duplicates(self, codes: list[str]) -> None:
         """Reject a code listed twice in the same request.

@@ -44,9 +44,10 @@ describe('VoucherTypeSelect', () => {
     expect(html.indexOf('<select')).toBeLessThan(html.indexOf('field-hint'));
   });
 
-  it('is today\'s dropdown, without the hint, otherwise', () => {
+  it('is today\'s dropdown, labelled Bill type, without the hint, otherwise', () => {
     const html = render(false);
-    expect(html).toContain('Voucher type');
+    expect(html).toContain('>Bill type</label>');
+    expect(html).not.toContain('Voucher type');
     expect(html).not.toContain('field-hint');
   });
 });

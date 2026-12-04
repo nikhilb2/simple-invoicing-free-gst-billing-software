@@ -3,13 +3,13 @@ import csv
 import logging
 import re
 from dataclasses import dataclass
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from io import BytesIO, StringIO
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
-from sqlalchemy import case, func, or_
+from sqlalchemy import and_, case, func, not_, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
@@ -45,7 +45,7 @@ from src.services.invoice_payments import auto_allocate_outstanding_invoices, bu
 # _build_statement_html is re-exported for src.api.routes.email, which imports it
 # from here; the statement PDF itself is now rendered by src.services.share_documents.
 from src.services.pdf_templates import _build_day_book_html, _build_statement_html  # noqa: F401
-from src.services.pdf_templates.builders import _e
+from src.services.pdf_templates.builders import _e, _fmt_rate
 from src.services.share_documents import get_ledger as get_shared_ledger, render_statement_pdf
 from src.services.gst_tax_service import b2cl_limit, gstr1_section, india_now, invoice_filing_pos, is_b2cl_invoice, is_interstate_pos, needs_place_of_supply
 from src.services.uqc import hsn_uqc
@@ -336,6 +336,9 @@ def _build_day_book_data(
       .options(joinedload(Payment.account))
       .filter(Payment.date >= period_start)
       .filter(Payment.date <= period_end)
+      # An opening balance is a carried-forward amount, not a transaction of the
+      # day, so it stays out of the Day Book rows and totals (#1365).
+      .filter(Payment.voucher_type != "opening_balance")
       .order_by(Payment.date.asc(), Payment.id.asc())
       .all()
     )
@@ -418,6 +421,15 @@ def _build_ledger_statement_data(
 ) -> LedgerStatementData:
     period_start = datetime.combine(from_date, time.min)
     period_end = datetime.combine(to_date, time.max)
+    # The opening balance voucher sits at the start of the financial year. When a
+    # statement starts that very day the voucher is the statement's opening, not
+    # a period debit or credit, so it is counted with the earlier entries (#1315).
+    first_day_end = period_start + timedelta(days=1)
+    is_opening_on_first_day = and_(
+        Payment.voucher_type == "opening_balance",
+        Payment.date >= period_start,
+        Payment.date < first_day_end,
+    )
 
     opening_totals = (
         _active_invoices_query(db, company_id=company_id)
@@ -439,7 +451,7 @@ def _build_ledger_statement_data(
         func.coalesce(func.sum(case((((Payment.voucher_type == "opening_balance") & (Payment.amount < 0)), -Payment.amount), else_=0)), 0),
         )
         .filter(Payment.ledger_id == ledger.id)
-        .filter(Payment.date < period_start)
+        .filter(or_(Payment.date < period_start, is_opening_on_first_day))
         .one()
     )
 
@@ -474,6 +486,7 @@ def _build_ledger_statement_data(
         .filter(Payment.ledger_id == ledger.id)
         .filter(Payment.date >= period_start)
         .filter(Payment.date <= period_end)
+        .filter(not_(is_opening_on_first_day))
         .order_by(Payment.date.asc(), Payment.id.asc())
         .all()
     )
@@ -1239,6 +1252,7 @@ def update_ledger(
     company_id = getattr(active_company, "id", None)
     ledger = _get_ledger_or_404(db, ledger_id, company_id)
 
+    sent = payload.model_fields_set
     gst = payload.gst
     if gst:
         gst_owner_query = db.query(Ledger).filter(
@@ -1255,21 +1269,30 @@ def update_ledger(
     # what is saved; an explicit blank or null clears it.
     if "address" in payload.model_fields_set:
         ledger.address = payload.address
-    ledger.gst = gst
-    ledger.pan = payload.pan
-    ledger.party_type = payload.party_type
+    # Like address and phone: a field left out of the request keeps what is
+    # saved, so an API client or AI assistant that sends only the changed field
+    # does not wipe the GSTIN, PAN, email or bank details (#1348). An explicit
+    # null or "" still clears it.
+    if "gst" in sent:
+        ledger.gst = gst
+    if "pan" in sent:
+        ledger.pan = payload.pan
+    if "party_type" in sent:
+        ledger.party_type = payload.party_type
     if payload.tcs_declaration_received is not None:
         ledger.tcs_declaration_received = payload.tcs_declaration_received
     if "phone_number" in payload.model_fields_set:
         ledger.phone_number = payload.phone_number
-    ledger.email = payload.email.strip() if payload.email else None
-    ledger.website = payload.website.strip() if payload.website else None
-    ledger.bank_name = payload.bank_name.strip() if payload.bank_name else None
-    ledger.branch_name = payload.branch_name.strip() if payload.branch_name else None
-    ledger.account_name = payload.account_name.strip() if payload.account_name else None
-    ledger.account_number = payload.account_number.strip() if payload.account_number else None
-    ledger.ifsc_code = payload.ifsc_code.strip().upper() if payload.ifsc_code else None
-    _sync_opening_balance(db, ledger.id, payload.opening_balance, current_user.id, company_id=company_id)
+    for field in ("email", "website", "bank_name", "branch_name", "account_name", "account_number"):
+        if field in sent:
+            value = getattr(payload, field)
+            setattr(ledger, field, value.strip() if value else None)
+    if "ifsc_code" in sent:
+        ledger.ifsc_code = payload.ifsc_code.strip().upper() if payload.ifsc_code else None
+    # A client that does not send the field keeps the stored opening balance; an explicit
+    # null or 0 still removes it.
+    if "opening_balance" in payload.model_fields_set:
+      _sync_opening_balance(db, ledger.id, payload.opening_balance, current_user.id, company_id=company_id)
 
     try:
       db.commit()
@@ -1959,7 +1982,7 @@ def _build_tax_ledger_pdf_html(
             <td>{_e(entry.reference_number)}</td>
             <td class="party">{_e(entry.ledger_name)}</td>
             <td>{_e(entry.ledger_gst or '')}</td>
-            <td>{entry.gst_rate:.0f}%</td>
+            <td>{_fmt_rate(entry.gst_rate)}%</td>
             <td style="text-align:right">₹{entry.taxable_amount:,.2f}</td>
             <td style="text-align:right">₹{cgst:,.2f}</td>
             <td style="text-align:right">₹{sgst:,.2f}</td>

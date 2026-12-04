@@ -34,7 +34,7 @@ Check the [Place of supply](../sales/invoices#how-gst-is-split). An unregistered
 You have less stock than the invoice needs. Click **Add stock for** *your product* below the message, which keeps the invoice filled in. Or record the purchase or [adjust the stock](../catalogue/products#adjust-stock).
 
 **An invoice shows as overdue the day after I made it.**
-It has no real credit period, because **No due date** saves the invoice date as the due date. [Edit it](../sales/invoices#edit-pencil) and set the days under **Advanced options**.
+It has no credit period, because it is **Due on the invoice date**. [Edit it](../sales/invoices#edit-pencil) and set the days under **Advanced options**.
 
 **I cannot find an invoice.**
 The [Invoice Feed](../sales/invoice-feed) only shows the active financial year and leaves out cancelled invoices. Under **Filters**, tick **Search all FY** and **Show cancelled**.
@@ -93,7 +93,7 @@ Check [Email History](../settings/email#email-history). The dialog simply closes
 ## Choosing software
 
 **How does Simple Invoicing compare with Vyapar, myBillBook, Zoho and Tally?**
-See [Free GST billing software compared](./free-billing-software-comparison). If you use Tally today, see [Free Tally alternative](./tally-alternative).
+See [Free GST billing software compared](./free-billing-software-comparison). If you use Tally today, see [Move from Tally](./tally-alternative).
 
 **Is Simple Invoicing really free? Why?**
 Yes. The software is open source under the MIT licence, and the code is public on [GitHub](https://github.com/nikhilb2/simple-invoicing-free-gst-billing-software). The hosted app at [app.gstbill.in](https://app.gstbill.in) is free on shared hosting, and you can self-host your own copy free for any number of users and invoices. A dedicated server for one company and one user costs Rs 299 a month. See the [comparison](./free-billing-software-comparison) for details.

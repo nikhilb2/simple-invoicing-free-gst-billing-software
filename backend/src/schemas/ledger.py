@@ -53,7 +53,10 @@ class LedgerCreate(BaseModel):
 
     @model_validator(mode="after")
     def derive_pan_from_gstin(self):
-        if not self.pan:
+        # Only when the request carries a GSTIN or a blank PAN: assigning here
+        # marks `pan` as sent, and an update that sends neither keeps the saved
+        # PAN (#1348).
+        if not self.pan and {"pan", "gst"} & self.model_fields_set:
             self.pan = pan_from_gstin(self.gst)
         return self
 

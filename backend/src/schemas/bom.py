@@ -3,6 +3,7 @@ from typing import Optional
 from datetime import datetime
 
 from src.core.document_limits import QUANTITY_STORAGE_CUTOFF
+from src.core.quantity import Quantity
 
 
 class BOMComponentOut(BaseModel):
@@ -25,18 +26,18 @@ class BOMCreate(BaseModel):
     """Create a new BOM entry"""
     product_id: int
     component_product_id: int
-    quantity_required: float = Field(gt=0, lt=QUANTITY_STORAGE_CUTOFF, allow_inf_nan=False)
+    quantity_required: Quantity = Field(gt=0, lt=QUANTITY_STORAGE_CUTOFF, allow_inf_nan=False)
 
 
 class BOMUpdate(BaseModel):
     """Update a BOM entry"""
-    quantity_required: float = Field(gt=0, lt=QUANTITY_STORAGE_CUTOFF, allow_inf_nan=False)
+    quantity_required: Quantity = Field(gt=0, lt=QUANTITY_STORAGE_CUTOFF, allow_inf_nan=False)
 
 
 class ProduceRequest(BaseModel):
     """Request to produce an item"""
     product_id: int
-    quantity: float = Field(gt=0, allow_inf_nan=False)
+    quantity: Quantity = Field(gt=0, allow_inf_nan=False)
     notes: Optional[str] = None
 
     @field_validator("notes")

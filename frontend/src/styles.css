@@ -907,6 +907,20 @@ input[type='radio'] {
   font-size: 0.82rem;
 }
 
+/* A message that takes the user to its field when clicked (#1252). */
+.field-error--clickable { cursor: pointer; }
+
+/* A fix inside a field error: same size as the message, bold. On a phone it
+   wraps to its own line, with a 44px tap target. */
+.field-error .field-error__fix {
+  font-size: inherit;
+  font-weight: 700;
+  text-align: left;
+}
+@media (max-width: 767px) {
+  .field-error .field-error__fix { display: flex; min-height: 44px; }
+}
+
 /* An invoice line's messages, as their own row under the line's fields. */
 .line-item__errors {
   grid-column: 1 / -1;
@@ -1703,6 +1717,118 @@ input[type='radio'] {
   }
 }
 
+/* The side of an amount. Wider screens name it in the column heading. */
+.register__side {
+  display: none;
+}
+
+/* Day Book on a phone: each voucher is a stacked row, with no sideways scroll. */
+@media (max-width: 720px) {
+  .register-scroll {
+    overflow-x: visible;
+  }
+
+  .register-scroll > .register {
+    min-width: 0;
+  }
+
+  .register__head,
+  .register__num--empty {
+    display: none;
+  }
+
+  .register__side {
+    display: inline;
+    font-size: 0.82rem;
+    font-weight: 700;
+  }
+
+  /* Reads number and amount, party, type and date, particulars. An amount too
+     long to sit beside its number wraps under it. */
+  .register__row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding-block: 12px;
+  }
+
+  /* The tag and the number leave their shared cell to sit on different lines. */
+  .register__row .register__voucher {
+    display: contents;
+  }
+
+  .register__row .register__ref {
+    order: 1;
+    min-width: 0;
+    font-size: 1rem;
+    overflow-wrap: anywhere;
+  }
+
+  .register__row .register__num {
+    order: 2;
+    margin-left: auto;
+    font-size: 1rem;
+    font-weight: 800;
+  }
+
+  .register__row .register__ledger {
+    order: 3;
+    flex: 0 0 100%;
+    font-weight: 600;
+  }
+
+  .register__row .register__tag {
+    order: 4;
+    margin-right: 6px;
+    padding: 2px 9px;
+    font-size: 0.76rem;
+  }
+
+  .register__row .register__date {
+    order: 5;
+    display: block;
+    font-size: 0.82rem;
+  }
+
+  .register__row .register__particulars {
+    order: 6;
+    flex: 0 0 100%;
+    font-size: 0.82rem;
+  }
+
+  /* The totals are a card under the last voucher. */
+  .register__foot {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 6px 10px;
+    margin-top: 12px;
+    padding: 14px;
+    border: 1px solid var(--line-strong);
+    border-radius: 14px;
+  }
+
+  .register__foot > span:empty {
+    display: none;
+  }
+
+  .register__foot-label {
+    flex: 0 0 100%;
+    font-size: 0.72rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .register__foot .register__num {
+    font-size: 1.05rem;
+  }
+
+  .register__foot .register__credit {
+    margin-left: auto;
+  }
+}
+
 .stat-card,
 .panel,
 .card {
@@ -2169,6 +2295,29 @@ input[type='radio'] {
   opacity: 1;
   filter: none;
   cursor: wait;
+}
+
+/* The spinner of a button waiting on the server (#1371). Same size as the icon it replaces,
+   so the button does not change size; nowrap keeps "Preparing…" on one line. */
+.button.is-busy {
+  white-space: nowrap;
+}
+
+.button__spinner {
+  flex: none;
+  color: var(--accent);
+  animation: restore-spin 0.9s linear infinite;
+}
+
+/* On the filled button the accent would vanish into its own background. */
+.button--primary .button__spinner {
+  color: currentColor;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .button__spinner {
+    animation: none;
+  }
 }
 
 .button--primary {
@@ -3545,6 +3694,12 @@ a.invoice-row {
   overflow-y: auto;
   background: linear-gradient(180deg, rgb(var(--rgb-panel-top) / 0.98) 0%, rgb(var(--rgb-panel) / 0.96) 100%);
   box-shadow: var(--shadow);
+}
+
+/* Another tab switched company (#1313): this one blocks the whole tab, so it
+   sits above the page's own dialogs, the walkthrough card and the toasts. */
+.modal-overlay.company-switch-dialog {
+  z-index: 1400;
 }
 
 /* A handful of dialogs wrap their body in a nested .panel — a frame inside a
@@ -10685,6 +10840,8 @@ a.ledger-chip:focus-visible {
 
 @container composer-lines (min-width: 760px) {
   .line-item.composer-line {
+    /* "Pick one" sits beside the item box here, so its list opens right under the input (#1298). */
+    --combobox-list-offset: 0px;
     grid-template-columns: 28px minmax(0, 1.8fr) minmax(0, 112px) minmax(0, 124px) minmax(min-content, 56px) minmax(min-content, 120px) 44px;
     padding: 16px;
   }
@@ -11314,4 +11471,369 @@ a.ledger-chip:focus-visible {
 
 @media (max-width: 767px) {
   .print-tips__footer .button { width: 100%; min-height: 48px; }
+}
+
+/* ── Invoice design picker (#1307) ── */
+.invoice-design {
+  gap: 18px;
+}
+
+.invoice-design__intro {
+  margin: 6px 0 0;
+  font-size: 0.9rem;
+}
+
+.invoice-design__grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.invoice-design__card {
+  position: relative;
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  min-width: 0;
+  padding: 4px 4px 8px;
+  border: 2px solid var(--line);
+  border-radius: 14px;
+  background: rgb(var(--rgb-panel-field) / 0.55);
+  cursor: pointer;
+}
+
+.invoice-design__card input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.invoice-design__card:has(input:focus-visible) {
+  outline: 3px solid rgb(var(--rgb-accent) / 0.5);
+  outline-offset: 2px;
+}
+
+.invoice-design__card.is-selected {
+  border-color: var(--accent);
+  background: rgb(var(--rgb-accent) / 0.08);
+}
+
+.invoice-design__name {
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.invoice-design__desc {
+  font-size: 0.78rem;
+  line-height: 1.3;
+  color: var(--muted);
+}
+
+.invoice-design__selected {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 20px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--accent);
+}
+
+/* The sketch of a bill. Paper is white on purpose, in every theme. */
+.invoice-design__sheet {
+  --invoice-design-ink: #1f2937;
+  --invoice-design-rule: #475569;
+  --invoice-design-soft: #cbd5e1;
+  --invoice-design-fill: #e2e8f0;
+  --invoice-design-paper: #fff;
+  position: relative;
+  aspect-ratio: 1 / 1.414;
+  overflow: hidden;
+  border: 1px solid rgb(15 29 48 / 0.22);
+  border-radius: 3px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(15 29 48 / 0.18);
+}
+
+.invoice-design__sheet i {
+  position: absolute;
+  display: block;
+  height: 2px;
+  border-radius: 1px;
+  background: #94a3b8;
+}
+
+.invoice-design__sheet b {
+  position: absolute;
+  display: block;
+}
+
+.invoice-design__label {
+  display: block;
+  margin: 0 0 8px;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.invoice-design__swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.invoice-design__swatch {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #fff;
+  cursor: pointer;
+}
+
+.invoice-design__swatch-dot {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px rgb(15 29 48 / 0.25);
+}
+
+.invoice-design__swatch svg {
+  position: relative;
+  visibility: hidden;
+}
+
+.invoice-design__swatch.is-selected {
+  box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--text);
+}
+
+.invoice-design__swatch.is-selected svg {
+  visibility: visible;
+}
+
+.invoice-design__swatch:focus-visible {
+  outline: 3px solid rgb(var(--rgb-accent) / 0.6);
+  outline-offset: 3px;
+}
+
+.invoice-design__segmented {
+  display: flex;
+  width: 100%;
+  max-width: 320px;
+}
+
+.invoice-design__segmented .button {
+  flex: 1;
+  min-height: 44px;
+  justify-content: center;
+}
+
+.invoice-design__note {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.invoice-design__hint {
+  margin-top: 8px;
+}
+
+.invoice-design__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.invoice-design__actions .button {
+  min-height: 44px;
+}
+
+/* ── Highlight text on bills + font (#1307 PR 2, Naina's mockup) ── */
+.invoice-text-styles {
+  display: grid;
+  gap: 4px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.invoice-text-styles__title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.invoice-text-styles__part {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+
+.invoice-text-styles__title + .invoice-design__note + .invoice-text-styles__part {
+  border-top: 0;
+}
+
+.invoice-text-styles__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.invoice-text-styles__toggles {
+  display: flex;
+  gap: 8px;
+}
+
+.invoice-text-styles__toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgb(var(--rgb-panel-field));
+  color: var(--text);
+  font: 700 1rem Georgia, 'Times New Roman', serif;
+  cursor: pointer;
+}
+
+.invoice-text-styles__toggle.is-italic {
+  font-style: italic;
+  font-weight: 400;
+}
+
+.invoice-text-styles__toggle.is-underline {
+  font-weight: 400;
+  text-decoration: underline;
+}
+
+.invoice-text-styles__toggle.is-pressed {
+  border-color: var(--accent);
+  background: rgb(var(--rgb-accent) / 0.12);
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.invoice-text-styles__toggle:focus-visible,
+.invoice-text-styles__swatch:focus-visible {
+  outline: 3px solid rgb(var(--rgb-accent) / 0.6);
+  outline-offset: 3px;
+}
+
+.invoice-text-styles__sep {
+  width: 1px;
+  height: 28px;
+  margin: 0 2px;
+  background: var(--line);
+}
+
+.invoice-text-styles__swatch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #fff;
+  color: #fff;
+  cursor: pointer;
+}
+
+.invoice-text-styles__swatch-dot {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+}
+
+.invoice-text-styles__swatch svg {
+  position: absolute;
+  visibility: hidden;
+}
+
+.invoice-text-styles__swatch.is-selected {
+  box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--accent);
+}
+
+.invoice-text-styles__swatch.is-selected svg {
+  visibility: visible;
+}
+
+.invoice-text-styles__colour-name {
+  margin: 6px 0 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.invoice-text-styles__size {
+  margin-top: 12px;
+}
+
+/* Paper colours on purpose, in every theme: it shows the printed bill. */
+.invoice-text-styles__preview {
+  display: grid;
+  gap: 1px;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #f6f7f9;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.invoice-text-styles__reset {
+  justify-self: start;
+}
+
+.invoice-text-styles__font {
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.invoice-text-styles__font select {
+  min-height: 44px;
+  max-width: 360px;
+}
+
+/* At 375px, 6px gaps keep B, I and the 4 colours on one row (and the
+   description's 6 colours on one row), as in Naina's 390px mockup. */
+@media (max-width: 400px) {
+  .invoice-text-styles__controls,
+  .invoice-text-styles__toggles,
+  .invoice-text-styles .invoice-design__swatches {
+    gap: 6px;
+  }
+
+  .invoice-text-styles__sep {
+    margin: 0;
+  }
+}
+
+@media (min-width: 768px) {
+  .invoice-design__grid {
+    max-width: 560px;
+    gap: 14px;
+  }
+
+  .invoice-design__card {
+    padding: 10px 10px 12px;
+  }
+
+  .invoice-design__segmented {
+    max-width: 260px;
+  }
 }

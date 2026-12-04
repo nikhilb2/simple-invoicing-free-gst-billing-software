@@ -92,6 +92,20 @@ describe('createDueDateFormState — from a stored due date back to the form', (
       daysFromInvoice: '',
     });
   });
+
+  test('a due date equal to the invoice date means none mode, so it moves with the invoice date', () => {
+    const none = { mode: 'none', exactDate: '', daysFromInvoice: '' };
+    expect(createDueDateFormState('2024-03-15', '2024-03-15')).toEqual(none);
+    expect(createDueDateFormState('2024-03-15T00:00:00', '2024-03-15T10:30:00')).toEqual(none);
+  });
+
+  test('a due date other than the invoice date stays an exact date', () => {
+    expect(createDueDateFormState('2024-04-14', '2024-03-15')).toEqual({
+      mode: 'exact',
+      exactDate: '2024-04-14',
+      daysFromInvoice: '',
+    });
+  });
 });
 
 describe('overdueLabel — singular, plural, and not overdue', () => {
