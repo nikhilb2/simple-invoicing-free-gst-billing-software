@@ -175,13 +175,10 @@ export default function InvoiceDesignCard({
       </div>
     );
   } else {
-    accentSection = (
-      <p className="invoice-design__note">
-        {design === 'classic'
-          ? 'Classic prints in black and white, so it has no accent colour.'
-          : 'Standard keeps the logo on the left and has no accent colour.'}
-      </p>
-    );
+    // Standard's one note lives with the text styles, under the cards.
+    accentSection = design === 'classic'
+      ? <p className="invoice-design__note">Classic prints in black and white, so it has no accent colour.</p>
+      : null;
   }
 
   return (

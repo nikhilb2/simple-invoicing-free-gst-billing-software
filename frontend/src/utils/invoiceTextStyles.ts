@@ -1,4 +1,5 @@
 import type {
+  InvoiceAccent,
   InvoiceDesign,
   InvoiceFont,
   InvoicePartStyle,
@@ -42,8 +43,39 @@ export const PART_COLOURS: Record<InvoiceTextPart, ReadonlyArray<InvoiceTextColo
 
 export const INVOICE_FONTS: ReadonlyArray<{ value: InvoiceFont; label: string }> = [
   { value: 'sans', label: 'Clean (Noto Sans) · default' },
-  { value: 'serif', label: 'Classic (Noto Serif)' },
+  { value: 'serif', label: 'Traditional (Noto Serif)' },
 ];
+
+/**
+ * Modern only: the preset that looks the same as the accent ("design") colour,
+ * so the part would show two near-identical dots. Green is the same hex as the
+ * Green preset; Blue is close to the Blue preset (description only); Black is
+ * already a preset, so the Design colour swatch is the one to hide.
+ */
+const ACCENT_TWIN: Partial<Record<InvoiceAccent, InvoiceTextColour>> = {
+  blue: 'blue',
+  green: 'green',
+  black: 'design',
+};
+
+/**
+ * The colours a part offers in this design and accent. Classic has no accent,
+ * so no Design colour; Modern hides the twin of its accent. A saved choice is
+ * never hidden, so the owner can still see what is selected.
+ */
+export function partColours(
+  part: InvoiceTextPart,
+  design: InvoiceDesign,
+  accent: InvoiceAccent,
+  selected: InvoiceTextColour,
+): InvoiceTextColour[] {
+  const twin = design === 'modern' ? ACCENT_TWIN[accent] : undefined;
+  return PART_COLOURS[part].filter((c) => {
+    if (c === selected) return true;
+    if (design === 'classic' && c === 'design') return false;
+    return c !== twin;
+  });
+}
 
 type FullPartStyle = Required<{ [K in keyof InvoicePartStyle]: NonNullable<InvoicePartStyle[K]> }>;
 

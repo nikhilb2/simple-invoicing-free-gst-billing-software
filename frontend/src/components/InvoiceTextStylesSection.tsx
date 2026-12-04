@@ -6,7 +6,7 @@ import {
   designDefault,
   effectivePartStyle,
   INVOICE_FONTS,
-  PART_COLOURS,
+  partColours,
   resetHighlights,
   TEXT_PARTS,
   textColourHex,
@@ -22,7 +22,7 @@ type InvoiceTextStylesSectionProps = {
 };
 
 export const STANDARD_TEXT_STYLES_NOTE =
-  'Standard keeps today’s text and font. Pick Modern or Classic to highlight text or change the font.';
+  'Standard keeps the logo on the left, with no accent colour, text highlights or font choice. Pick Modern or Classic to change these.';
 
 const SERIF_PREVIEW = "'Noto Serif', Georgia, 'Times New Roman', serif";
 const SANS_PREVIEW = "-apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif";
@@ -76,6 +76,7 @@ export default function InvoiceTextStylesSection({ design, accent, value, onChan
     return <p className="invoice-design__note">{STANDARD_TEXT_STYLES_NOTE}</p>;
   }
   const accentHex = accentInfo(accent).hex;
+  const accentName = accentInfo(accent).label;
 
   return (
     <>
@@ -88,8 +89,8 @@ export default function InvoiceTextStylesSection({ design, accent, value, onChan
           const defaults = designDefault(design, part);
           const set = <K extends keyof typeof current>(key: K, next: (typeof current)[K]) =>
             onChange(withPartValue(value, design, part, key, next));
-          // Classic has no accent colour, so it has no "Design colour" swatch.
-          const colours = PART_COLOURS[part].filter((c) => !(design === 'classic' && c === 'design'));
+          // Classic has no "Design colour"; Modern hides the preset that matches its accent.
+          const colours = partColours(part, design, accent, current.colour);
           const labelId = `invoice-text-styles-${part}`;
           return (
             <div key={part} className="invoice-text-styles__part">
@@ -107,14 +108,16 @@ export default function InvoiceTextStylesSection({ design, accent, value, onChan
                   {colours.map((colour: InvoiceTextColour) => {
                     const selected = current.colour === colour;
                     const name = textColourLabel(colour);
+                    // Design colour follows the accent, so name the accent.
+                    const swatchName = colour === 'design' && design === 'modern' ? `${name}, ${accentName}` : name;
                     return (
                       <button
                         key={colour}
                         type="button"
                         role="radio"
                         aria-checked={selected}
-                        aria-label={name}
-                        title={name}
+                        aria-label={swatchName}
+                        title={swatchName}
                         className={`invoice-text-styles__swatch${selected ? ' is-selected' : ''}`}
                         onClick={() => set('colour', colour)}
                       >
@@ -126,13 +129,15 @@ export default function InvoiceTextStylesSection({ design, accent, value, onChan
                 </div>
               </div>
               <p className="invoice-text-styles__colour-name">
-                Colour: {textColourLabel(current.colour)}{current.colour === defaults.colour ? ' (default)' : ''}
+                Colour: {textColourLabel(current.colour)}
+                {current.colour === 'design' && design === 'modern' ? ` (${accentName})` : ''}
+                {current.colour === defaults.colour ? ' (default)' : ''}
               </p>
               {part === 'description' ? (
                 <div className="invoice-text-styles__size">
                   <span className="invoice-design__label" id="invoice-text-styles-size">Size</span>
                   <div className="invoice-feed-view__view-tabs invoice-design__segmented" role="radiogroup" aria-labelledby="invoice-text-styles-size">
-                    {([['same', 'Same as item name'], ['smaller', 'Smaller']] as const).map(([size, sizeLabel]) => {
+                    {([['smaller', 'Smaller'], ['same', 'Same as item name']] as const).map(([size, sizeLabel]) => {
                       const selected = current.size === size;
                       return (
                         <button

@@ -1,13 +1,13 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import type { InvoiceDesign, InvoiceTextStyles } from '../types/api';
+import type { InvoiceAccent, InvoiceDesign, InvoiceTextStyles } from '../types/api';
 import InvoiceTextStylesSection, { STANDARD_TEXT_STYLES_NOTE } from './InvoiceTextStylesSection';
 import { EMPTY_TEXT_STYLES, TEXT_COLOURS, withPartValue } from '../utils/invoiceTextStyles';
 import { accentInfo } from '../utils/invoiceDesign';
 
 const RED = TEXT_COLOURS.find((c) => c.value === 'red')!.hex;
 
-const render = (design: InvoiceDesign = 'modern', value: InvoiceTextStyles = EMPTY_TEXT_STYLES, accent: 'blue' | 'maroon' = 'blue') =>
+const render = (design: InvoiceDesign = 'modern', value: InvoiceTextStyles = EMPTY_TEXT_STYLES, accent: InvoiceAccent = 'blue') =>
   renderToStaticMarkup(<InvoiceTextStylesSection design={design} accent={accent} value={value} onChange={() => {}} />);
 
 const unescape = (html: string) => html.replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&');
@@ -43,9 +43,53 @@ describe('InvoiceTextStylesSection', () => {
     const html = render();
     const group = (label: string) => html.split(`aria-label="${label} colour"`)[1].split('</div>')[0];
     const names = (label: string) => [...group(label).matchAll(/aria-label="([^"]+)"/g)].map((m) => m[1]);
-    expect(names('Serial / IMEI numbers')).toEqual(['Black', 'Design colour', 'Red', 'Green']);
-    expect(names('Item name')).toEqual(['Black', 'Design colour', 'Red', 'Green']);
-    expect(names('Item description')).toEqual(['Black', 'Grey', 'Design colour', 'Red', 'Green', 'Blue']);
+    // Blue accent hides the Blue preset on the description only; Maroon hides nothing.
+    expect(names('Serial / IMEI numbers')).toEqual(['Black', 'Design colour, Blue', 'Red', 'Green']);
+    expect(names('Item name')).toEqual(['Black', 'Design colour, Blue', 'Red', 'Green']);
+    expect(names('Item description')).toEqual(['Black', 'Grey', 'Design colour, Blue', 'Red', 'Green']);
+    const maroon = render('modern', EMPTY_TEXT_STYLES, 'maroon');
+    const maroonNames = [...maroon.split('aria-label="Item description colour"')[1].split('</div>')[0].matchAll(/aria-label="([^"]+)"/g)].map((m) => m[1]);
+    expect(maroonNames).toEqual(['Black', 'Grey', 'Design colour, Maroon', 'Red', 'Green', 'Blue']);
+  });
+
+  const colourNames = (html: string, label: string) =>
+    [...html.split(`aria-label="${label} colour"`)[1].split('</div>')[0].matchAll(/aria-label="([^"]+)"/g)].map((m) => m[1]);
+  const PARTS = ['Serial / IMEI numbers', 'Item description', 'Item name'];
+
+  it('hides the Green preset on every part with the Green accent', () => {
+    const html = render('modern', EMPTY_TEXT_STYLES, 'green');
+    for (const part of PARTS) expect(colourNames(html, part)).not.toContain('Green');
+    expect(colourNames(html, 'Item description')).toEqual(['Black', 'Grey', 'Design colour, Green', 'Red', 'Blue']);
+  });
+
+  it('hides Design colour on every part with the Black accent', () => {
+    const html = render('modern', EMPTY_TEXT_STYLES, 'black');
+    for (const part of PARTS) expect(colourNames(html, part).join()).not.toContain('Design colour');
+    expect(colourNames(html, 'Item name')).toEqual(['Black', 'Red', 'Green']);
+  });
+
+  it('never hides the saved choice, even when it is the twin of the accent', () => {
+    const value = withPartValue(EMPTY_TEXT_STYLES, 'modern', 'item_name', 'colour', 'green');
+    const html = render('modern', value, 'green');
+    expect(colourNames(html, 'Item name')).toEqual(['Black', 'Design colour, Green', 'Red', 'Green']);
+    expect(html).toMatch(/aria-checked="true"[^>]*aria-label="Green"/);
+    // Other parts still hide it.
+    expect(colourNames(html, 'Serial / IMEI numbers')).not.toContain('Green');
+  });
+
+  it('names the accent on the colour line when Design colour is selected', () => {
+    const value = withPartValue(EMPTY_TEXT_STYLES, 'modern', 'item_name', 'colour', 'design');
+    const html = render('modern', value, 'green');
+    expect(html).toContain('Colour: Design colour (Green)<');
+    expect(html).toMatch(/aria-checked="true"[^>]*aria-label="Design colour, Green"/);
+  });
+
+  it('puts Smaller before Same as item name, Smaller selected by default', () => {
+    const html = render();
+    expect(html.indexOf('>Smaller<')).toBeGreaterThan(-1);
+    expect(html.indexOf('>Smaller<')).toBeLessThan(html.indexOf('>Same as item name<'));
+    expect(html).toMatch(/aria-checked="true"[^>]*>Smaller</);
+    expect(html).toMatch(/aria-checked="false"[^>]*>Same as item name</);
   });
 
   it("shows the design's own look as the default", () => {
@@ -72,23 +116,28 @@ describe('InvoiceTextStylesSection', () => {
     expect(render('modern', EMPTY_TEXT_STYLES, 'maroon')).toContain(`background:${accentInfo('maroon').hex}`);
     const classic = render('classic');
     expect(classic).not.toContain('Design colour');
+    expect(classic).not.toContain('Classic (Noto Serif)');
     expect(classic).toMatch(/aria-pressed="true"[^>]*aria-label="Italic"/); // Classic's description is italic
   });
 
   it('has 44px tap targets for every toggle and swatch', () => {
     const html = render();
     expect(html.match(/invoice-text-styles__toggle /g)).toHaveLength(7);
-    expect(html.match(/invoice-text-styles__swatch( |")/g)).toHaveLength(14);
+    expect(html.match(/invoice-text-styles__swatch( |")/g)).toHaveLength(13); // 4 + 6 + 4, less the Blue twin on the description
   });
 
   it('selects the font, Noto Sans by default', () => {
-    expect(render()).toMatch(/<option value="sans" selected="">Clean \(Noto Sans\) · default<\/option><option value="serif">Classic \(Noto Serif\)<\/option>/);
+    expect(render()).toMatch(/<option value="sans" selected="">Clean \(Noto Sans\) · default<\/option><option value="serif">Traditional \(Noto Serif\)<\/option>/);
     expect(render('modern', { ...EMPTY_TEXT_STYLES, font: 'serif' })).toMatch(/<option value="serif" selected="">/);
   });
 
   it('shows one line instead for Standard', () => {
     const html = render('standard');
-    expect(html).toContain(STANDARD_TEXT_STYLES_NOTE.replace('’', '’'));
+    expect(STANDARD_TEXT_STYLES_NOTE).toBe(
+      'Standard keeps the logo on the left, with no accent colour, text highlights or font choice. Pick Modern or Classic to change these.',
+    );
+    expect(STANDARD_TEXT_STYLES_NOTE).not.toMatch(/today/i);
+    expect(html).toContain(STANDARD_TEXT_STYLES_NOTE);
     expect(html).not.toContain('Highlight text');
     expect(html).not.toContain('<select');
   });

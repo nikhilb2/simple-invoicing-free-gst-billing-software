@@ -11651,6 +11651,7 @@ a.ledger-chip:focus-visible {
 
 .invoice-text-styles__font select {
   min-height: 44px;
+  max-width: 360px;
 }
 
 /* At 375px, 6px gaps keep B, I and the 4 colours on one row (and the
