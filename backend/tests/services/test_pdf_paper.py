@@ -928,3 +928,31 @@ def test_short_terms_keep_the_signature_beside_the_terms(paper):
     assert len(pages) == 1, (paper, len(pages))
     first = pages[0].lower()
     assert "authorised signatory" in first and "total due" in first
+
+
+@pytest.mark.parametrize("terms", [SHORT_TERMS, LONG_TERMS], ids=["short_terms", "long_terms"])
+@pytest.mark.parametrize("paper", ["a4", "a5"])
+def test_the_signature_is_always_on_the_page_with_the_totals(paper, terms):
+    # When the item lines nearly fill a page, the totals used to stay on page 1 while the
+    # signature moved to page 2 with the terms. Check every item count from 1 to 22, which
+    # covers the band just past the one-page limit, for both papers and both terms lengths.
+    for count in range(1, 23):
+        invoice, products = _typical_bill(count, terms)
+        html = _typical_bill_html(invoice, products, paper)
+        pages = [page.lower() for page in _page_texts(_documents(html, paper)[0])]
+        holding_total = [page for page in pages if "total due" in page]
+        assert len(holding_total) == 1, (paper, count)
+        assert "authorised signatory" in holding_total[0], (paper, count, len(pages))
+
+
+@pytest.mark.parametrize(
+    "paper, terms, floor",
+    [("a4", SHORT_TERMS, 13), ("a4", LONG_TERMS, 11), ("a5", SHORT_TERMS, 8), ("a5", LONG_TERMS, 8)],
+    ids=["a4_short", "a4_long", "a5_short", "a5_long"],
+)
+def test_keeping_the_signature_with_the_totals_does_not_cost_item_lines(paper, terms, floor):
+    # The largest bill whose totals and signature are both on page 1 must not shrink.
+    invoice, products = _typical_bill(floor, terms)
+    html = _typical_bill_html(invoice, products, paper)
+    first = _page_texts(_documents(html, paper)[0])[0].lower()
+    assert "total due" in first and "authorised signatory" in first

@@ -296,10 +296,17 @@ def _build_invoice_html(invoice: Invoice, products: list[Product], invoice_bank_
     </div>
     {signature_html if signature_in_terms else ""}
   </section>"""
-    if not (terms_html and signature_in_terms):
-        # No terms to sit beside, or A5: the signature gets its own short row.
-        terms_html = f"""
-  <section class="invoice-sheet__sign-row">{signature_html}</section>{terms_html}"""
+    if terms_html and signature_in_terms:
+        # The signature sits beside the terms, so the terms block closes the page
+        # together with the totals.
+        closing_html = terms_html
+        trailing_terms_html = ""
+    else:
+        # No terms to sit beside, or A5 with long terms: the signature gets its own
+        # short row under the totals, and only the terms follow it.
+        closing_html = f"""
+  <section class="invoice-sheet__sign-row">{signature_html}</section>"""
+        trailing_terms_html = terms_html
 
     html = f"""<!DOCTYPE html>
 <html>
@@ -447,6 +454,12 @@ def _build_invoice_html(invoice: Invoice, products: list[Product], invoice_bank_
      them: that band left the footer's left half blank and was what pushed a
      7-line invoice onto a second page. The footer also moves as one piece, so a
      page break can never strand the "Payment details" heading from its content. */
+  /* The totals and the signature are one piece: if the signature does not fit under
+     the totals on a page, both move to the next page. Only the terms may flow on. */
+  .invoice-sheet__closing {{
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }}
   .invoice-sheet__footer {{
     display: flex;
     justify-content: space-between;
@@ -715,6 +728,7 @@ def _build_invoice_html(invoice: Invoice, products: list[Product], invoice_bank_
     </table>
   </section>
 
+  <div class="invoice-sheet__closing">
   <section class="invoice-sheet__footer">
     {payment_section_html}
     <div class="invoice-sheet__totals">
@@ -731,8 +745,9 @@ def _build_invoice_html(invoice: Invoice, products: list[Product], invoice_bank_
       <p class="invoice-reverse-charge">Tax payable on reverse charge: No</p>
     </div>
   </section>
-
-  {terms_html}
+{closing_html}
+  </div>
+{trailing_terms_html}
 </div>
 </body>
 </html>"""

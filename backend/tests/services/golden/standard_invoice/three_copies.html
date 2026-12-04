@@ -144,6 +144,12 @@
      them: that band left the footer's left half blank and was what pushed a
      7-line invoice onto a second page. The footer also moves as one piece, so a
      page break can never strand the "Payment details" heading from its content. */
+  /* The totals and the signature are one piece: if the signature does not fit under
+     the totals on a page, both move to the next page. Only the terms may flow on. */
+  .invoice-sheet__closing {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
   .invoice-sheet__footer {
     display: flex;
     justify-content: space-between;
@@ -458,6 +464,7 @@
     </table>
   </section>
 
+  <div class="invoice-sheet__closing">
   <section class="invoice-sheet__footer">
     <div class="invoice-sheet__payment">
       <p class="eyebrow">Payment details</p>
@@ -478,7 +485,6 @@
     </div>
   </section>
 
-  
   <section class="invoice-sheet__terms">
     <div class="invoice-sheet__terms-body">
       <p class="eyebrow">Terms &amp; Conditions</p>
@@ -499,6 +505,8 @@
       <p class="invoice-sheet__signature-line">Authorised signatory</p>
     </div>
   </section>
+  </div>
+
 </div>
 </div>
 <div style="break-after: page; page-break-after: always;">
@@ -597,6 +605,7 @@
     </table>
   </section>
 
+  <div class="invoice-sheet__closing">
   <section class="invoice-sheet__footer">
     <div class="invoice-sheet__payment">
       <p class="eyebrow">Payment details</p>
@@ -617,7 +626,6 @@
     </div>
   </section>
 
-  
   <section class="invoice-sheet__terms">
     <div class="invoice-sheet__terms-body">
       <p class="eyebrow">Terms &amp; Conditions</p>
@@ -638,6 +646,8 @@
       <p class="invoice-sheet__signature-line">Authorised signatory</p>
     </div>
   </section>
+  </div>
+
 </div>
 </div>
 <div>
@@ -736,6 +746,7 @@
     </table>
   </section>
 
+  <div class="invoice-sheet__closing">
   <section class="invoice-sheet__footer">
     <div class="invoice-sheet__payment">
       <p class="eyebrow">Payment details</p>
@@ -756,7 +767,6 @@
     </div>
   </section>
 
-  
   <section class="invoice-sheet__terms">
     <div class="invoice-sheet__terms-body">
       <p class="eyebrow">Terms &amp; Conditions</p>
@@ -777,6 +787,8 @@
       <p class="invoice-sheet__signature-line">Authorised signatory</p>
     </div>
   </section>
+  </div>
+
 </div>
 </div>
 </body>
