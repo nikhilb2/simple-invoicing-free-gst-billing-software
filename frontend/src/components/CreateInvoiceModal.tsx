@@ -24,6 +24,7 @@ import { readStockShortage, type StockShortage } from '../features/invoices/stoc
 import SerialChips from '../pages/invoices/components/SerialChips';
 import TcsFields from '../pages/invoices/components/TcsFields';
 import { fetchTcsSections } from '../features/invoices/api';
+import { autoPickedPrice, lineUnpicked, pickReturned, type DroppedPick } from '../pages/invoices/typedItem';
 import { EMPTY_TCS_FORM, buildTcsPayload, findTcsSection, reconcileTcsSection, tcsTotalsInput, type TcsFormState } from '../pages/invoices/tcsForm';
 import { reportUnsavedBill } from '../lib/pageCompany';
 
@@ -37,6 +38,8 @@ type ModalInvoiceFormItem = {
   discount_value: string;
   /** Serial / IMEI numbers on this line. Empty for products that are fungible. */
   serials: string[];
+  /** The item typed over on this line and its serials, until an item is picked again (#1374). */
+  droppedPick?: DroppedPick;
 };
 
 function createItem(id: number, productId = '', unitPrice = ''): ModalInvoiceFormItem {
@@ -179,6 +182,29 @@ export default function CreateInvoiceModal({
   function updateItem(id: number, key: 'productId' | 'quantity' | 'unit_price' | 'description' | 'discount_type' | 'discount_value', value: string) {
     // Serials belong to the product that was on the line, not to its successor.
     setItems((c) => c.map((i) => (i.id === id ? { ...i, [key]: value, ...(key === 'productId' ? { serials: [] } : {}) } : i)));
+  }
+
+  /**
+   * An item put on a line. Picked from the list it takes the catalogue price;
+   * picked by the box (Escape, or a name typed and left), a typed price stays.
+   * Serials belong to the item that was on the line, except the ones of an item
+   * typed over and now back (#1374).
+   */
+  function pickItem(id: number, product: Product, how: 'list' | 'typed') {
+    setItems((c) => c.map((i) => (i.id === id
+      ? {
+        ...i,
+        productId: String(product.id),
+        unit_price: how === 'typed' ? autoPickedPrice(i.unit_price, product.price) : String(product.price),
+        serials: [],
+        ...pickReturned(i, String(product.id)),
+      }
+      : i)));
+  }
+
+  /** Typed over the picked item (#1374): no item on the line, not the old item's price, serials kept aside. */
+  function unpickItem(id: number, previous: Product | null) {
+    setItems((c) => c.map((i) => (i.id === id ? lineUnpicked(i, previous?.price) : i)));
   }
 
   function setLineSerials(id: number, serials: string[]) {
@@ -478,10 +504,8 @@ export default function CreateInvoiceModal({
                           id={`modal-inv-product-${item.id}`}
                           products={products}
                           value={item.productId}
-                          onChange={(productId, newProduct) => {
-                            updateItem(item.id, 'productId', productId);
-                            updateItem(item.id, 'unit_price', String(newProduct.price));
-                          }}
+                          onChange={(_productId, newProduct, how) => pickItem(item.id, newProduct, how)}
+                          onUnpick={(previous) => unpickItem(item.id, previous)}
                           required
                         />
                       </div>

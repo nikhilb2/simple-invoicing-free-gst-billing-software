@@ -25,8 +25,10 @@ from .builders import (
     invoice_cancellation_html,
 )
 from .design_parts import (
+    TextStyleTargets,
     after_tax_lines,
     amount_in_words,
+    bill_font,
     bill_tax,
     build_hsn_summary,
     buyer_state_code,
@@ -44,6 +46,7 @@ from .design_parts import (
     source_challan_text,
     state_name,
     terms_lines,
+    text_styles_css,
 )
 from .invoice_design import InvoiceDesign
 from .purchase_template import _extract_pan_from_gstin
@@ -56,6 +59,19 @@ CLASSIC_COLUMNS_INTER = [4, 31, 8, 6, 10, 10, 5, 13, 13]
 
 # 10mm at the foot (was 6mm) so the page number sits where a printer can reach it.
 CLASSIC_A4_MARGIN = "8mm 9mm 10mm"
+
+
+# Where Classic prints the parts the owner can highlight (#1307 PR 2). Classic
+# has no accent colour, so "Design colour" prints black, like everything else.
+CLASSIC_TEXT_TARGETS = TextStyleTargets(
+    item_name=".lines td.item > b",
+    description=".lines .sub.desc",
+    serials=".lines .sub.serials",
+    ink="#000000",
+    design_colour="#000000",
+    # The item name's size and line height (body).
+    same_size="font-size: 9px; line-height: 1.4;",
+)
 
 
 def _colgroup(widths: list[float]) -> str:
@@ -377,14 +393,18 @@ def build_classic_invoice_html(
   </tr></table>"""
 
     logo_class = "invoice-sheet--logo-centre" if design.logo_position == "centre" else "invoice-sheet--logo-left"
+    # Highlight styles and font (#1307 PR 2): nothing chosen adds nothing.
+    text_css = "".join(f"  {r}\n" for r in text_styles_css(design.text_styles, CLASSIC_TEXT_TARGETS))
+    font = bill_font(design.text_styles)
+    footer_font = (font,) if font else ()
     return f"""<!DOCTYPE html>
 <html>
 <head>
 <meta charset="utf-8">
 <style>
   {page_css("a4", a4_margin=CLASSIC_A4_MARGIN)}
-  {page_footer_css(inv_number, "#000000")}
-{CLASSIC_CSS}</style>
+  {page_footer_css(inv_number, "#000000", *footer_font)}
+{CLASSIC_CSS}{text_css}</style>
 </head>
 <body>
 <div class="invoice-sheet invoice-sheet--classic {logo_class}">

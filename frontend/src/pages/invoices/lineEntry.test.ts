@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { billHasUnsavedWork, lineDroppedOnSave, lineEnterAction, lineEnterField, lineIsBlank, linesToSave } from './lineEntry';
 import { createItem } from './types';
+import { itemNotice, itemProblem, linePickedWith, lineUnpicked } from './typedItem';
+import { fieldProblemMessage } from './composerProblems';
 
 describe('Enter in an invoice line (#1219)', () => {
   it('knows the line fields by their ids', () => {
@@ -82,6 +84,37 @@ describe('a name typed in the item box starts the line (#1297)', () => {
     const started = (line: { typedName?: string }) => Boolean(line.typedName?.trim());
     expect(lineDroppedOnSave(blank, [typed, blank])).toBe(false);
     expect(lineDroppedOnSave(blank, [typed, blank], started)).toBe(true);
+  });
+});
+
+/* #1374 (Vikram's must 3): clearing or typing over a picked item on a line with a quantity. */
+describe('a line whose item was typed over is started', () => {
+  const first = { ...createItem(1, '5', '300'), autoFilled: false };
+  const picked = { ...createItem(2, '7', '140'), quantity: '20', autoFilled: false };
+  const cleared = { ...lineUnpicked(picked, 140), typedName: '' };
+  const started = (line: { typedName?: string }) => Boolean(line.typedName?.trim());
+
+  it('has nothing else on it once the box is emptied, but is not blank', () => {
+    expect(cleared).toMatchObject({ productId: '', unit_price: '', serials: [], description: '', discount_value: '' });
+    expect(lineIsBlank(cleared)).toBe(false);
+  });
+
+  it('is sent, not silently dropped, so the save stops on it', () => {
+    expect(linesToSave([first, cleared])).toEqual([first, cleared]);
+    expect(lineDroppedOnSave(cleared, [first, cleared], started)).toBe(false);
+  });
+
+  it('says "Pick an item, or type a new name" when Create invoice is refused', () => {
+    const problem = itemProblem(cleared.productId, cleared.typedName, undefined);
+    expect(problem).toEqual({ kind: 'product' });
+    expect(itemNotice(problem, true)).toEqual({ tone: 'error', problem: { kind: 'product' } });
+    expect(fieldProblemMessage('product')).toBe('Pick an item, or type a new name');
+  });
+
+  it('is an ordinary line again once an item is picked', () => {
+    const repicked = linePickedWith(cleared, { id: 9, price: 50 }, false);
+    expect(repicked.droppedPick).toBeUndefined();
+    expect(lineIsBlank(repicked)).toBe(false);
   });
 });
 

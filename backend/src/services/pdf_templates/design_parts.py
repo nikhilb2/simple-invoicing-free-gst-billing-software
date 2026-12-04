@@ -29,6 +29,7 @@ from .builders import (
     takes_discount_before_tax,
     tcs_label,
 )
+from .invoice_design import TEXT_COLOURS, TEXT_PARTS, PartStyle, TextStyles
 
 # Rule 48(4) CGST Rules: the copies of a tax invoice for goods. The challan
 # template uses the same pattern (CHALLAN_COPY_LABELS). A5 and thermal bills keep
@@ -346,7 +347,7 @@ def css_string(text: str) -> str:
 PAGE_FOOTER_FONT = "-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, 'Noto Sans', 'Noto Sans Devanagari', sans-serif"
 
 
-def page_footer_css(invoice_number: str, colour: str) -> str:
+def page_footer_css(invoice_number: str, colour: str, font: str = PAGE_FOOTER_FONT) -> str:
     """``<invoice no.> · Page n of N`` in the bottom-right page margin (Naina, #1358).
 
     A bill whose footer moves to page 2 still says which bill that page belongs
@@ -358,12 +359,77 @@ def page_footer_css(invoice_number: str, colour: str) -> str:
     return (
         "@page { @bottom-right { "
         f'content: {label} counter(page) " of " counter(pages); '
-        f"font-family: {PAGE_FOOTER_FONT}; font-size: 7.5pt; color: {colour}; "
+        f"font-family: {font}; font-size: 7.5pt; color: {colour}; "
         # Just under the content, not in the middle of the margin: the bottom 4-5mm
         # of a sheet is out of reach of many printers.
         "vertical-align: top; padding-top: 2mm; "
         "} }"
     )
+
+
+# ---------------------------------------------------------------------------
+# Highlight styles and the bill's font (#1307 PR 2)
+# ---------------------------------------------------------------------------
+
+# "Classic (Noto Serif)" in Settings. Noto Serif prints ₹; Hindi falls back to
+# Noto Serif Devanagari, then Noto Sans Devanagari. All three ship with
+# fonts-noto-core in the backend image. Georgia is for a dev machine without Noto.
+SERIF_FONT = "'Noto Serif', 'Noto Serif Devanagari', 'Noto Sans Devanagari', Georgia, serif"
+
+
+def bill_font(styles: TextStyles) -> str | None:
+    """The font stack for the whole bill, or None for the design's own sans-serif."""
+    return SERIF_FONT if styles.font == "serif" else None
+
+
+@dataclass(frozen=True)
+class TextStyleTargets:
+    """Where a design prints each part, and the colours its presets map to."""
+
+    item_name: str
+    description: str
+    serials: str
+    ink: str  # "Black": the design's own text colour
+    design_colour: str  # "Design colour": Modern's accent; Classic has none, so black
+    same_size: str  # the description at the item name's size
+
+
+def text_colour_hex(colour: str, targets: TextStyleTargets) -> str:
+    if colour == "black":
+        return targets.ink
+    if colour == "design":
+        return targets.design_colour
+    return TEXT_COLOURS[colour]
+
+
+def text_styles_css(styles: TextStyles, targets: TextStyleTargets) -> list[str]:
+    """CSS rules for the styles the owner chose, to go after the design's own CSS.
+
+    Only chosen values make a rule, so with nothing chosen this is empty and the
+    bill is exactly the design's own. The whole part is styled, so on the serials
+    line the ``IMEI/SN:`` prefix goes with the numbers (as in Naina's mockups).
+    Colours come only from the preset map, never from the request.
+    """
+    rules: list[str] = []
+    font = bill_font(styles)
+    if font:
+        rules.append(f"body {{ font-family: {font}; }}")
+    for part in TEXT_PARTS:
+        style: PartStyle = getattr(styles, part)
+        decl: list[str] = []
+        if style.bold is not None:
+            decl.append(f"font-weight: {700 if style.bold else 400};")
+        if style.italic is not None:
+            decl.append(f"font-style: {'italic' if style.italic else 'normal'};")
+        if style.underline is not None:
+            decl.append(f"text-decoration: {'underline' if style.underline else 'none'};")
+        if style.colour is not None:
+            decl.append(f"color: {text_colour_hex(style.colour, targets)};")
+        if style.size == "same":
+            decl.append(targets.same_size)
+        if decl:
+            rules.append(f"{getattr(targets, part)} {{ {' '.join(decl)} }}")
+    return rules
 
 
 # ---------------------------------------------------------------------------
