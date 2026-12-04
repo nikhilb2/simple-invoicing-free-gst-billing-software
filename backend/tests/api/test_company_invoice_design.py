@@ -4,6 +4,15 @@ sample-bill preview, and that every invoice PDF follows the saved design."""
 from __future__ import annotations
 
 import pytest
+from test_tenant_isolation import (  # noqa: F401 -- fixtures and helpers
+    _create_company,
+    _create_invoice,
+    _create_ledger,
+    _create_product,
+    _user,
+    act_as,
+    shared_hosting,
+)
 
 from app_main import app
 from src.api.deps import get_current_user
@@ -310,3 +319,39 @@ def test_the_downloaded_invoice_follows_the_saved_styles_in_modern_and_classic_o
     assert not any(f.startswith("Noto-Serif") for f in _pdf_fonts(client.get(url).content))
     client.put("/api/company/invoice-design", json={**DESIGN, "invoice_design": "modern", **styles})
     assert not any(f.startswith("Noto-Serif") for f in _pdf_fonts(client.get(url, params={"paper": "a5"}).content))
+
+
+def test_styles_saved_on_one_company_do_not_show_in_another(client, db_session, shared_hosting, act_as):  # noqa: F811
+    if not _serif_available():
+        pytest.skip("install fonts-noto-core to check the serif PDF font")
+    act_as(_user(db_session, "owner@example.test", role=UserRole.admin))
+    company_a = _create_company(client, "Dev test Alpha (delete)")
+    ledger_a = _create_ledger(client, "Alpha Customer")
+    invoice_a = _create_invoice(client, ledger_a, _create_product(client, "ALPHA-1"))
+    company_b = _create_company(client, "Dev test Beta (delete)")
+    ledger_b = _create_ledger(client, "Beta Customer")
+    invoice_b = _create_invoice(client, ledger_b, _create_product(client, "BETA-1"))
+    in_a, in_b = {"X-Company-Id": str(company_a)}, {"X-Company-Id": str(company_b)}
+
+    saved = client.put(
+        "/api/company/invoice-design",
+        headers=in_a,
+        json={**DESIGN, "invoice_text_styles": {"font": "serif", "serials": {"bold": True, "colour": "red"}}},
+    )
+    assert saved.status_code == 200, saved.text
+
+    # A has them; B still has nothing chosen.
+    assert client.get("/api/company/", headers=in_a).json()["invoice_text_styles"]["font"] == "serif"
+    assert client.get("/api/company/", headers=in_b).json()["invoice_text_styles"] == NOTHING
+
+    # B's preview and downloaded bill stay in the design's own sans-serif; A's use the serif.
+    design = {"invoice_design": "modern"}
+    assert not any(f.startswith("Noto-Serif") for f in _pdf_fonts(
+        client.get("/api/company/invoice-design/preview", headers=in_b, params=design).content))
+    assert "Noto-Serif" in _pdf_fonts(client.get(
+        "/api/company/invoice-design/preview", headers=in_a, params={"invoice_design": "modern"}).content)
+    client.put("/api/company/invoice-design", headers=in_b, json=DESIGN)
+    assert not any(f.startswith("Noto-Serif") for f in _pdf_fonts(
+        client.get(f"/api/invoices/{invoice_b['id']}/pdf", headers=in_b).content))
+    assert "Noto-Serif" in _pdf_fonts(client.get(f"/api/invoices/{invoice_a['id']}/pdf", headers=in_a).content)
+    assert client.get("/api/company/", headers=in_b).json()["invoice_text_styles"] == NOTHING

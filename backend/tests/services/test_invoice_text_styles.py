@@ -246,7 +246,8 @@ def test_the_pdf_embeds_noto_serif_with_rupee_and_hindi(name):
     assert "₹" in text and "चावल" in text
 
     sans = _pdf_fonts(pdf_paper.render_pdf(_html(InvoiceDesign(name)), "a4"))
-    assert "Noto-Sans" in sans and not any(f.startswith("Noto-Serif") for f in sans), sans
+    # Which sans face wins depends on fontconfig (Liberation Sans on the GitHub runner), so only rule out serif.
+    assert not any(f.startswith("Noto-Serif") for f in sans), sans
 
 
 # ---------------------------------------------------------------------------
