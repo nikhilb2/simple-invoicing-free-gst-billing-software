@@ -10,6 +10,9 @@ have waited, and must add to the quantity it finds after the wait. Skipped when
 DATABASE_URL is not Postgres.
 """
 
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
@@ -80,3 +83,38 @@ def test_two_adjustments_both_land(app_db, tenant):
 
     assert [r.status_code for r in responses] == [200, 200], [r.text[:200] for r in responses]
     assert _stock(app_db, product) == before + 7
+
+
+@pytest.mark.parametrize("attempt", range(5))
+def test_two_first_adjustments_at_once_both_land(app_db, tenant, attempt):
+    client = tenant["client"]
+    product = client.post("/api/products/", json={
+        "sku": f"NOINV-{attempt}",
+        "name": "No Inventory Row Yet",
+        "price": 100,
+        "gst_rate": 0,
+        "maintain_inventory": False,
+    })
+    assert product.status_code == 200, product.text
+    product_id = product.json()["id"]
+
+    activated = client.put(f"/api/products/{product_id}/with-inventory", json={"status": "active"})
+    assert activated.status_code == 200, activated.text
+    with app_db.owner_engine.connect() as conn:
+        assert conn.execute(
+            text("SELECT count(*) FROM inventory WHERE product_id = :p"),
+            {"p": product_id},
+        ).scalar_one() == 0
+
+    start = threading.Barrier(2)
+
+    def adjust():
+        thread_client = TestClient(app, raise_server_exceptions=False)
+        start.wait()
+        return thread_client.post("/api/inventory/adjust", json={"product_id": product_id, "quantity": 5})
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = [future.result(timeout=30) for future in [pool.submit(adjust), pool.submit(adjust)]]
+
+    assert [r.status_code for r in responses] == [200, 200], [r.text[:200] for r in responses]
+    assert _stock(app_db, product_id) == 10

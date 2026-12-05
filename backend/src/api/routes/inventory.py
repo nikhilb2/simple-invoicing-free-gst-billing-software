@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import and_, case, func, or_
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 from typing import Literal
 from decimal import Decimal
@@ -70,13 +71,16 @@ def adjust_inventory(
             detail=f"{product.name} is not serial-tracked — remove the serial numbers",
         )
 
+    # Ensure the row exists before locking: FOR UPDATE locks nothing when no row exists yet.
+    db.execute(
+        pg_insert(Inventory)
+        .values(company_id=active_company.id, product_id=payload.product_id, quantity=0)
+        .on_conflict_do_nothing(index_elements=[Inventory.product_id])
+    )
     inventory = db.query(Inventory).filter(
         Inventory.product_id == payload.product_id,
         Inventory.company_id == active_company.id,
-    ).with_for_update().first()
-    if not inventory:
-        inventory = Inventory(company_id=active_company.id, product_id=payload.product_id, quantity=0)
-        db.add(inventory)
+    ).with_for_update().one()
 
     new_quantity = Decimal(str(inventory.quantity or 0)) + Decimal(str(payload.quantity))
     if new_quantity < 0:
