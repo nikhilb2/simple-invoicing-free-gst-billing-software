@@ -37,6 +37,18 @@ _TYPED_MARKER = re.compile(
 _SERIAL = re.compile(r"^(\d+\. )(.*)$")
 
 
+# Terms longer than this flow after the closing block on A4 (#1418): kept in
+# the footer's left column (or the declaration cell), they push payment
+# details, totals and signature onto a new page before they have to. Real shop
+# terms are typically 100 to 400 characters and are unaffected.
+TERMS_FLOW_MIN_CHARS = 1000
+
+
+def terms_flow_after_signature(terms: list[str]) -> bool:
+    """True when the terms are long enough to flow after the signature (#1418)."""
+    return sum(len(line) for line in terms) > TERMS_FLOW_MIN_CHARS
+
+
 def terms_lines(snapshot: str | None) -> list[str]:
     """The lines of a saved terms snapshot ("<serial>. <term>" per line) as the bill prints them.
 

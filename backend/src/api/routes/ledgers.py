@@ -370,7 +370,11 @@ def _build_day_book_data(
         voucher_type=invoice.voucher_type.title(),
         reference_number=invoice.invoice_number,
         ledger_name=invoice.ledger_name or "Unknown ledger",
-        particulars=f"{invoice.voucher_type.title()} Invoice #{invoice.id}",
+        # The bill's own number, not the database id: the id also counts other
+        # companies' bills, cancelled ones and purchases, so it meant nothing
+        # to the owner ("Sales Invoice #117" while the bill was INV-2026-004).
+        # A bill without a number (drafts, old rows) falls back to the id (#1249).
+        particulars=f"{invoice.voucher_type.title()} Invoice {invoice.invoice_number or f'#{invoice.id}'}",
         debit=float(invoice.total_amount) if invoice.voucher_type == "sales" else 0.0,
         credit=float(invoice.total_amount) if invoice.voucher_type == "purchase" else 0.0,
       ))
@@ -388,7 +392,8 @@ def _build_day_book_data(
         voucher_type=_format_voucher_label(payment.voucher_type),
         reference_number=payment.payment_number,
         ledger_name=ledger_name,
-        particulars=f"{_format_voucher_label(payment.voucher_type)} #{payment.id}" + (f" ({payment.mode})" if payment.mode else ""),
+        # The payment's own number when it has one, the id only as a fallback (#1249).
+        particulars=f"{_format_voucher_label(payment.voucher_type)} {payment.payment_number or f'#{payment.id}'}" + (f" ({payment.mode})" if payment.mode else ""),
         debit=debit,
         credit=credit,
         account_display_name=payment.account.display_name if payment.account else None,
