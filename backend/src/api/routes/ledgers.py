@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from io import BytesIO, StringIO
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
@@ -977,8 +978,8 @@ def get_tax_ledger(
     to_date: date | None = Query(None),
     voucher_type: str | None = Query(None, pattern="^(sales|purchase)$"),
     gst_rate: float | None = Query(None, ge=0, allow_inf_nan=False),
-    page: int | None = Query(None, ge=1, le=MAX_PAGE, description="Page of entries. Omit both page and page_size to get every entry."),
-    page_size: int | None = Query(None, ge=1, le=500, description="Entries per page (default 50 once paging)."),
+    page: Annotated[int | None, Query(ge=1, le=MAX_PAGE, description="Page of entries; omit page and page_size for all.")] = None,
+    page_size: Annotated[int | None, Query(ge=1, le=500, description="Entries per page (default 50).")] = None,
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
