@@ -5,6 +5,7 @@ movement and the quotation's new status in one transaction, so a failure anywher
 rolls back all of it.
 """
 
+from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from src.models.company import CompanyProfile
@@ -33,6 +34,13 @@ def create_invoice_record(
         # agreement and sends it through the same refusal as a dated invoice
         # (#1156). The model's own default is UTC and would not.
         payload = payload.model_copy(update={"invoice_date": india_today()})
+    if payload.due_date is not None and payload.due_date < payload.invoice_date:
+        # The schema check above cannot see this case: invoice_date was
+        # None when the payload was validated. Same refusal, same message
+        # (#1250).
+        raise HTTPException(
+            status_code=422, detail="Due date can't be before the invoice date"
+        )
     # Determine which FY this invoice belongs to based on its date.
     # If the invoice date falls within a different FY, use that FY.
     fy_for_invoice = active_fy
