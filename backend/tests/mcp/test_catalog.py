@@ -29,7 +29,7 @@ from src.mcp_server.schema import (
 
 # Measured against the real spec on 2026-09-08.
 EXPECTED_OPERATIONS = 199  # Includes GET /api/tax-withholding-sections, the four /api/tds routes, the two TCS report routes, the three /api/products/bulk-update routes, the two /api/company/invoice-design routes and the three /api/sales-persons routes
-EXPECTED_TOOLS = 151  # generated only; `search` and `fetch` are added on top
+EXPECTED_TOOLS = 136  # generated only; `search` and `fetch` are added on top
 # The /api/quotations routes added ten operations and ten tools, and the GSTR-3B
 # worksheet three of each.
 # GET /api/invoices/dues/ageing added one operation and one tool.
@@ -57,7 +57,13 @@ EXPECTED_TOOLS = 151  # generated only; `search` and `fetch` are added on top
 # choice with a PDF preview, UI-only in v1, and add two operations and no tool.
 # The three sales person routes (#1456: list, add, change) are a Settings list,
 # UI-only in v1, and add three operations and no tool.
-EXPECTED_EXCLUDED = 47
+# The seven SMTP routes, POST /api/users/ and POST /api/company/companies are
+# excluded: they act beyond the one company a connection is approved for, and
+# took the generated tools from 151 to 142.
+# GET /api/users/, the four /api/shortcuts routes and POST /api/marketplace/sync-all
+# are excluded too: the deployment's accounts, one person's own settings and a sync
+# of every company are not the connection's company. 142 to 136.
+EXPECTED_EXCLUDED = 62
 EXPECTED_MULTIPART_SKIPPED = 1
 
 
@@ -231,8 +237,8 @@ def test_annotations_follow_the_method(registry):
             assert spec.annotations["destructiveHint"] is True
 
 
-def test_sync_all_is_open_world(registry):
-    assert registry.specs["marketplace_sync_all"].annotations["openWorldHint"] is True
+def test_sync_is_open_world(registry):
+    assert registry.specs["marketplace_sync"].annotations["openWorldHint"] is True
 
 
 def test_generated_tools_omit_output_schema(registry):

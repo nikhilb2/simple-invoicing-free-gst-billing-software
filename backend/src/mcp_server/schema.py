@@ -255,8 +255,7 @@ def build_input_schema(
         properties["company_id"] = {
             "type": "integer",
             "description": (
-                "Optional. Act on this company instead of the one this connection is "
-                "bound to. Only companies you can access are permitted."
+                "Optional. A connection approved for one company may name only that company."
             ),
         }
 

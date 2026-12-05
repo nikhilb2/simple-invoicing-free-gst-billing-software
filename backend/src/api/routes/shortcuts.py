@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from src.api.deps import get_current_user
+from src.api.deps import get_session_user
 from src.db.session import get_db
 from src.models.user import User
 from src.models.user_shortcut import UserShortcut
@@ -31,6 +31,7 @@ DEFAULTS: dict[str, str] = {
     "go_quotations":   "Alt+Q",
 }
 
+# Shortcuts belong to the person, so an `si_` company key cannot read or change them.
 router = APIRouter()
 
 
@@ -38,7 +39,7 @@ router = APIRouter()
 @router.get("/", response_model=UserShortcutsListResponse, summary="List keyboard shortcuts", description="Default shortcuts merged with the user's customizations.")
 def list_shortcuts(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_session_user),
 ) -> UserShortcutsListResponse:
     user_rows = db.query(UserShortcut).filter(UserShortcut.user_id == current_user.id).all()
     custom: dict[str, str] = {row.action_key: row.shortcut_key for row in user_rows}
@@ -54,7 +55,7 @@ def upsert_shortcut(
     action_key: str,
     payload: UserShortcutUpdate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_session_user),
 ) -> UserShortcutResponse:
     if action_key not in DEFAULTS:
         raise HTTPException(status_code=400, detail=f"Unknown action key: {action_key}")
@@ -82,7 +83,7 @@ def upsert_shortcut(
 def delete_shortcut(
     action_key: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_session_user),
 ) -> None:
     row = (
         db.query(UserShortcut)
@@ -99,7 +100,7 @@ def delete_shortcut(
 @router.delete("/", status_code=204, summary="Reset all keyboard shortcuts", description="Deletes all of the user's custom shortcuts, restoring defaults.")
 def delete_all_shortcuts(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_session_user),
 ) -> None:
     db.query(UserShortcut).filter(UserShortcut.user_id == current_user.id).delete()
     db.commit()

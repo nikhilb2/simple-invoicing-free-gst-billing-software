@@ -7,13 +7,13 @@ from sqlalchemy.orm import Session
 from pydantic import BaseModel, ValidationError
 
 from src.api.deps import (
-    API_KEY_COMPANY_ATTR,
     act_for_company,
     company_required_error,
     get_active_company,
     get_current_user,
     get_requested_company_id,
     get_session_user,
+    pinned_company_id,
     require_company_role,
 )
 from src.api.routes.financial_years import _seed_series_for_fy
@@ -262,8 +262,9 @@ def list_companies(
 ):
     query = db.query(CompanyProfile)
     allowed_ids = accessible_company_ids(db, current_user)
-    # An si_ key sees only the company it was issued for, in either mode.
-    pinned_id = getattr(current_user, API_KEY_COMPANY_ATTR, None)
+    # An si_ key or an MCP connection sees only the company it was issued for,
+    # in either mode.
+    pinned_id = pinned_company_id(current_user)
     if pinned_id is not None:
         allowed_ids = {pinned_id} if allowed_ids is None else allowed_ids & {pinned_id}
     if allowed_ids is not None:

@@ -43,7 +43,7 @@ The payment is allocated to this bill, so its balance on [Invoice Dues](./dues) 
 
 ## Record a receipt against invoices
 
-A receipt is money you receive. You can start one from a [ledger's page](../ledgers/) with **Record Receipt / Payment**, or by choosing **Receipt** as the voucher type on the Invoices page.
+A receipt is money you receive. You can start one from a [ledger's page](../ledgers/) with **Record Receipt / Payment**, or by choosing **Receipt** as the bill type on the Invoices page.
 
 ![Recording a receipt](/screens/receipt-modal.webp)
 
@@ -68,7 +68,7 @@ A payment is money you pay out, usually to a supplier.
 
 **From a ledger,** choose **Payment** in the **Record Receipt / Payment** dialog. You can allocate it against that supplier's purchase invoices.
 
-**From the Invoices page,** choose the **Payment** voucher type, then enter the **Account**, **Payment mode**, **Reference #** and **Amount**, and click **Create payment voucher**. This route has no allocation, so use the ledger when you want to settle particular bills.
+**From the Invoices page,** choose **Payment** as the bill type, then enter the **Account**, **Payment mode**, **Reference #** and **Amount**, and click **Create payment voucher**. This route has no allocation, so use the ledger when you want to settle particular bills.
 
 ## The register
 

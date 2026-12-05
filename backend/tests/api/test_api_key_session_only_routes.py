@@ -21,8 +21,10 @@ from src.core.security import pwd_context
 from src.models.api_key import ApiKey
 from src.models.company import CompanyProfile
 from src.models.global_settings import GlobalSettings
+from src.models.oauth import OAuthAuthorizationCode, OAuthAuthRequest, OAuthClient, OAuthToken
 from src.models.smtp_config import SMTPConfig
 from src.models.user import User, UserRole
+from src.models.user_shortcut import UserShortcut
 
 OWNER_EMAIL = "owner@example.com"
 # A throwaway password for this test's own account, hashed at the test cost.
@@ -122,6 +124,24 @@ def deployment(request, client, db_session, monkeypatch, real_auth):
 
     db_session.expire_all()
     owner = db_session.query(User).filter(User.email == OWNER_EMAIL).one()
+    # A pending AI assistant connection request, an approved connection and a
+    # custom keyboard shortcut, all belonging to the key's creator.
+    db_session.add(UserShortcut(user_id=owner.id, action_key="go_invoices", shortcut_key="Alt+X"))
+    db_session.add(OAuthClient(
+        client_id="assistant-client", client_name="Assistant", redirect_uris='["https://assistant.invalid/cb"]',
+    ))
+    db_session.add(OAuthAuthRequest(
+        request_id="pending-request", client_id="assistant-client",
+        redirect_uri="https://assistant.invalid/cb", scope="invoicing:read",
+        code_challenge="fixture-challenge", expires_at=datetime.now(timezone.utc) + timedelta(minutes=10),
+    ))
+    grant = OAuthToken(
+        token_type="access", token_hash="0" * 64, client_id="assistant-client", user_id=owner.id,
+        company_id=company_a, scope="invoicing:read", resource=settings.MCP_RESOURCE_URI,
+        expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
+    )
+    db_session.add(grant)
+    db_session.commit()
     return SimpleNamespace(
         mode=request.param,
         session=session,
@@ -133,6 +153,9 @@ def deployment(request, client, db_session, monkeypatch, real_auth):
         company_b=company_b,
         ledger=ledger,
         smtp_id=smtp.id,
+        auth_request_id="pending-request",
+        oauth_client_id="assistant-client",
+        grant_id=grant.id,
     )
 
 
@@ -175,12 +198,26 @@ def _session_only_calls(d) -> list[tuple[str, str, dict | None]]:
             "current_password": OWNER_PASSWORD, "new_password": "Fixture-Changed-2026!",
         }),
         ("PUT", "/api/auth/me/first-invoice-tour", {"status": "skipped"}),
+        # AI assistant connections: consent and revoking
         ("GET", "/api/oauth/grants", None),
+        ("GET", f"/api/oauth/authorize/request/{d.auth_request_id}", None),
+        ("POST", "/api/oauth/authorize/decision", {
+            "request_id": d.auth_request_id, "approve": True, "company_id": d.company_b,
+        }),
+        ("DELETE", f"/api/oauth/grants/{d.oauth_client_id}", None),
+        # The creator's keyboard shortcuts
+        ("GET", "/api/shortcuts/", None),
+        ("PUT", "/api/shortcuts/create_invoice", {"shortcut_key": "Ctrl+K"}),
+        ("DELETE", "/api/shortcuts/go_invoices", None),
+        ("DELETE", "/api/shortcuts/", None),
     ]
 
 
 def _call_ids():
-    stub = SimpleNamespace(smtp_id="{smtp_id}", company_a="{own}", company_b="{other}", key_id="{key_id}")
+    stub = SimpleNamespace(
+        smtp_id="{smtp_id}", company_a="{own}", company_b="{other}", key_id="{key_id}",
+        auth_request_id="{request_id}", oauth_client_id="{client_id}",
+    )
     return [f"{m} {p}" for m, p, _ in _session_only_calls(stub)]
 
 
@@ -206,6 +243,12 @@ def test_refused_api_key_calls_change_nothing(client, db_session, deployment):
     owner = db_session.query(User).filter(User.id == deployment.owner_id).one()
     assert owner.active_company_id == deployment.owner_selection
     assert pwd_context.verify(OWNER_PASSWORD, owner.hashed_password)
+    shortcuts = db_session.query(UserShortcut).filter(UserShortcut.user_id == deployment.owner_id).all()
+    assert [(row.action_key, row.shortcut_key) for row in shortcuts] == [("go_invoices", "Alt+X")]
+    request = db_session.query(OAuthAuthRequest).filter(OAuthAuthRequest.request_id == deployment.auth_request_id).one()
+    assert request.consumed_at is None
+    assert db_session.query(OAuthAuthorizationCode).count() == 0
+    assert db_session.query(OAuthToken).filter(OAuthToken.id == deployment.grant_id).one().revoked_at is None
 
 
 @pytest.mark.parametrize("method, path", [
@@ -229,6 +272,8 @@ def test_a_signed_in_session_still_reaches_the_admin_routes(client, deployment):
     assert {c["id"] for c in listed} == {deployment.company_a, deployment.company_b}
     me = _ok(client.get("/api/auth/me", headers=s))
     assert me["can_manage_platform"] is True
+    shortcuts = _ok(client.get("/api/shortcuts/", headers=s))["shortcuts"]
+    assert {"action_key": "go_invoices", "shortcut_key": "Alt+X"} in shortcuts
 
 
 def test_api_key_still_works_in_its_own_company(client, deployment):
