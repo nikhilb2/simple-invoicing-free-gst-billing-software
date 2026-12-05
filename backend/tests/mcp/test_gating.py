@@ -71,15 +71,15 @@ def test_write_kill_switch_also_blocks_the_call(mcp_call, company, monkeypatch):
 def test_admin_tools_require_the_admin_scope(mcp_call, company, writes_on, all_profile):
     writer = make_principal(company_id=company.id, scopes={SCOPE_READ, SCOPE_WRITE})
     listed = names(mcp_call.list_tools(principal=writer))
-    assert "smtp_get_config" not in listed
-    assert "users_create" not in listed
+    assert "financial_years_activate" not in listed
+    assert "invoice_series_update" not in listed
 
     admin = make_principal(
         company_id=company.id, scopes={SCOPE_READ, SCOPE_WRITE, SCOPE_ADMIN}
     )
     listed_admin = names(mcp_call.list_tools(principal=admin))
-    assert "smtp_get_config" in listed_admin
-    assert "users_create" in listed_admin
+    assert "financial_years_activate" in listed_admin
+    assert "invoice_series_update" in listed_admin
 
 
 def test_email_tools_need_the_send_email_scope_not_write(mcp_call, company, writes_on, all_profile):
@@ -157,4 +157,7 @@ def test_tool_list_stays_inside_a_sane_token_budget(mcp_call, company, writes_on
     # 151.7k since sales persons (#1456: `sales_person_id` on invoices_create and
     # invoices_update, `enable_sales_persons` on the company tools) added about
     # 170 bytes; the /api/sales-persons routes themselves are excluded.
-    assert all_bytes < 151_700, f"full profile grew to {all_bytes} bytes"
+    # 144k once the user, SMTP and company-creation tools left the list (about 143.7k).
+    # 135k once users_list, the four shortcut tools and marketplace_sync_all left it
+    # too (134,034 bytes measured), about 1k of headroom.
+    assert all_bytes < 135_000, f"full profile grew to {all_bytes} bytes"

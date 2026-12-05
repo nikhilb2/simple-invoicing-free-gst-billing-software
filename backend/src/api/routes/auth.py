@@ -57,7 +57,7 @@ from src.core.security import (
     verify_password,
     verify_password_constant_time,
 )
-from src.api.deps import API_KEY_COMPANY_ATTR, get_current_user, get_session_user
+from src.api.deps import get_current_user, get_session_user, pinned_company_id
 from src.core.analytics import alias_anonymous, distinct_id_for, track
 from src.services import auth_providers, platform_mail
 
@@ -545,8 +545,9 @@ def get_me(current_user: User = Depends(get_current_user), db: Session = Depends
     else:
         out.company_role = current_user.role
         out.can_manage_platform = current_user.role == UserRole.admin
-    # An si_ key acts in the company it was issued for, and never on the platform.
-    pinned_id = getattr(current_user, API_KEY_COMPANY_ATTR, None)
+    # An si_ key or an MCP connection acts in the company it was issued for, and
+    # never on the platform.
+    pinned_id = pinned_company_id(current_user)
     if pinned_id is not None:
         out.active_company_id = pinned_id
         if settings.is_shared_hosting:

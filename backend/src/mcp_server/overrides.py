@@ -37,6 +37,12 @@ EXCLUDED_PATH_PREFIXES: tuple[str, ...] = (
     # out so the tool list stays inside its byte budget. `sales_person_id` is still
     # a field on invoices_create and invoices_update.
     "/api/sales-persons",
+    # Mail server settings belong to the whole deployment, not to one company.
+    "/api/smtp-configs",
+    # The deployment's user accounts, and one person's own keyboard shortcuts:
+    # neither belongs to the company a connection is approved for.
+    "/api/users",
+    "/api/shortcuts",
 )
 
 EXCLUDED_OPERATIONS: frozenset[tuple[str, str]] = frozenset(
@@ -47,6 +53,11 @@ EXCLUDED_OPERATIONS: frozenset[tuple[str, str]] = frozenset(
         ("POST", "/api/auth/change-password"),
         # Persistently mutates which company the human sees in the web UI.
         ("POST", "/api/company/select/{company_id}"),
+        # A connection is approved for one company: adding companies is done in
+        # the app by a signed-in person (user accounts: the /api/users prefix above).
+        ("POST", "/api/company/companies"),
+        # Syncs every connected company, not the connection's own.
+        ("POST", "/api/marketplace/sync-all"),
         # See the /api/eway-bill note above: these two live under /api/invoices.
         ("GET", "/api/invoices/{invoice_id}/eway-bill/precheck"),
         ("POST", "/api/invoices/{invoice_id}/eway-bill/generate"),

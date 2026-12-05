@@ -60,8 +60,10 @@ def create_access_token(
     else:
         expire = datetime.utcnow() + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
     # extra_claims lets the MCP dispatcher mark its short-lived internal tokens
-    # ({"src": "mcp", "tool": ...}) for audit. get_current_user reads only
-    # sub/type/iat, so extra claims never affect authentication -- and they are
+    # ({"src": "mcp", "tool": ...}) for audit, plus the "company_id" its
+    # connection was approved for, which get_current_user pins the request to.
+    # A token with "src" is never a signed-in session (get_session_user).
+    # Otherwise get_current_user reads only sub/type/iat -- and extra claims are
     # spread FIRST so that no caller can ever pass a "type", "sub" or "iat" that
     # overrides the real one.
     # iat lets get_current_user refuse a token issued before a password reset
