@@ -23,7 +23,7 @@ Everyone, including staff, can create, edit and cancel invoices.
 
 ## Create an invoice
 
-1. Choose the **Bill type**:
+1. A new sales bill starts with **Bill type · Sales invoice** and a **Change** button. Click **Change** to open the list of bill types, then choose the one you need:
 
    | Type | Use it for | Stock | Default number |
    |---|---|---|---|
