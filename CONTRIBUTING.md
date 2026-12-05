@@ -135,6 +135,21 @@ API tests and the full suite require PostgreSQL. The shared `tests/conftest.py`
 imports `app_main.py`, which connects to the configured database and applies
 pending migrations during import.
 
+The backend's PDF functionality uses WeasyPrint, which also needs system
+libraries that are not installed by `pip`. Install the platform dependencies
+before installing the Python requirements:
+
+- **Debian/Ubuntu:**
+  ```bash
+  sudo apt-get update
+  sudo apt-get install -y libpango-1.0-0 libpangocairo-1.0-0 libpangoft2-1.0-0 libgdk-pixbuf-2.0-0 libffi-dev fonts-noto-core
+  ```
+- **macOS:** follow the [WeasyPrint installation guide](https://doc.courtbouillon.org/weasyprint/stable/first_steps.html)
+  for the required system libraries.
+- **Windows:** follow the same [WeasyPrint installation guide](https://doc.courtbouillon.org/weasyprint/stable/first_steps.html).
+  Using Ubuntu through [WSL2](https://learn.microsoft.com/en-us/windows/wsl/install)
+  is a practical option if you prefer the Debian/Ubuntu instructions above.
+
 From the repository root, start only the database service using the checked-in
 development credentials:
 ```bash
