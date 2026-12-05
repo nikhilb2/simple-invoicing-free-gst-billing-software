@@ -11147,6 +11147,40 @@ a.ledger-chip:focus-visible {
   gap: 8px;
 }
 
+/* The line rows of "Choose credited quantities" (#1089): on a phone the old
+   3-column grid squeezed the name column to one word per line. The name spans
+   the top, the line total and the field share the second row, and the error
+   spans below. */
+.credit-line {
+  display: grid;
+  grid-template-columns: minmax(160px, 2fr) 120px 120px;
+  gap: 12px;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px;
+}
+
+.credit-line__meta {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+}
+
+.credit-line__error {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 720px) {
+  .credit-line {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .credit-line__name,
+  .credit-line__error {
+    grid-column: 1 / -1;
+  }
+}
+
 .credit-notes-cards {
   display: none;
 }

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
@@ -115,5 +116,37 @@ describe('CreditNotesList', () => {
 
   it('flags the deep-linked note', () => {
     expect(renderList({ notes: [note(1)], total: 1, highlightId: 1 })).toContain('deep-link-target');
+  });
+});
+
+describe('the line rows validate inline (issue 1089)', () => {
+  const source = readFileSync(new URL('./CreditNotesPage.tsx', import.meta.url), 'utf8');
+
+  it('never shows the browser validation bubble', () => {
+    expect(source).toContain('<form className="stack" onSubmit={handleSubmit} noValidate>');
+    expect(source).toContain("aria-invalid={errorShown ? 'true' : undefined}");
+    expect(source).toContain("aria-describedby={errorShown ? `credit-line-error-${lineIndex}` : undefined}");
+  });
+
+  it('shows the error under the row, on blur and on submit', () => {
+    expect(source).toContain('const errorShown = Boolean(error && (submitAttempted || lineTouched[line.quantityKey]));');
+    expect(source).toContain('onBlur={() => setLineTouched((current) => ({ ...current, [line.quantityKey]: true }))}');
+    expect(source).toMatch(/className="field-error credit-line__error"/);
+  });
+
+  it('refuses to send with an invalid line and focuses the first one', () => {
+    expect(source).toContain('const firstInvalid = selectedLineItems.findIndex((line) => lineError(line));');
+    expect(source).toContain("input?.scrollIntoView({ block: 'center' });");
+    expect(source).toContain('input?.focus();');
+  });
+
+  it('leaves invalid lines out of the preview total', () => {
+    expect(source).toContain('.filter((line) => !lineError(line))');
+    expect(source).toContain('if (lineError(line)) {\n          return sum;\n        }');
+  });
+
+  it('lays the rows out with the credit-line classes, not inline grid styles', () => {
+    expect(source).toContain('className="credit-line"');
+    expect(source).not.toContain('gridTemplateColumns');
   });
 });

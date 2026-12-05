@@ -13,6 +13,7 @@ import LoadingState from '../components/LoadingState';
 import ModalCloseButton from '../components/ModalCloseButton';
 import SearchInput from '../components/SearchInput';
 import { useEscapeClose } from '../hooks/useEscapeClose';
+import { creditLineError } from '../utils/creditLineError';
 import useDebouncedValue from '../hooks/useDebouncedValue';
 import { focusAfterCancelDialog } from '../utils/creditNoteCancelFocus';
 import CreditNotesList from './credit-notes/CreditNotesList';
@@ -82,6 +83,10 @@ export default function CreditNotesPage() {
   const creditNoteDate = shownCreditNoteDate(creditNoteDateChoice, today);
   const [reason, setReason] = useState('');
   const [quantities, setQuantities] = useState<Record<string, string>>({});
+  // Line errors show on blur and on submit (#1089): a blur marks the line as
+  // seen; a submit marks them all.
+  const [lineTouched, setLineTouched] = useState<Record<string, boolean>>({});
+  const [submitAttempted, setSubmitAttempted] = useState(false);
   const [discountAmounts, setDiscountAmounts] = useState<Record<string, string>>({});
 
   const [loadingBootstrap, setLoadingBootstrap] = useState(true);
@@ -442,26 +447,6 @@ export default function CreditNotesPage() {
       .filter((line) => Number.isFinite(line.quantity) && line.quantity > 0);
   }, [creditNoteType, discountAmounts, quantities, selectedLineItems]);
 
-  const previewTotal = useMemo(() => {
-    if (creditNoteType === 'discount') {
-      return selectedLineItems.reduce((sum, line) => {
-        const discount = Number(discountAmounts[line.quantityKey] || 0);
-        if (!Number.isFinite(discount) || discount <= 0) {
-          return sum;
-        }
-        return sum + discount;
-      }, 0);
-    }
-
-    // What the server will credit: each line's share after the invoice-level
-    // discount and round-off, plus the TCS it reverses (#797).
-    return returnPreviewTotal(selectedLineItems.map((line) => ({
-      invoice: line.invoice,
-      item: line.item,
-      quantity: Number(quantities[line.quantityKey] || 0),
-    })));
-  }, [creditNoteType, discountAmounts, quantities, selectedLineItems]);
-
   // What each selected line billed, which is the most notes can credit against it.
   const billedLineTotals = useMemo(() => {
     const totals = new Map<string, number>();
@@ -473,6 +458,44 @@ export default function CreditNotesPage() {
     }
     return totals;
   }, [selectedLineItems]);
+
+  // The inline error for a credited quantity or discount that is out of range
+  // (#1089): never the browser's validation bubble, which fades away and left
+  // the field unmarked while the preview total still counted the line.
+  const lineError = useCallback((line: (typeof selectedLineItems)[number]): string | null => {
+    if (creditNoteType === 'discount') {
+      const billed = billedLineTotals.get(line.quantityKey) ?? line.item.line_total;
+      return creditLineError('discount', Number(discountAmounts[line.quantityKey] || 0), billed, (n) => formatCurrency(n, currencyCode));
+    }
+    return creditLineError('quantity', Number(quantities[line.quantityKey] || 0), line.item.quantity);
+  }, [billedLineTotals, creditNoteType, currencyCode, discountAmounts, quantities]);
+
+  const previewTotal = useMemo(() => {
+    if (creditNoteType === 'discount') {
+      return selectedLineItems.reduce((sum, line) => {
+        const discount = Number(discountAmounts[line.quantityKey] || 0);
+        if (!Number.isFinite(discount) || discount <= 0) {
+          return sum;
+        }
+        // The preview total leaves out invalid lines (#1089).
+        if (lineError(line)) {
+          return sum;
+        }
+        return sum + discount;
+      }, 0);
+    }
+
+    // What the server will credit: each line's share after the invoice-level
+    // discount and round-off, plus the TCS it reverses (#797). Invalid lines
+    // (a quantity above what was sold) are left out (#1089).
+    return returnPreviewTotal(selectedLineItems
+      .filter((line) => !lineError(line))
+      .map((line) => ({
+        invoice: line.invoice,
+        item: line.item,
+        quantity: Number(quantities[line.quantityKey] || 0),
+      })));
+  }, [creditNoteType, discountAmounts, quantities, selectedLineItems]);
 
   const discountPreviewSplit = useMemo(() => {
     if (creditNoteType !== 'discount') {
@@ -543,6 +566,16 @@ export default function CreditNotesPage() {
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+
+    // An invalid line never sends: focus and scroll to the first one (#1089).
+    setSubmitAttempted(true);
+    const firstInvalid = selectedLineItems.findIndex((line) => lineError(line));
+    if (firstInvalid >= 0) {
+      const input = document.getElementById(`credit-line-input-${firstInvalid}`) as HTMLInputElement | null;
+      input?.scrollIntoView({ block: 'center' });
+      input?.focus();
+      return;
+    }
 
     if (!selectedLedgerId) {
       setError(direction === 'inward'
@@ -804,7 +837,7 @@ export default function CreditNotesPage() {
           {loadingBootstrap ? <LoadingState message="Loading customers, invoices, and products..." /> : null}
 
           {!loadingBootstrap ? (
-            <form className="stack" onSubmit={handleSubmit}>
+            <form className="stack" onSubmit={handleSubmit} noValidate>
               <div className="field-grid">
                 <label>
                   <span>This note is for *</span>
@@ -1000,33 +1033,25 @@ export default function CreditNotesPage() {
                   {selectedLineItems.length === 0 ? <EmptyState message="Tick an invoice above to see its items." /> : null}
 
                   <div className="stack" style={{ gap: '10px' }}>
-                    {selectedLineItems.map((line) => {
+                    {selectedLineItems.map((line, lineIndex) => {
                       const discountAmount = Number(discountAmounts[line.quantityKey] || 0);
                       const gstRate = Number(line.item.gst_rate || 0);
                       const taxableSplit = gstRate > 0 ? roundMoney(discountAmount / (1 + (gstRate / 100))) : roundMoney(discountAmount);
                       const taxSplit = roundMoney(discountAmount - taxableSplit);
                       const billedLineTotal = billedLineTotals.get(line.quantityKey) ?? line.item.line_total;
+                      // The inline error shows on blur and on submit (#1089).
+                      const error = lineError(line);
+                      const errorShown = Boolean(error && (submitAttempted || lineTouched[line.quantityKey]));
 
                       return (
-                      <div
-                        key={line.quantityKey}
-                        style={{
-                          display: 'grid',
-                          gridTemplateColumns: 'minmax(0, 2fr) 120px 120px',
-                          gap: '12px',
-                          alignItems: 'center',
-                          border: '1px solid var(--border)',
-                          borderRadius: '12px',
-                          padding: '12px',
-                        }}
-                      >
-                        <div>
+                      <div key={line.quantityKey} className="credit-line">
+                        <div className="credit-line__name">
                           <strong>{line.productName}</strong>
-                          <p style={{ margin: '4px 0 0', color: 'var(--text-muted)' }}>
+                          <p className="credit-line__meta">
                             Invoice {line.invoice.invoice_number || `#${line.invoice.id}`} • Qty {line.item.quantity} • GST {line.item.gst_rate}%
                           </p>
                         </div>
-                        <div>
+                        <div className="credit-line__total">
                           <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '0.85rem' }}>Line total</p>
                           <strong>{formatCurrency(billedLineTotal, line.invoice.company_currency_code || currencyCode)}</strong>
                           {creditNoteType === 'discount' && discountAmount > 0 ? (
@@ -1045,7 +1070,11 @@ export default function CreditNotesPage() {
                             min={0}
                             max={creditNoteType === 'discount' ? billedLineTotal : line.item.quantity}
                             step={creditNoteType === 'discount' ? '0.01' : line.wholeQuantity ? '1' : '0.001'}
+                            id={`credit-line-input-${lineIndex}`}
                             value={creditNoteType === 'discount' ? (discountAmounts[line.quantityKey] || '') : (quantities[line.quantityKey] || '')}
+                            aria-invalid={errorShown ? 'true' : undefined}
+                            aria-describedby={errorShown ? `credit-line-error-${lineIndex}` : undefined}
+                            onBlur={() => setLineTouched((current) => ({ ...current, [line.quantityKey]: true }))}
                             onChange={(event) => {
                               if (creditNoteType === 'discount') {
                                 setDiscountAmounts((current) => ({
@@ -1063,6 +1092,11 @@ export default function CreditNotesPage() {
                             placeholder="0"
                           />
                         </label>
+                        {errorShown && error ? (
+                          <p className="field-error credit-line__error" id={`credit-line-error-${lineIndex}`} role="alert">
+                            {error}
+                          </p>
+                        ) : null}
                       </div>
                       );
                     })}
