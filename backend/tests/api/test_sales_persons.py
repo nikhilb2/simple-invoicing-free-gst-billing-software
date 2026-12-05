@@ -656,3 +656,66 @@ def test_another_companys_sales_data_never_appears(client, two_shops, act_as):
     assert client.get(f"/api/sales-persons/{alices_person['id']}/invoices", headers=in_beta).status_code == 404
     assert _ok(client.get(f"/api/sales-persons/{bobs_person['id']}/invoices", headers=in_beta))["items"] == []
     assert bill["id"] not in [row["invoice_id"] for row in _ok(client.get(f"/api/sales-persons/{bobs_person['id']}/invoices", headers=in_beta))["items"]]
+
+
+def test_a_cancelled_bill_counts_again_once_restored(client, plain_parts):
+    ravi = _person(client, "Ravi")
+    bill = _sale(client, plain_parts, 1000, "2026-03-10", ravi["id"])
+    _ok(client.delete(f"/api/invoices/{bill['id']}"))
+    assert _row(_summary(client), ravi["id"])["bills"] == 0
+    assert _ok(client.get(f"/api/sales-persons/{ravi['id']}/invoices"))["total"] == 0
+
+    _ok(client.post(f"/api/invoices/{bill['id']}/restore"))
+
+    row = _row(_summary(client), ravi["id"])
+    assert (row["bills"], row["billed"], row["balance"]) == (1, 1000.0, 1000.0)
+    assert _ok(client.get(f"/api/sales-persons/{ravi['id']}/invoices"))["total"] == 1
+
+
+def test_a_deleted_receipt_no_longer_counts_as_received(client, plain_parts):
+    ledger, _ = plain_parts
+    ravi = _person(client, "Ravi")
+    bill = _sale(client, plain_parts, 1000, "2026-03-10", ravi["id"])
+    receipt = _receipt(client, ledger, [{"invoice_id": bill["id"], "allocated_amount": 400}])
+    assert _row(_summary(client), ravi["id"])["received"] == 400.0
+
+    _ok(client.delete(f"/api/payments/{receipt['id']}"))
+
+    row = _row(_summary(client), ravi["id"])
+    assert (row["received"], row["balance"]) == (0.0, 1000.0)
+    listed = _ok(client.get(f"/api/sales-persons/{ravi['id']}/invoices"))["items"][0]
+    assert (listed["received"], listed["payment_status"]) == (0.0, "unpaid")
+
+
+def test_the_report_queries_do_not_load_the_logo_copy_saved_on_each_bill(client, db_session, company, plain_parts):
+    from sqlalchemy import event, inspect
+
+    from src.services.sales_persons import person_invoices, summary_rows
+
+    ravi = _person(client, "Ravi")
+    bill = _sale(client, plain_parts, 1000, "2026-03-10", ravi["id"])
+    row = db_session.get(Invoice, bill["id"])
+    row.company_logo_data = "x" * 1000
+    db_session.commit()
+    person = db_session.get(SalesPerson, ravi["id"])
+    company_id = person.company_id
+
+    loaded: list[Invoice] = []
+
+    def remember(target, context):
+        loaded.append(target)
+
+    event.listen(Invoice, "load", remember)
+    try:
+        for run in (
+            lambda: summary_rows(db_session, company_id, None, None),
+            lambda: person_invoices(db_session, company_id, person, None, None, 1, 10),
+        ):
+            db_session.expunge_all()
+            person = db_session.get(SalesPerson, ravi["id"])
+            loaded.clear()
+            run()
+            assert loaded
+            assert all("company_logo_data" in inspect(o).unloaded for o in loaded)
+    finally:
+        event.remove(Invoice, "load", remember)

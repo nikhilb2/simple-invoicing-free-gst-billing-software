@@ -14,7 +14,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from fastapi import HTTPException
 from sqlalchemy import func
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, lazyload, load_only
 
 from src.models.invoice import Invoice
 from src.models.sales_person import SalesPerson
@@ -115,6 +115,12 @@ def sales_bills_query(db: Session, company_id: int, date_from: date | None, date
     return query
 
 
+# Only what the totals and ``build_invoice_payment_summaries`` read. Loading whole
+# rows would pull the logo copy saved on every bill (``company_logo_data``).
+_TOTAL_COLUMNS = (Invoice.id, Invoice.total_amount, Invoice.sales_person_id, Invoice.due_date)
+_PAGE_COLUMNS = (Invoice.invoice_number, Invoice.invoice_date, Invoice.ledger_id, Invoice.ledger_name)
+
+
 def totals_for(invoices: list[Invoice], summaries: dict[int, InvoicePaymentSummary]) -> dict:
     billed = credit = received = tds = balance = Decimal("0.00")
     for invoice in invoices:
@@ -143,7 +149,11 @@ def summary_rows(db: Session, company_id: int, date_from: date | None, date_to: 
     they have bills in the range. The no-sales-person row is always there so the
     rows add up to the period's sales.
     """
-    invoices = sales_bills_query(db, company_id, date_from, date_to).all()
+    invoices = (
+        sales_bills_query(db, company_id, date_from, date_to)
+        .options(load_only(*_TOTAL_COLUMNS), lazyload("*"))
+        .all()
+    )
     summaries = build_invoice_payment_summaries(db, invoices)
 
     by_person: dict[int | None, list[Invoice]] = {}
@@ -174,17 +184,17 @@ def person_invoices(
 ) -> tuple[list[dict], int, dict]:
     """One page of the person's bills, newest first, and totals over all of them."""
     query = sales_bills_query(db, company_id, date_from, date_to).filter(Invoice.sales_person_id == person.id)
-    everything = query.all()
-    totals = totals_for(everything, build_invoice_payment_summaries(db, everything))
+    everything = query.options(load_only(*_TOTAL_COLUMNS), lazyload("*")).all()
+    summaries = build_invoice_payment_summaries(db, everything)
+    totals = totals_for(everything, summaries)
 
     page_rows = (
-        query.options(joinedload(Invoice.ledger))
+        query.options(load_only(*_TOTAL_COLUMNS, *_PAGE_COLUMNS), lazyload("*"))
         .order_by(Invoice.invoice_date.desc(), Invoice.id.desc())
         .offset((page - 1) * page_size)
         .limit(page_size)
         .all()
     )
-    summaries = build_invoice_payment_summaries(db, page_rows)
     items = []
     for invoice in page_rows:
         summary = summaries[invoice.id]
@@ -193,7 +203,7 @@ def person_invoices(
             "invoice_number": invoice.invoice_number,
             "invoice_date": invoice.invoice_date,
             "ledger_id": invoice.ledger_id,
-            "ledger_name": invoice.ledger.name if invoice.ledger is not None else invoice.ledger_name,
+            "ledger_name": invoice.ledger_name,
             "total_amount": float(_money(invoice.total_amount)),
             "credit_notes": summary.credited_amount,
             "received": summary.paid_amount,
