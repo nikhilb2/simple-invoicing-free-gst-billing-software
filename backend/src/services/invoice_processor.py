@@ -462,7 +462,6 @@ class InvoiceProcessor:
             if index is not None:
                 matched[position] = index
                 unused.discard(index)
-        is_sale = is_sale_voucher
         lines = []
         for position, line in enumerate(payload_items):
             if position not in matched:
@@ -472,7 +471,7 @@ class InvoiceProcessor:
             kept = {}
             if (
                 line.gst_rate is None and billed.gst_rate is not None
-                and not (is_sale and gst_rate_warning(billed.gst_rate))
+                and not (is_sale_voucher and gst_rate_warning(billed.gst_rate))
             ):
                 kept["gst_rate"] = float(billed.gst_rate)
             if not line.hsn_sac and billed.hsn_sac and is_known_hsn_sac(billed.hsn_sac):
