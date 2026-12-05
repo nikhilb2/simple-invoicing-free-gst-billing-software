@@ -19,6 +19,7 @@ from src.models.credit_note import CreditNote
 from src.models.invoice import InvoiceItem
 from src.models.user import User, UserRole
 from src.services.gst_tax_service import india_today
+from src.models.inventory import Inventory
 from tests.api.legacy_discount import create_invoice_after_gst
 from tests.api.test_product_performance import _create_ledger, _create_product
 
@@ -1199,5 +1200,65 @@ def test_a_supplier_return_short_of_stock_names_the_note_and_the_item(client, db
     assert number and not number.startswith("#"), detail
     assert detail.endswith("stock is only 1.")
     assert " #" not in detail
+    db_session.expire_all()
+    assert db_session.query(CreditNote).count() == 0
+
+
+# ── A supplier return of the same item on two lines (#1368) ────────────────────
+
+
+def test_a_two_line_supplier_return_is_judged_as_one_return(client, db_session):
+    """The same product on two purchase lines is one return of the whole
+    quantity, not two returns judged one after the other: the second line used
+    to be checked against the stock left after the first one was already
+    deducted, so it named the wrong quantity and the wrong stock."""
+    product_id = _create_product(client, f"SKU-{uuid4().hex[:8]}", "Widget", stock=4)
+    ledger_id = _create_ledger(client, f"Supplier {uuid4().hex[:8]}")
+
+    response = client.post("/api/invoices/", json={
+        "ledger_id": ledger_id,
+        "voucher_type": "purchase",
+        "items": [
+            {"product_id": product_id, "quantity": 3, "unit_price": 100},
+            {"product_id": product_id, "quantity": 2, "unit_price": 100},
+        ],
+    })
+    assert response.status_code == 200, response.text
+    bill = response.json()
+    # The purchase brought 5 in on top of the 4 in stock.
+    assert _stock(db_session, product_id) == 9
+    # Take 5 back out, so the bill's 5 are exactly what is left.
+    db = db_session
+    inventory = db.query(Inventory).filter(Inventory.product_id == product_id).one()
+    inventory.quantity = 4
+    db.commit()
+
+    response = client.post("/api/credit-notes/", json={
+        "ledger_id": ledger_id,
+        "invoice_ids": [bill["id"]],
+        "credit_note_type": "return",
+        "direction": "inward",
+        "supplier_credit_note_number": "SUP/CN/78",
+        "supplier_credit_note_date": india_today().isoformat(),
+        "items": [
+            {
+                "invoice_id": bill["id"],
+                "invoice_item_id": bill["items"][0]["id"],
+                "quantity": 3,
+            },
+            {
+                "invoice_id": bill["id"],
+                "invoice_item_id": bill["items"][1]["id"],
+                "quantity": 2,
+            },
+        ],
+    })
+
+    assert response.status_code == 400, response.text
+    detail = response.json()["detail"]
+    # The whole return and the real stock: 5 against 4, not 2 against 1.
+    assert detail.startswith("Can't return 5 Widget on credit note ")
+    assert detail.endswith("stock is only 4.")
+    assert "stock is only 1" not in detail
     db_session.expire_all()
     assert db_session.query(CreditNote).count() == 0
