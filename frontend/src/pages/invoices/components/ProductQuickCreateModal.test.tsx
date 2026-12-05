@@ -1,4 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import ProductQuickCreateModal, { SerialTrackingHint, productFormFromLine, productFormOnOpen, serialAndDecimalOptionsVisible } from './ProductQuickCreateModal';
@@ -161,5 +163,21 @@ describe('ProductQuickCreateModal HSN field (issue 1440)', () => {
     expect(html).not.toContain('modal-product-hsn-sac-error');
     expect(html).not.toContain('Save without HSN code');
     expect(html).toContain('aria-describedby="modal-product-hsn-sac-hint"');
+  });
+});
+
+/* No DOM here, so the skip button's wiring is read from the source (#1440, Vikram's review on #1441). */
+const modalSource = readFileSync(fileURLToPath(new URL('./ProductQuickCreateModal.tsx', import.meta.url)), 'utf8');
+
+describe('Save without HSN code sends a blank code (issue 1440)', () => {
+  it('saves with an empty code instead of the refused one', () => {
+    expect(modalSource).toMatch(/hsn_sac: ''\s*\}\)\);\s*void save\(''\);/);
+    expect(modalSource).toContain('const hsnCode = hsnOverride ?? productForm.hsn_sac;');
+  });
+
+  it('puts that code, not the typed one, in the request and the saved note', () => {
+    expect(modalSource).toContain('hsn_sac: hsnCode.trim(),');
+    expect(modalSource).not.toContain('hsn_sac: productForm.hsn_sac.trim()');
+    expect(modalSource).toContain('hsnSavedNote(hsnCode, created.data.hsn_warning)');
   });
 });
