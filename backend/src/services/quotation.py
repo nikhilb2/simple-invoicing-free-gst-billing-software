@@ -803,6 +803,7 @@ def build_conversion_draft(db: Session, quotation: Quotation, *, company: Compan
         quotation_discount_mode=quotation.discount_mode or "after_tax",
         quotation_total_amount=float(quotation.total_amount or 0),
         quotation_discount_value=quoted_discount,
+        quotation_interstate_supply=is_interstate_supply(quotation.company_gst, quotation.ledger_gst),
     )
 
 

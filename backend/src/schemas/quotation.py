@@ -243,3 +243,7 @@ class QuotationConversionDraft(BaseModel):
     # discount was above the subtotal, the most it can be before GST, and a
     # 'discount_capped' warning says so.
     quotation_discount_value: float | None = None
+    # Whether the quotation's tax was IGST rather than CGST + SGST, from the GSTINs it
+    # was written with (a quotation stores no place of supply). The composer says so
+    # when a bill's place of supply, taken from the customer's last bill, changes it (#1463).
+    quotation_interstate_supply: bool = False

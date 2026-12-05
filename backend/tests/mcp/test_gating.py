@@ -160,4 +160,5 @@ def test_tool_list_stays_inside_a_sane_token_budget(mcp_call, company, writes_on
     # 144k once the user, SMTP and company-creation tools left the list (about 143.7k).
     # 135k once users_list, the four shortcut tools and marketplace_sync_all left it
     # too (134,034 bytes measured), about 1k of headroom.
+    # The ledger_id filter on invoices_list (#1463): 134,095 bytes measured, still under 135k.
     assert all_bytes < 135_000, f"full profile grew to {all_bytes} bytes"

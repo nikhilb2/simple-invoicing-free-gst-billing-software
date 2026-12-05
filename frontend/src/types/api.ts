@@ -692,6 +692,8 @@ export type QuotationConversionDraft = {
   quotation_total_amount?: number;
   /** The quotation's own bill discount; the invoice's is lower when it was above the subtotal. */
   quotation_discount_value?: number | null;
+  /** The quotation's tax was IGST rather than CGST + SGST, from the GSTINs it was written with (#1463). */
+  quotation_interstate_supply?: boolean;
 };
 
 export type DeliveryChallanStatus = 'open' | 'invoiced' | 'cancelled';

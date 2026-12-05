@@ -89,7 +89,7 @@ The place of supply defaults as follows:
 | Customer | Default |
 |---|---|
 | Has a GSTIN | The state in their GSTIN. |
-| No GSTIN | Your own state, so CGST + SGST. **If you are shipping to another state, choose it yourself.** |
+| No GSTIN | The place of supply of their last sales bill, with a note under the field saying so. If you haven't billed them before, it is your own state, so CGST + SGST. **If this bill is going to another state, choose it yourself.** |
 | GSTIN starts with a non-state code such as 99 | Nothing. Choose a state. |
 
 Changing the ledger resets the place of supply. On older invoices, a warning appears if the customer's state has since changed.

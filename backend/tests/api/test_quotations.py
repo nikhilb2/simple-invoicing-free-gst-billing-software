@@ -946,6 +946,25 @@ def test_tax_heads_are_recomputed_from_current_data(setup):
     assert ok(client.get(f"/api/quotations/{quote['id']}"))["cgst_amount"] == 18
 
 
+def test_draft_says_whether_the_quotation_was_igst(setup):
+    """The composer compares this with the bill's tax heads (#1463): a quotation keeps
+    no place of supply, so its split comes from the GSTINs it was written with."""
+    client, ledger, product = setup
+    intrastate = create_quotation(client, ledger["id"], product["id"])
+    assert ok(client.get(f"/api/quotations/{intrastate['id']}/conversion-draft"))["quotation_interstate_supply"] is False
+
+    ok(client.put(f"/api/ledgers/{ledger['id']}", json={
+        "name": ledger["name"], "address": ledger["address"], "gst": GST_KA,
+        "phone_number": ledger["phone_number"], "email": "", "website": "", "bank_name": "",
+        "branch_name": "", "account_name": "", "account_number": "", "ifsc_code": "",
+    }))
+    interstate = create_quotation(client, ledger["id"], product["id"])
+    assert interstate["igst_amount"] > 0
+    assert ok(client.get(f"/api/quotations/{interstate['id']}/conversion-draft"))["quotation_interstate_supply"] is True
+    # The older quotation still says what it was written with.
+    assert ok(client.get(f"/api/quotations/{intrastate['id']}/conversion-draft"))["quotation_interstate_supply"] is False
+
+
 def test_stock_shortfall_warns_early_and_is_refused_at_conversion_only(setup):
     client, ledger, _ = setup
     scarce = create_product(client, "SCARCE-1", initial_quantity=1)
