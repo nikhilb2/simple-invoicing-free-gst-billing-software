@@ -9,7 +9,8 @@ import DateRangePresets from '../components/DateRangePresets';
 import type { CompanyAccount, CompanyProfile, Ledger, Payment, PaymentCreate, PaymentUpdate } from '../types/api';
 import formatCurrency, { formatDate, plural } from '../utils/formatting';
 import { toIsoDate } from '../utils/dateRanges';
-import { buildCashBankEditPayload, inRegisterPeriod, openingBalanceAt } from '../utils/cashBank';
+import { buildCashBankEditPayload, groupCashBankAccounts, inRegisterPeriod, openingBalanceAt } from '../utils/cashBank';
+import { useAuth } from '../context/AuthContext';
 import { useFY } from '../context/FYContext';
 import { useEscapeClose } from '../hooks/useEscapeClose';
 import { deepLinkClass, numericParam, useDeepLinkScroll } from '../utils/deepLink';
@@ -26,6 +27,7 @@ function defaultDateRange() {
 
 export default function CashBankPage() {
   const navigate = useNavigate();
+  const { isAdmin } = useAuth();
   const { activeFY } = useFY();
   const [period, setPeriod] = useState(() => ({
     fromDate: activeFY?.start_date ?? defaultDateRange().fromDate,
@@ -75,15 +77,18 @@ export default function CashBankPage() {
 
   const activeCurrencyCode = company?.currency_code || 'INR';
 
-  // Open on the first account once, when the accounts first arrive. Not on every
-  // empty selection: "Unallocated" is also the empty value, and re-picking then
+  // Open on the first active account once, when the accounts first arrive
+  // (#1321: a turned-off account stays viewable, but the page never opens on
+  // one; with no active account it opens on Unallocated). Not on every empty
+  // selection: "Unallocated" is also the empty value, and re-picking then
   // made the Unallocated view impossible to open once any account existed.
   const initialAccountPicked = useRef(false);
   useEffect(() => {
     if (initialAccountPicked.current || accounts.length === 0) return;
     initialAccountPicked.current = true;
     if (deepLinkPinned || selectedAccountId !== '') return;
-    setSelectedAccountId(String(accounts[0].id));
+    const firstActive = accounts.find((account) => account.is_active);
+    if (firstActive) setSelectedAccountId(String(firstActive.id));
   }, [accounts, deepLinkPinned, selectedAccountId]);
 
   async function loadData() {
@@ -92,7 +97,7 @@ export default function CashBankPage() {
       setError('');
 
       const [accountsResponse, paymentsResponse, ledgersResponse, companyResponse] = await Promise.all([
-        api.get<CompanyAccount[]>('/company-accounts/'),
+        api.get<CompanyAccount[]>('/company-accounts/', { params: { include_inactive: true } }),
         api.get<Payment[]>('/payments/'),
         fetchAllLedgers(),
         api.get<CompanyProfile>('/company/'),
@@ -158,6 +163,25 @@ export default function CashBankPage() {
   const selectedAccount = useMemo(() => (
     selectedAccountId ? accounts.find((account) => account.id === Number(selectedAccountId)) ?? null : null
   ), [accounts, selectedAccountId]);
+
+  const groupedAccounts = useMemo(() => groupCashBankAccounts(accounts), [accounts]);
+  const selectedAccountInactive = selectedAccount !== null && !selectedAccount.is_active;
+  const [activatingAccount, setActivatingAccount] = useState(false);
+
+  async function handleActivateSelectedAccount() {
+    if (!selectedAccount || activatingAccount) return;
+    try {
+      setActivatingAccount(true);
+      setError('');
+      await api.put<CompanyAccount>(`/company-accounts/${selectedAccount.id}`, { is_active: true });
+      setSuccess('Account activated.');
+      await loadData();
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Unable to activate account'));
+    } finally {
+      setActivatingAccount(false);
+    }
+  }
 
   const ledgerNameById = useMemo(() => {
     return new Map(ledgers.map((ledger) => [ledger.id, ledger.name]));
@@ -374,11 +398,20 @@ export default function CashBankPage() {
             onChange={(event) => setSelectedAccountId(event.target.value)}
           >
             <option value="">Unallocated</option>
-            {accounts.map((account) => (
+            {groupedAccounts.active.map((account) => (
               <option key={account.id} value={account.id}>
                 {account.display_name} ({account.account_type})
               </option>
             ))}
+            {groupedAccounts.inactive.length > 0 ? (
+              <optgroup label="Inactive accounts">
+                {groupedAccounts.inactive.map((account) => (
+                  <option key={account.id} value={account.id}>
+                    {account.display_name} ({account.account_type}) · inactive
+                  </option>
+                ))}
+              </optgroup>
+            ) : null}
           </select>
         </div>
 
@@ -405,6 +438,25 @@ export default function CashBankPage() {
         </div>
       </ScopeBar>
 
+      {selectedAccountInactive ? (
+        <div className="field-warning field-warning--action" role="status">
+          <p style={{ margin: 0 }}>
+            <strong>Inactive.</strong> You can still see its entries here, but you can't add new
+            ones or pick it on bills.
+          </p>
+          {isAdmin ? (
+            <button
+              type="button"
+              className="button button--ghost button--small cash-bank-inactive-note__activate"
+              onClick={() => void handleActivateSelectedAccount()}
+              disabled={activatingAccount}
+            >
+              {activatingAccount ? 'Activating...' : 'Activate'}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
       <section className="content-grid content-grid--single">
         <article className="panel stack">
           <div className="panel__header">
@@ -415,7 +467,7 @@ export default function CashBankPage() {
               </h2>
             </div>
             <div style={{ display: 'flex', gap: '8px' }}>
-              {selectedAccount ? (
+              {selectedAccount && selectedAccount.is_active ? (
                 <button
                   type="button"
                   className="button button--primary"

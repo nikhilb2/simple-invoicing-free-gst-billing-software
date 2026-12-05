@@ -1,11 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import api, { getApiErrorMessage } from '../api/client';
+import ConfirmDialog from './ConfirmDialog';
+import {
+  accountBalanceToday,
+  deactivateAccountMessage,
+  type DeactivateBalanceState,
+} from '../utils/cashBank';
 import type {
   CompanyAccount,
   CompanyAccountCreate,
   CompanyProfile,
   CompanyAccountType,
   CompanyAccountUpdate,
+  Payment,
 } from '../types/api';
 
 type AccountDraft = {
@@ -85,6 +92,11 @@ export default function CompanyAccountsCard({ isAdmin }: { isAdmin: boolean }) {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const saveInFlightRef = useRef<Record<number, boolean>>({});
+  const [deactivateTarget, setDeactivateTarget] = useState<CompanyAccount | null>(null);
+  const [deactivateBalance, setDeactivateBalance] = useState<DeactivateBalanceState>({ status: 'loading' });
+  const [deactivating, setDeactivating] = useState(false);
+  const deactivateInFlightRef = useRef(false);
+  const deactivateTargetIdRef = useRef<number | null>(null);
 
   async function loadAccounts() {
     try {
@@ -225,19 +237,72 @@ export default function CompanyAccountsCard({ isAdmin }: { isAdmin: boolean }) {
     const account = accounts.find((entry) => entry.id === accountId);
     if (!account) return;
 
+    // Turning an account off asks first, with its balance (#1321). Turning
+    // one back on does not ask.
+    if (account.is_active) {
+      openDeactivateDialog(account);
+      return;
+    }
+
     try {
       setSaving((current) => ({ ...current, [accountId]: true }));
       setError('');
-      if (account.is_active) {
-        await api.delete(`/company-accounts/${accountId}`);
-      } else {
-        await api.put<CompanyAccount>(`/company-accounts/${accountId}`, { is_active: true });
-      }
+      await api.put<CompanyAccount>(`/company-accounts/${accountId}`, { is_active: true });
       await loadAccounts();
-      setSuccess(account.is_active ? 'Account deactivated.' : 'Account activated.');
+      setSuccess('Account activated.');
     } catch (err) {
       setError(getApiErrorMessage(err, 'Unable to update account status'));
     } finally {
+      setSaving((current) => ({ ...current, [accountId]: false }));
+    }
+  }
+
+  function openDeactivateDialog(account: CompanyAccount) {
+    deactivateTargetIdRef.current = account.id;
+    setDeactivateTarget(account);
+    setDeactivateBalance({ status: 'loading' });
+    void (async () => {
+      try {
+        const res = await api.get<Payment[]>('/payments/');
+        // A newer dialog for another account wins over this late answer.
+        if (deactivateTargetIdRef.current !== account.id) return;
+        setDeactivateBalance({
+          status: 'ready',
+          balance: accountBalanceToday(Number(account.opening_balance || 0), res.data, account.id),
+        });
+      } catch {
+        if (deactivateTargetIdRef.current !== account.id) return;
+        setDeactivateBalance({ status: 'failed' });
+      }
+    })();
+  }
+
+  function closeDeactivateDialog() {
+    if (deactivateInFlightRef.current) return;
+    deactivateTargetIdRef.current = null;
+    setDeactivateTarget(null);
+  }
+
+  async function handleConfirmDeactivate() {
+    if (!deactivateTarget || deactivateInFlightRef.current) return;
+    const accountId = deactivateTarget.id;
+    try {
+      deactivateInFlightRef.current = true;
+      setDeactivating(true);
+      setSaving((current) => ({ ...current, [accountId]: true }));
+      setError('');
+      await api.delete(`/company-accounts/${accountId}`);
+      deactivateTargetIdRef.current = null;
+      setDeactivateTarget(null);
+      await loadAccounts();
+      setSuccess('Account deactivated.');
+    } catch (err) {
+      deactivateTargetIdRef.current = null;
+      setDeactivateTarget(null);
+      setError(getApiErrorMessage(err, 'Unable to update account status'));
+    } finally {
+      deactivateInFlightRef.current = false;
+      setDeactivating(false);
       setSaving((current) => ({ ...current, [accountId]: false }));
     }
   }
@@ -583,6 +648,21 @@ export default function CompanyAccountsCard({ isAdmin }: { isAdmin: boolean }) {
           </div>
         </article>
       </section>
+
+      {deactivateTarget ? (
+        <ConfirmDialog
+          title={`Deactivate ${deactivateTarget.display_name}?`}
+          message={deactivateAccountMessage(
+            deactivateBalance,
+            deactivateTarget.display_on_invoice ?? false,
+          )}
+          confirmText="Deactivate"
+          cancelText="Cancel"
+          confirmDisabled={deactivateBalance.status === 'loading' || deactivating}
+          onConfirm={() => void handleConfirmDeactivate()}
+          onCancel={closeDeactivateDialog}
+        />
+      ) : null}
     </div>
   );
 }
