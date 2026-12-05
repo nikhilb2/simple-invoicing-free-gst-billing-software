@@ -23,7 +23,7 @@ Everyone, including staff, can create, edit and cancel invoices.
 
 ## Create an invoice
 
-1. Choose the **Voucher type**:
+1. A new sales bill starts with **Bill type · Sales invoice** and a **Change** button. Click **Change** to open the list of bill types, then choose the one you need:
 
    | Type | Use it for | Stock | Default number |
    |---|---|---|---|
@@ -119,7 +119,7 @@ The bill discount is not under **More options**. In the totals under the items, 
 
 ## Record a purchase
 
-Choose **Purchase** as the voucher type and pick your supplier in the **Supplier** field. Enter what you paid as the price. Under **More options**, add the **Supplier Invoice #**. Saving adds the stock.
+Choose **Purchase** as the bill type and pick your supplier in the **Supplier** field. Enter what you paid as the price. Under **More options**, add the **Supplier Invoice #**. Saving adds the stock.
 
 PDFs print as **Tax Invoice** when the customer has a GSTIN, **Sales Invoice** when they do not, and **Purchase Invoice** for purchases.
 

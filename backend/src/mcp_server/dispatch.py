@@ -15,8 +15,10 @@ import logging
 from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any
+from urllib.parse import quote
 
 import httpx
+from starlette.routing import Match
 
 from src.core.security import create_access_token
 from src.mcp_server.config import (
@@ -25,6 +27,7 @@ from src.mcp_server.config import (
     MCP_TOOL_HEADER,
 )
 from src.mcp_server.errors import flatten_detail
+from src.mcp_server.overrides import EXCLUDED_PATH_PREFIXES
 from src.mcp_server.principal import Principal
 from src.mcp_server.registry import ToolRegistry, ToolSpec
 from src.mcp_server.truncation import clamp_page_size, truncate_payload, truncate_text
@@ -39,6 +42,10 @@ class DispatcherBug(RuntimeError):
     never the caller's. It must surface as a JSON-RPC internal error — turning it
     into an outer HTTP 401 would send the client round the OAuth flow forever.
     """
+
+
+class ToolArgumentError(ValueError):
+    """A tool argument cannot be used as given. The message goes back to the model."""
 
 
 @dataclass
@@ -69,6 +76,24 @@ def _as_structured(payload: Any) -> dict[str, Any]:
     if isinstance(payload, list):
         return {"items": payload}
     return {"value": payload}
+
+
+# A record id is a 64-bit database integer; anything larger is no id at all.
+_MAX_ID = 2**63 - 1
+
+
+def _integer_argument(name: str, value: Any) -> int:
+    """An integer id, also accepted as a string of ASCII digits (some clients send those)."""
+    if isinstance(value, str) and value.isascii() and value.isdigit():
+        # Checked by length first: int() of a very long digit string is slow, then refused.
+        if len(value) > len(str(_MAX_ID)):
+            raise ToolArgumentError(f"`{name}` is out of range.")
+        value = int(value)
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ToolArgumentError(f"`{name}` must be an integer.")
+    if not -_MAX_ID <= value <= _MAX_ID:
+        raise ToolArgumentError(f"`{name}` is out of range.")
+    return value
 
 
 def split_arguments(spec: ToolSpec, arguments: dict[str, Any]) -> tuple[dict, dict, Any, int | None, list[str]]:
@@ -102,22 +127,71 @@ def split_arguments(spec: ToolSpec, arguments: dict[str, Any]) -> tuple[dict, di
             body = supplied
 
     if plan.accepts_company and arguments.get("company_id") is not None:
-        try:
-            company_id = int(arguments["company_id"])
-        except (TypeError, ValueError):
-            company_id = None
+        company_id = _integer_argument("company_id", arguments["company_id"])
 
     return path_values, query, body, company_id, unknown
 
 
+def _path_value(name: str, value: Any, schema: dict[str, Any]) -> str:
+    """One path argument, checked against its schema and encoded as one segment."""
+    expected = schema.get("type")
+    if expected == "integer":
+        value = _integer_argument(name, value)
+    elif expected == "string":
+        if (
+            not isinstance(value, str)
+            or value in ("", ".", "..")
+            or "/" in value
+            or "\\" in value
+        ):
+            raise ToolArgumentError(f"`{name}` must be a single path segment, such as a name or code.")
+    else:
+        raise ToolArgumentError(f"`{name}` has a type this server cannot put in a path.")
+    enum = schema.get("enum")
+    if enum is not None and value not in enum:
+        raise ToolArgumentError(f"`{name}` must be one of: {', '.join(str(item) for item in enum)}.")
+    return quote(str(value), safe="")
+
+
 def _build_url(spec: ToolSpec, path_values: dict[str, Any]) -> str:
     url = spec.path
+    properties = spec.input_schema.get("properties", {})
     for name in spec.plan.path_params:
         placeholder = "{" + name + "}"
         if name not in path_values:
             raise KeyError(name)
-        url = url.replace(placeholder, str(path_values[name]))
+        url = url.replace(placeholder, _path_value(name, path_values[name], properties.get(name, {})))
     return url
+
+
+def _resolved_path(registry: ToolRegistry, method: str, url: str) -> str:
+    """The path the app will route on, after the client has normalised ``url``."""
+    return registry.client.build_request(method, url).url.path
+
+
+def _is_offered_path(path: str) -> bool:
+    return not any(path.startswith(prefix) for prefix in EXCLUDED_PATH_PREFIXES)
+
+
+def _route_path(app, method: str, path: str) -> str | None:
+    """The path template of the route the app would run for ``method path``."""
+    scope = {"type": "http", "method": method, "path": path, "root_path": ""}
+    for route in app.router.routes:
+        match, _ = route.matches(scope)
+        if match == Match.FULL:
+            return getattr(route, "path", None)
+    return None
+
+
+def _check_route(registry: ToolRegistry, spec: ToolSpec, url: str) -> None:
+    """The finished URL must reach the route this tool was built from, so the
+    scopes checked for the tool are the scopes that apply to the request."""
+    path = _resolved_path(registry, spec.method, url)
+    if not _is_offered_path(path):
+        raise ToolArgumentError(f"The arguments for {spec.name} lead to a route that is not offered over MCP.")
+    route = _route_path(registry.app, spec.method, path)
+    if route is None or route.rstrip("/") != spec.path.rstrip("/"):
+        raise ToolArgumentError(f"The arguments for {spec.name} do not reach {spec.method} {spec.path}.")
 
 
 def _normalise_query(query: dict[str, Any]) -> list[tuple[str, str]]:
@@ -146,7 +220,10 @@ async def dispatch(
     arguments = dict(arguments or {})
     arguments, page_clamped = clamp_page_size(arguments)
 
-    path_values, query, body, company_id, unknown = split_arguments(spec, arguments)
+    try:
+        path_values, query, body, company_id, unknown = split_arguments(spec, arguments)
+    except ToolArgumentError as exc:
+        return text_result(str(exc), is_error=True)
     if unknown:
         valid = sorted(spec.input_schema.get("properties", {}))
         return text_result(
@@ -156,8 +233,12 @@ async def dispatch(
 
     try:
         url = _build_url(spec, path_values)
+        _check_route(registry, spec, url)
+        check_company(principal, company_id)
     except KeyError as exc:
         return text_result(f"Missing required argument: {exc.args[0]}", is_error=True)
+    except ToolArgumentError as exc:
+        return text_result(str(exc), is_error=True)
 
     try:
         response = await raw_request(
@@ -177,15 +258,33 @@ async def dispatch(
     return build_result(spec, response, page_clamped=page_clamped)
 
 
+def check_company(principal: Principal, company_id: int | None) -> None:
+    """A connection approved for one company acts on that company only."""
+    if company_id is None or principal.company_id is None or company_id == principal.company_id:
+        return
+    raise ToolArgumentError(
+        f"This connection was approved for company {principal.company_id} only, so it cannot "
+        f"act on company {company_id}. Leave out `company_id`, or connect again and pick that company."
+    )
+
+
 def internal_headers(tool_name: str, principal: Principal, company_id: int | None = None) -> dict[str, str]:
-    """Headers for one in-process call, including the 60-second internal token."""
+    """Headers for one in-process call, including the 60-second internal token.
+
+    The token names the connection's company, and the API keeps the call on it
+    (``get_active_company``), whatever ``X-Company-Id`` says.
+    """
+    check_company(principal, company_id)
     effective_company = company_id if company_id is not None else principal.company_id
+    claims: dict[str, Any] = {"src": "mcp", "tool": tool_name}
+    if principal.company_id is not None:
+        claims["company_id"] = principal.company_id
     headers = {
         "Authorization": "Bearer "
         + create_access_token(
             principal.email,
             expires_delta=timedelta(seconds=INTERNAL_TOKEN_TTL_SECONDS),
-            extra_claims={"src": "mcp", "tool": tool_name},
+            extra_claims=claims,
         ),
         # Audit breadcrumb, and the flag `get_active_company` keys off so a
         # read-only tool never persists a new active company for the human.
@@ -209,6 +308,8 @@ async def raw_request(
     company_id: int | None = None,
 ) -> httpx.Response:
     """Perform one authenticated in-process request. Raises on an inner 401."""
+    if not _is_offered_path(_resolved_path(registry, method, url)):
+        raise ToolArgumentError(f"{tool_name} cannot call {method} {url}: that route is not offered over MCP.")
     kwargs: dict[str, Any] = {
         "params": params if params is not None else [],
         "headers": internal_headers(tool_name, principal, company_id),
