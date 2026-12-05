@@ -22,6 +22,7 @@ from .builders import (
     _pdf_display_quantity,
     _pdf_display_unit,
     _pdf_unit_price,
+    terms_flow_after_signature,
     invoice_cancellation_html,
 )
 from .design_parts import (
@@ -145,6 +146,9 @@ CLASSIC_CSS = """
   .decl h5 { font-size: 8.5px; text-decoration: underline; font-weight: 400; margin-bottom: 1px; }
   .decl .terms div { font-size: 8.5px; overflow-wrap: anywhere; }
   .decl .pay { margin-top: 7px; padding-top: 5px; border-top: 1px dashed #000000; }
+  .terms--flow { margin-top: 7px; }
+  .terms--flow h5 { font-size: 8.5px; text-decoration: underline; font-weight: 400; margin-bottom: 1px; }
+  .terms--flow div { font-size: 8.5px; overflow-wrap: anywhere; }
   .decl .pay h5 { margin-bottom: 2px; }
   .invoice-sheet__pay-panel { display: flex; align-items: flex-start; }
   .invoice-sheet__pay-accounts { flex: 1 1 auto; min-width: 0; }
@@ -377,10 +381,20 @@ def build_classic_invoice_html(
 
     # --- declaration, bank, signature ------------------------------------
     terms = terms_lines(invoice)
+    # Very long terms flow after the signature row instead of growing the
+    # declaration cell, so the closing block stays on page 1 (#1418).
+    terms_flow_html = ""
+    if terms_flow_after_signature(terms):
+        terms_flow_html = (
+            '<h5>Declaration / Terms &amp; Conditions</h5><div class="terms terms--flow">'
+            + "".join(f"<div>{_e(line)}</div>" for line in terms)
+            + "</div>"
+        )
     terms_html = (
         '<h5>Declaration / Terms &amp; Conditions</h5><div class="terms">'
         + "".join(f"<div>{_e(line)}</div>" for line in terms) + "</div>"
-        if terms else ""
+        if terms and not terms_flow_html
+        else ""
     )
     payment = _build_pdf_payment_details_html(bank_accounts, "" if cancelled else pay_qr_html)
     pay_html = f'<div class="pay"><h5>Company\'s Bank Details</h5>{payment}</div>' if payment else ""
@@ -417,6 +431,7 @@ def build_classic_invoice_html(
   {hsn}
   {reference_notes}
   {bottom}
+  {terms_flow_html}
 </div>
 <div class="foot">This is a Computer Generated Invoice</div>
 </div>
