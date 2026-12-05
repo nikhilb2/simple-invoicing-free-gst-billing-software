@@ -509,8 +509,8 @@ def _fmt(**overrides):
 @pytest.mark.parametrize(
     ("changed", "other", "prefix", "message"),
     [
-        ("purchase", "sales", "inv", "The purchase series can't use the same prefix as sales bills."),
-        ("sales", "purchase", "PINV", "The sales series can't use the same prefix as purchase bills."),
+        ("purchase", "sales", "inv", "The purchase series can't print the same numbers as sales bills."),
+        ("sales", "purchase", "PINV", "The sales series can't print the same numbers as purchase bills."),
     ],
 )
 def test_update_refuses_a_format_that_prints_the_other_types_numbers(
@@ -530,8 +530,9 @@ def test_update_refuses_a_format_that_prints_the_other_types_numbers(
 
 def test_update_refuses_formats_that_print_the_same_way(client, db_session):
     _seed_company(db_session, 1, "Company A")
-    _seed_series(db_session, 1, 1, voucher_type="sales", prefix="INV")
-    _seed_series(db_session, 2, 1, voucher_type="purchase", prefix="PUR")
+    _year(db_session, 26, "2026-27", active=True)
+    _seed_series(db_session, 1, 1, voucher_type="sales", financial_year_id=26, prefix="INV")
+    _seed_series(db_session, 2, 1, voucher_type="purchase", financial_year_id=26, prefix="PUR")
 
     # INV-2026-001 is also what prefix "INV-2026" without a year prints, and a
     # different pad width only differs until the counter passes 999.
@@ -581,3 +582,77 @@ def test_company_already_colliding_can_still_bill_and_move_the_counter(client, d
 
     moved = client.put("/api/invoice-series/2", json={**_fmt(), "next_sequence": 50})
     assert moved.status_code == 200, moved.text
+
+
+# The year text is judged in the series' own financial year, month by month, not
+# in a fixed 2026-27 (#1442 review). Sales is on prefix INV; purchase is saved.
+@pytest.mark.parametrize(
+    ("year_id", "label", "sales_year_format", "purchase", "status"),
+    [
+        (27, "2027-28", "YYYY", {"prefix": "INV-2027", "include_year": False}, 400),
+        (25, "2025-26", "YYYY", {"prefix": "INV-2025", "include_year": False}, 400),
+        (27, "2027-28", "YYYY", {"prefix": "INV-2026", "include_year": False}, 200),
+        (27, "2027-28", "FY", {"prefix": "INV-2027-28", "include_year": False}, 400),
+        (26, "2026", "YYYY", {"prefix": "INV", "year_format": "FY"}, 400),
+        (26, "2026-27", "MM-YYYY", {"prefix": "INV-05-2026", "include_year": False}, 400),
+        # January to March print the next calendar year in MM-YYYY.
+        (26, "2026-27", "MM-YYYY", {"prefix": "INV-01-2027", "include_year": False}, 400),
+        (26, "2026-27", "MM-YYYY", {"prefix": "INV-05-2025", "include_year": False}, 200),
+        (26, "2026-27", "MM-YYYY", {"prefix": "INV-04-2027", "include_year": False}, 200),
+    ],
+)
+def test_update_judges_the_year_text_in_the_series_own_financial_year(
+    client, db_session, year_id, label, sales_year_format, purchase, status
+):
+    _seed_company(db_session, 1, "Company A")
+    _year(db_session, year_id, label)
+    _seed_series(db_session, 1, 1, voucher_type="sales", financial_year_id=year_id, prefix="INV")
+    db_session.get(InvoiceSeries, 1).year_format = sales_year_format
+    db_session.commit()
+    _seed_series(db_session, 2, 1, voucher_type="purchase", financial_year_id=year_id, prefix="PUR")
+
+    response = client.put("/api/invoice-series/2", json=_fmt(**purchase))
+
+    assert response.status_code == status, response.text
+
+
+SALES_SIDE_MESSAGE = (
+    "The sales series can't print the same numbers as purchase bills. "
+    "Sales bill numbers must run without gaps. "
+    "Change the purchase prefix first, for example to {example}, or pick a different sales prefix."
+)
+PURCHASE_SIDE_MESSAGE = (
+    "The purchase series can't print the same numbers as sales bills. "
+    "Sales bill numbers must run without gaps. "
+    "Pick a different prefix, for example {example}."
+)
+
+
+@pytest.mark.parametrize(("prefix", "example"), [("INV", "PUR"), ("PUR", "PINV")])
+def test_sales_side_message_in_a_company_already_colliding(client, db_session, prefix, example):
+    _seed_company(db_session, 1, "Company A")
+    _seed_series(db_session, 1, 1, voucher_type="sales", prefix=prefix)
+    _seed_series(db_session, 2, 1, voucher_type="purchase", prefix=prefix)
+
+    response = client.put("/api/invoice-series/1", json=_fmt(prefix=prefix, pad_digits=4))
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == SALES_SIDE_MESSAGE.format(example=example)
+
+
+@pytest.mark.parametrize(
+    ("sales_prefix", "purchase_prefix", "example"),
+    [("INV", "INV", "PUR"), ("PUR", "PUR", "PINV")],
+)
+def test_purchase_side_message_never_suggests_a_prefix_already_in_use(
+    client, db_session, sales_prefix, purchase_prefix, example
+):
+    _seed_company(db_session, 1, "Company A")
+    _year(db_session, 26, "2026-27", active=True)
+    _seed_series(db_session, 1, 1, voucher_type="sales", financial_year_id=26, prefix=sales_prefix)
+    _seed_series(db_session, 2, 1, voucher_type="purchase", financial_year_id=26, prefix="OLD")
+
+    response = client.put("/api/invoice-series/2", json=_fmt(prefix=purchase_prefix))
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == PURCHASE_SIDE_MESSAGE.format(example=example)

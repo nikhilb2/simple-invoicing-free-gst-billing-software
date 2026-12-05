@@ -121,7 +121,7 @@ def update_invoice_series(
     # format change is judged: a company already in this state can still move
     # its counter, and billing is never blocked.
     if format_of(series) != format_before:
-        conflict = shared_number_conflict(db, series)
+        conflict = shared_number_conflict(db, series, _series_fy(db, series, active_company))
         if conflict:
             db.rollback()
             raise HTTPException(status_code=400, detail=conflict)

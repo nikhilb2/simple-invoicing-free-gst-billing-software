@@ -67,28 +67,51 @@ def gstr1_number_problem(
 _SHARED_NUMBER_TYPES = {"sales": "purchase", "purchase": "sales"}
 
 
-def _number_template(series: InvoiceSeries) -> str:
-    """The shape of this series' numbers with the counter left out.
+# Example purchase prefixes for the refusal message, first one not in use wins.
+_EXAMPLE_PURCHASE_PREFIXES = ("PUR", "PINV", "PB", "BILL")
 
-    Renders a sample number in a fixed year with a one-digit counter, so two
-    formats that print the same way (e.g. prefix INV plus year, or prefix
-    INV-2026 without one) compare equal, and padding is ignored on purpose:
-    a 3-digit and a 4-digit series still meet once the counter passes 999.
+
+def _month_starts(fy: Optional[FinancialYear]) -> list[date]:
+    """The first day of every month in ``fy``, or in the current financial year without one."""
+    if fy is not None:
+        first, last = fy.start_date.replace(day=1), fy.end_date
+    else:
+        today = india_today()
+        start_year = today.year if today.month >= 4 else today.year - 1
+        first, last = date(start_year, 4, 1), date(start_year + 1, 3, 31)
+    months = []
+    while first <= last:
+        months.append(first)
+        first = date(first.year + first.month // 12, first.month % 12 + 1, 1)
+    return months
+
+
+def _number_templates(series: InvoiceSeries, fy: Optional[FinancialYear]) -> set[str]:
+    """Every shape this series' numbers take in ``fy``, with the counter left out.
+
+    Renders a sample number on the first day of each month of the series' own
+    financial year with a one-digit counter, so two formats that print the same
+    way (e.g. prefix INV plus year, or prefix INV-2027 without one in FY 2027-28,
+    or INV-05-2026 against MM-YYYY in May) compare equal. Padding is ignored on
+    purpose: a 3-digit and a 4-digit series still meet once the counter passes 999.
     """
-    sample_fy = FinancialYear(label="2026-27", start_date=date(2026, 4, 1))
     probe = InvoiceSeries(
         prefix=series.prefix, suffix=series.suffix or "", include_year=series.include_year,
         year_format=series.year_format, separator=series.separator, pad_digits=1,
     )
-    return _format_number(probe, 0, sample_fy, date(2026, 4, 1))
+    return {_format_number(probe, 0, fy, month) for month in _month_starts(fy)}
 
 
-def shared_number_conflict(db: Session, series: InvoiceSeries) -> Optional[str]:
+def shared_number_conflict(
+    db: Session, series: InvoiceSeries, fy: Optional[FinancialYear]
+) -> Optional[str]:
     """Why this sales/purchase series would print the other type's numbers, or None.
 
     Compares with the other type's series row of the same company and financial
-    year. Existing collisions are not judged here; callers only ask when the
-    format is being changed.
+    year, across every month of ``fy`` (the year the series' numbers are labelled
+    with). Any number both could print is a clash, whatever the two bills' dates,
+    because invoice numbers are unique per company. Existing collisions are not
+    judged here; callers only ask when the format is being changed.
     """
     other_type = _SHARED_NUMBER_TYPES.get(series.voucher_type)
     if other_type is None:
@@ -102,19 +125,24 @@ def shared_number_conflict(db: Session, series: InvoiceSeries) -> Optional[str]:
         query = query.filter(InvoiceSeries.financial_year_id.is_(None))
     else:
         query = query.filter(InvoiceSeries.financial_year_id == series.financial_year_id)
-    mine = _number_template(series)
-    if not any(_number_template(other) == mine for other in query.all()):
+    others = query.all()
+    mine = _number_templates(series, fy)
+    if not any(mine & _number_templates(other, fy) for other in others):
         return None
+    in_use = {series.prefix, *(other.prefix for other in others)}
+    example = next((p for p in _EXAMPLE_PURCHASE_PREFIXES if p not in in_use), None)
     if series.voucher_type == "purchase":
         return (
-            "The purchase series can't use the same prefix as sales bills. "
+            "The purchase series can't print the same numbers as sales bills. "
             "Sales bill numbers must run without gaps. "
-            "Pick a different prefix, for example PUR."
+            + (f"Pick a different prefix, for example {example}." if example else "Pick a different prefix.")
         )
     return (
-        "The sales series can't use the same prefix as purchase bills. "
+        "The sales series can't print the same numbers as purchase bills. "
         "Sales bill numbers must run without gaps. "
-        "Pick a different prefix, for example INV."
+        + (f"Change the purchase prefix first, for example to {example}, " if example
+           else "Change the purchase prefix first, ")
+        + "or pick a different sales prefix."
     )
 
 
