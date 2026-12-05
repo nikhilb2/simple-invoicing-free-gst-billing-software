@@ -857,7 +857,7 @@ export default function InvoicesPage() {
   function pickLineProduct(itemId: number, product: Product, byPage = false) {
     setItems((current) => current.map((item) => (item.id === itemId
       /* Another item is priced at its own rate today; the same item keeps the billed rate (#1390). */
-      ? { ...linePickedWith(item, product, byPage), savedGstRate: savedRateAfterPick(item, product.id) }
+      ? linePickedWith(item, product, byPage)
       : item)));
     forgetItemCheck(itemId);
   }
@@ -1266,7 +1266,7 @@ export default function InvoicesPage() {
       itemId = current[emptyIndex].id;
       /* The line keeps its quantity, discount and note. Its price is the sheet's, except on a purchase, where the typed price is the cost and stays. */
       commitItems(current.map((item, index) => (index === emptyIndex
-        ? { ...item, productId: String(product.id), unit_price: priceAfterAdd(item.unit_price, product.price, isSaleLike, Boolean(item.productId)), typedName: '', autoFilled: false, droppedPick: undefined }
+        ? { ...item, productId: String(product.id), unit_price: priceAfterAdd(item.unit_price, product.price, isSaleLike, Boolean(item.productId)), typedName: '', autoFilled: false, droppedPick: undefined, savedGstRate: savedRateAfterPick(item, product.id) }
         : item)));
     } else {
       itemId = lineForProduct(product).item.id;

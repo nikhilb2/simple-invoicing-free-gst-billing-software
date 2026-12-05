@@ -1,4 +1,5 @@
 import { matchTypedItem } from '../../components/typedItemMatch';
+import { savedRateAfterPick } from './billedRate';
 
 /**
  * A bill line whose item box holds a typed name with no item picked (#1297).
@@ -108,10 +109,13 @@ export function pickReturned(line: { droppedPick?: DroppedPick }, productId: str
 /**
  * The line after a product is put on it. Picked from the list (`byPage` false)
  * the line takes the item's price; picked by the page, a price already typed stays.
+ * An edited bill's billed rate stays only for the same item (#1390), so no
+ * other way of putting an item on a line can bill a new item at the old rate.
  */
-export function linePickedWith<L extends { unit_price: string; droppedPick?: DroppedPick }>(line: L, product: { id: number; price: number | string }, byPage: boolean) {
+export function linePickedWith<L extends { productId: string; unit_price: string; savedGstRate?: number; droppedPick?: DroppedPick }>(line: L, product: { id: number; price: number | string }, byPage: boolean) {
   return {
     ...line,
+    savedGstRate: savedRateAfterPick(line, product.id),
     productId: String(product.id),
     unit_price: byPage ? autoPickedPrice(line.unit_price, product.price) : String(product.price),
     typedName: '',

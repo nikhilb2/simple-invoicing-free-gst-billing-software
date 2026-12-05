@@ -205,12 +205,12 @@ describe('a name typed over a picked item', () => {
   });
 
   it('gives the item its catalogue price again when Escape puts it back on a line with the price emptied', () => {
-    const line = { unit_price: priceAfterUnpick('140', 140), typedName: 'Moong' };
+    const line = { productId: '', unit_price: priceAfterUnpick('140', 140), typedName: 'Moong' };
     expect(linePickedWith(line, { id: 3, price: 140 }, true)).toMatchObject({ productId: '3', unit_price: '140', typedName: '' });
   });
 
   it('keeps a typed price when Escape puts the item back', () => {
-    expect(linePickedWith({ unit_price: priceAfterUnpick('150', 140), typedName: 'Moong' }, { id: 3, price: 140 }, true).unit_price).toBe('150');
+    expect(linePickedWith({ productId: '', unit_price: priceAfterUnpick('150', 140), typedName: 'Moong' }, { id: 3, price: 140 }, true).unit_price).toBe('150');
   });
 });
 
@@ -281,5 +281,30 @@ describe('serials of an item typed over', () => {
     const typedBack = { ...lineUnpicked(line, 140), typedName: 'Moong Dal 1kg' };
     const { lines } = recheckTypedLines([typedBack], {}, [{ id: 7, name: 'Moong Dal 1kg', sku: 'MOONG1', price: 140 }]);
     expect(lines[0]).toMatchObject({ productId: '7', serials: imeis });
+  });
+});
+
+/* #1390: a line from an edited bill keeps its billed rate only for the same item. */
+describe('the billed rate after an item is put on a line', () => {
+  const unpicked = { id: 1, productId: '', typedName: 'Glass Jar', unit_price: '', savedGstRate: 12, droppedPick: { productId: '7', serials: [] as string[] } };
+  const glassJar = { id: 9, price: 100 };
+  const bottle = { id: 7, price: 637 };
+
+  it('is gone when a new item is added from the line (linePickedWith, as after "Add as a new item")', () => {
+    expect(linePickedWith(unpicked, glassJar, false).savedGstRate).toBeUndefined();
+  });
+
+  it('is gone on a picked line when another item is put on it', () => {
+    expect(linePickedWith({ ...unpicked, productId: '7', droppedPick: undefined }, glassJar, false).savedGstRate).toBeUndefined();
+  });
+
+  it('stays when the dropped item comes back', () => {
+    expect(linePickedWith(unpicked, bottle, true).savedGstRate).toBe(12);
+  });
+
+  it('is gone on a line re-checked after another line saved the new item', () => {
+    const checked = recheckTypedLines([unpicked], {}, [{ id: 9, name: 'Glass Jar', sku: 'GJ', price: 100 }]);
+    expect(checked.picked).toEqual([1]);
+    expect(checked.lines[0].savedGstRate).toBeUndefined();
   });
 });
