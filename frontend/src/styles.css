@@ -11052,6 +11052,17 @@ a.ledger-chip:focus-visible {
 
 @media (max-width: 767px) {
   /* Title and "Saved invoices →" share one row; the subtitle goes (the "Next:" line says it). */
+  /* While the no-match block is in the flow, the item cell is taller than
+     the rest; the cells beside it stay level with the item input, not with
+     the taller cell (#1404). */
+  .composer-line > .composer-line__qty,
+  .composer-line > .composer-line__price,
+  .composer-line .line-item__amount,
+  .composer-line .line-item__gst,
+  .composer-line .line-item__footer > .button--icon {
+    align-self: start;
+  }
+
   .invoice-composer-page .page-hero > :first-child {
     display: flex;
     align-items: center;
