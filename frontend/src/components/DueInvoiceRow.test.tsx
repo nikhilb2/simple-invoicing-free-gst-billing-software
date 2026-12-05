@@ -104,6 +104,49 @@ describe('DueInvoiceRow', () => {
     expect(html).toMatch(/href="\/ledgers\/7"[^>]*>Add phone number</);
   });
 
+  test('with an unusable phone: same button, a hint that says what is wrong and a Fix phone number link', () => {
+    const html = render(invoice({
+      ledger_phone: '98765 4321',
+      ledger: { phone_number: '98765 4321' } as Invoice['ledger'],
+    }));
+    expect(html).toContain('href="https://wa.me/?text=');
+    expect(html).toContain('The saved phone number &quot;98765 4321&quot; is not a number WhatsApp can use. WhatsApp will ask you to choose the contact.');
+    expect(html).toContain('>Fix phone number</a>');
+    expect(html).toContain('href="/ledgers/7"');
+  });
+
+  test('with an unusable phone over 30 characters: the hint clips it', () => {
+    const saved = '98765 4321 followed by a really long note with no separators at all';
+    const html = render(invoice({
+      ledger_phone: saved,
+      ledger: { phone_number: saved } as Invoice['ledger'],
+    }));
+    expect(html).not.toContain('separators at all');
+    expect(html).toContain(`The saved phone number &quot;${saved.slice(0, 30)}…&quot; is not a number WhatsApp can use.`);
+  });
+
+  test('with a +91 (0) trunk-zero number: the right number, no hint', () => {
+    const html = render(invoice({
+      ledger_phone: '+91 (0) 98765-43210',
+      ledger: { phone_number: '+91 (0) 98765-43210' } as Invoice['ledger'],
+    }));
+    expect(html).toContain('href="https://wa.me/919876543210?text=');
+    expect(html).not.toContain('field-hint');
+  });
+
+  test('without a phone: same button to wa.me/?text=, a hint and an Add phone number link', () => {
+    const html = render(invoice({
+      ledger_phone: null,
+      ledger_name: 'Walk-in Ramesh',
+      ledger: { phone_number: null } as unknown as Invoice['ledger'],
+    }));
+    expect(html).toContain('>Remind on WhatsApp<');
+    expect(html).toContain('href="https://wa.me/?text=');
+    expect(html).toContain('No phone number saved. WhatsApp will ask you to choose the contact.');
+    expect(html).toContain('link-button--tap');
+    expect(html).toMatch(/href="\/ledgers\/7"[^>]*>Add phone number</);
+  });
+
   test('no ledger: same button to wa.me/?text= and no saved phone message', () => {
     const html = render(invoice({
       ledger: undefined,
