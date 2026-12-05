@@ -971,6 +971,50 @@ def download_day_book_csv(
     )
 
 
+def _tax_ledger_csv(entries: list[TaxLedgerEntry]) -> str:
+    """Tax ledger CSV. Existing columns stay in order; Direction is appended."""
+    csv_buffer = StringIO(newline="")
+    writer = csv.writer(csv_buffer)
+    writer.writerow([
+        "Date", "Voucher Number", "Voucher Type", "Party Name", "GSTIN",
+        "Taxable Value", "CGST", "SGST", "IGST", "CESS", "Total Amount", "Direction",
+    ])
+    for entry in entries:
+        total_amount = (
+            entry.taxable_amount
+            + entry.debit_cgst + entry.debit_sgst + entry.debit_igst
+            + entry.credit_cgst + entry.credit_sgst + entry.credit_igst
+        )
+        writer.writerow([
+            entry.date.date().isoformat(),
+            entry.reference_number,
+            entry.voucher_type,
+            entry.ledger_name,
+            entry.ledger_gst or "",
+            f"{entry.taxable_amount:.2f}",
+            f"{entry.debit_cgst + entry.credit_cgst:.2f}",
+            f"{entry.debit_sgst + entry.credit_sgst:.2f}",
+            f"{entry.debit_igst + entry.credit_igst:.2f}",
+            "0.00",
+            f"{total_amount:.2f}",
+            _tax_ledger_direction(entry.source_voucher_type, entry.entry_type),
+        ])
+    return csv_buffer.getvalue()
+
+
+def _note_voucher_type(source_voucher_type: str) -> str:
+    """A note against a sale reduces output tax. A note against a purchase reduces input tax."""
+    return "Credit Note" if source_voucher_type == "sales" else "Debit Note"
+
+
+def _tax_ledger_direction(source_voucher_type: str, entry_type: str) -> str:
+    """Debit is output tax (or a purchase note that reverses input). Credit is the other way."""
+    on_debit = source_voucher_type == "sales"
+    if entry_type == "credit_note":
+        on_debit = not on_debit
+    return "Debit" if on_debit else "Credit"
+
+
 @router.get("/tax-ledger", response_model=TaxLedgerOut, include_in_schema=False)
 @router.get("/tax-ledger/", response_model=TaxLedgerOut)
 def get_tax_ledger(
@@ -1158,12 +1202,12 @@ def get_tax_ledger(
             entry_id=row.entry_id,
             entry_type="credit_note",
             date=row.entry_date,
-            voucher_type="Credit Note",
+            voucher_type=_note_voucher_type(row.source_voucher_type),
             source_voucher_type=row.source_voucher_type,
             reference_number=row.reference_number or f"CN-{row.entry_id}",
             ledger_name=row.ledger_name or "Unknown ledger",
             ledger_gst=row.ledger_gst,
-            particulars=f"Credit Note against {row.source_voucher_type.title()} Invoice",
+            particulars=f"{_note_voucher_type(row.source_voucher_type)} against {row.source_voucher_type.title()} Invoice",
             gst_rate=float(row.gst_rate or 0),
             taxable_amount=float(row.taxable_amount or 0),
             debit_taxable=0.0 if source_is_sales else float(row.taxable_amount or 0),
@@ -1732,31 +1776,7 @@ def download_tax_ledger_csv(
 
     result = _build_full_tax_ledger(db, from_date, to_date, voucher_type, gst_rate, company_id)
 
-    csv_buffer = StringIO(newline="")
-    writer = csv.writer(csv_buffer)
-    writer.writerow([
-        "Date", "Voucher Number", "Voucher Type", "Party Name", "GSTIN",
-        "Taxable Value", "CGST", "SGST", "IGST", "CESS", "Total Amount",
-    ])
-
-    for entry in result.entries:
-        total_amount = entry.taxable_amount + entry.debit_cgst + entry.debit_sgst + entry.debit_igst + \
-            entry.credit_cgst + entry.credit_sgst + entry.credit_igst
-        writer.writerow([
-            entry.date.date().isoformat(),
-            entry.reference_number,
-            entry.voucher_type,
-            entry.ledger_name,
-            entry.ledger_gst or "",
-            f"{entry.taxable_amount:.2f}",
-            f"{entry.debit_cgst + entry.credit_cgst:.2f}",
-            f"{entry.debit_sgst + entry.credit_sgst:.2f}",
-            f"{entry.debit_igst + entry.credit_igst:.2f}",
-            "0.00",
-            f"{total_amount:.2f}",
-        ])
-
-    csv_bytes = csv_buffer.getvalue().encode("utf-8-sig")
+    csv_bytes = _tax_ledger_csv(result.entries).encode("utf-8-sig")
     filename = f"tax_ledger_{from_date}_{to_date}.csv"
 
     return StreamingResponse(
@@ -1935,12 +1955,12 @@ def _build_full_tax_ledger(
             entry_id=row.entry_id,
             entry_type="credit_note",
             date=row.entry_date,
-            voucher_type="Credit Note",
+            voucher_type=_note_voucher_type(row.source_voucher_type),
             source_voucher_type=row.source_voucher_type,
             reference_number=row.reference_number or f"CN-{row.entry_id}",
             ledger_name=row.ledger_name or "Unknown ledger",
             ledger_gst=row.ledger_gst,
-            particulars=f"Credit Note against {row.source_voucher_type.title()} Invoice",
+            particulars=f"{_note_voucher_type(row.source_voucher_type)} against {row.source_voucher_type.title()} Invoice",
             gst_rate=float(row.gst_rate or 0),
             taxable_amount=float(row.taxable_amount or 0),
             debit_taxable=0.0 if source_is_sales else float(row.taxable_amount or 0),
@@ -2002,6 +2022,8 @@ def _build_tax_ledger_pdf_html(
         <tr>
             <td>{entry.date.date().isoformat()}</td>
             <td>{_e(entry.reference_number)}</td>
+            <td>{_e(entry.voucher_type)}</td>
+            <td>{_e(_tax_ledger_direction(entry.source_voucher_type, entry.entry_type))}</td>
             <td class="party">{_e(entry.ledger_name)}</td>
             <td>{_e(entry.ledger_gst or '')}</td>
             <td>{_fmt_rate(entry.gst_rate)}%</td>
@@ -2034,7 +2056,7 @@ def _build_tax_ledger_pdf_html(
 </p>
 <table>
     <thead><tr>
-        <th>Date</th><th>Voucher No.</th><th>Party</th><th>GSTIN</th>
+        <th>Date</th><th>Voucher No.</th><th>Type</th><th>Direction</th><th>Party</th><th>GSTIN</th>
         <th>Rate</th><th>Taxable</th><th>CGST</th><th>SGST</th><th>IGST</th>
     </tr></thead>
     <tbody>{rows_html}</tbody>
