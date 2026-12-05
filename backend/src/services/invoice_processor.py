@@ -412,8 +412,9 @@ class InvoiceProcessor:
 
         The invoice composer does not send ``gst_rate`` or ``hsn_sac``, so without this
         an edit prices every line at the product's rate today (#1381). The payload has no
-        line id, so a payload line first takes an unused saved line with the same product,
-        quantity, unit price and discount. Lines left over then take the remaining saved
+        line id, so a payload line first takes the saved line at its own position if that has the
+        same product, quantity, unit price and discount, then any other unused saved line with
+        that signature. Lines left over then take the remaining saved
         lines of their product in the order they were saved, so an edited quantity or
         price still keeps its line's rate. A line with its own ``gst_rate`` or ``hsn_sac``
         keeps that. A line with no saved match (a new line, or more lines of a product than
@@ -429,7 +430,15 @@ class InvoiceProcessor:
             by_signature.setdefault(InvoiceProcessor.line_signature(saved_item), []).append(index)
         matched: dict[int, int] = {}
         for position, line in enumerate(payload.items):
-            if line.unit_price is None:
+            if line.unit_price is None or position >= len(saved):
+                continue
+            signature = InvoiceProcessor.line_signature(line)
+            if position in unused and InvoiceProcessor.line_signature(saved[position]) == signature:
+                matched[position] = position
+                unused.discard(position)
+                by_signature[signature].remove(position)
+        for position, line in enumerate(payload.items):
+            if position in matched or line.unit_price is None:
                 continue
             candidates = by_signature.get(InvoiceProcessor.line_signature(line), [])
             if candidates:

@@ -191,3 +191,18 @@ def test_reordered_same_product_lines_keep_their_own_rates(client, setup):
     rates = {item["quantity"]: item["gst_rate"] for item in edited["items"]}
     assert rates == {3: 5, 1: 18}
     assert edited["total_amount"] == 315 + 118
+
+
+def test_editing_the_first_of_two_identical_lines_keeps_the_untouched_lines_rate(client, setup):
+    ledger, product = setup
+    invoice = ok(client.post("/api/invoices/", json=bill(ledger, [line(product)])))
+    change_product(client, product, gst_rate=12)
+    two = ok(client.put(f"/api/invoices/{invoice['id']}", json=bill(ledger, [line(product), line(product)])))
+    assert [item["gst_rate"] for item in two["items"]] == [18, 12]
+
+    edited = ok(client.put(
+        f"/api/invoices/{invoice['id']}", json=bill(ledger, [line(product, quantity=2), line(product)])
+    ))
+
+    assert [(item["quantity"], item["gst_rate"]) for item in edited["items"]] == [(2, 18), (1, 12)]
+    assert edited["total_amount"] == 236 + 112
