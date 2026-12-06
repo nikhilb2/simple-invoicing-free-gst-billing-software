@@ -113,6 +113,38 @@ def test_line_overrides_preserve_supplier_rates_and_unregistered_sales(client, s
             assert "supplier's rate was kept" in invoice["warnings"][0]
 
 
+def test_purchase_create_warns_with_autoflush_disabled(client, setup, db_session):
+    from sqlalchemy.orm import sessionmaker
+
+    from app_main import app
+    from src.db.session import get_db
+
+    ledger, product = setup
+    payload = invoice_payload(ledger, product, voucher_type="purchase")
+    payload["items"][0]["gst_rate"] = 17.99
+
+    no_autoflush_session = sessionmaker(bind=db_session.bind, autoflush=False)
+
+    def override_get_db_without_autoflush():
+        db = no_autoflush_session()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    previous_override = app.dependency_overrides[get_db]
+    app.dependency_overrides[get_db] = override_get_db_without_autoflush
+    try:
+        invoice = ok(client.post("/api/invoices/", json=payload))
+    finally:
+        app.dependency_overrides[get_db] = previous_override
+
+    assert len(invoice["warnings"]) == 1
+    assert "Purchase item #" in invoice["warnings"][0]
+    assert "17.99% is not a GST slab" in invoice["warnings"][0]
+    assert "supplier's rate was kept" in invoice["warnings"][0]
+
+
 def test_rate_is_compared_and_calculated_after_storage_rounding(client, setup):
     ledger, product = setup
     assert ok(client.post("/api/products/", json=product_payload(18.004)))["gst_rate"] == 18
