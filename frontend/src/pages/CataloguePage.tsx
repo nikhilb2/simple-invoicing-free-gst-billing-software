@@ -7,7 +7,7 @@ import ConfirmDialog from '../components/ConfirmDialog';
 import EmptyState from '../components/EmptyState';
 import LoadingState from '../components/LoadingState';
 import Pagination from '../components/Pagination';
-import Tabs from '../components/Tabs';
+import Tabs, { TabPanel } from '../components/Tabs';
 import SearchInput from '../components/SearchInput';
 import BOMConfigModal from '../components/BOMConfigModal';
 import SerialBackfillModal from '../components/SerialBackfillModal';
@@ -472,131 +472,133 @@ export default function CataloguePage() {
 
           <Tabs tabs={VIEWS.map((v) => ({ id: v.id, label: v.label }))} value={view} onChange={changeView} label="Catalogue views" />
 
-          <div className="catalogue-toolbar">
-            <SearchInput
-              id="catalogue-search"
-              wrapperClassName="catalogue-search"
-              inputClassName="input catalogue-search__input"
-              iconClassName="catalogue-search__icon"
-              clearClassName="catalogue-search__clear"
-              label="Search the catalogue"
-              placeholder="Search by name, SKU or serial..."
-              value={search}
-              onChange={changeSearch}
-            />
-            <label className="catalogue-filter">
-              <span className="catalogue-filter__label">Serials</span>
-              {/* A select, not a second tab bar: three more segmented buttons
-                  beside the view tabs would read as three more views, and a
-                  native select carries its own keyboard behaviour and label. */}
-              <select
-                className={`select catalogue-filter__select${serials ? ' catalogue-filter__select--on' : ''}`}
-                value={serials}
-                onChange={(e) => changeSerials(e.target.value as SerialFilter)}
-              >
-                <option value="">All products</option>
-                <option value="tracked">Serial-tracked</option>
-                <option value="untracked">Not serial-tracked</option>
-              </select>
-            </label>
-            {!loading && total > 0 ? (
-              <p className="catalogue-toolbar__count">
-                Showing{' '}
-                <strong>
-                  {rangeStart}–{rangeEnd}
-                </strong>{' '}
-                of {total}
-              </p>
+          <TabPanel id={view} className="stack">
+            <div className="catalogue-toolbar">
+              <SearchInput
+                id="catalogue-search"
+                wrapperClassName="catalogue-search"
+                inputClassName="input catalogue-search__input"
+                iconClassName="catalogue-search__icon"
+                clearClassName="catalogue-search__clear"
+                label="Search the catalogue"
+                placeholder="Search by name, SKU or serial..."
+                value={search}
+                onChange={changeSearch}
+              />
+              <label className="catalogue-filter">
+                <span className="catalogue-filter__label">Serials</span>
+                {/* A select, not a second tab bar: three more segmented buttons
+                    beside the view tabs would read as three more views, and a
+                    native select carries its own keyboard behaviour and label. */}
+                <select
+                  className={`select catalogue-filter__select${serials ? ' catalogue-filter__select--on' : ''}`}
+                  value={serials}
+                  onChange={(e) => changeSerials(e.target.value as SerialFilter)}
+                >
+                  <option value="">All products</option>
+                  <option value="tracked">Serial-tracked</option>
+                  <option value="untracked">Not serial-tracked</option>
+                </select>
+              </label>
+              {!loading && total > 0 ? (
+                <p className="catalogue-toolbar__count">
+                  Showing{' '}
+                  <strong>
+                    {rangeStart}–{rangeEnd}
+                  </strong>{' '}
+                  of {total}
+                </p>
+              ) : null}
+            </div>
+
+            <p className="muted-text catalogue-scroll-hint">
+              Swipe the list sideways to see price, stock and actions →
+            </p>
+
+            {loading ? (
+              <LoadingState message="Loading the catalogue..." />
             ) : null}
-          </div>
 
-          <p className="muted-text catalogue-scroll-hint">
-            Swipe the list sideways to see price, stock and actions →
-          </p>
+            {!loading && loadFailed ? (
+              <EmptyState
+                message="The catalogue could not be loaded."
+                action={{ label: 'Try again', onClick: () => void loadData() }}
+              />
+            ) : null}
 
-          {loading ? (
-            <LoadingState message="Loading the catalogue..." />
-          ) : null}
+            {!loading && !loadFailed && rows.length === 0 && filtersActive ? (
+              <EmptyState
+                message={emptyMessage}
+                action={{
+                  label: 'Clear filters',
+                  onClick: () => setParams({ q: null, view: null, serials: null, page: null }),
+                }}
+              />
+            ) : null}
 
-          {!loading && loadFailed ? (
-            <EmptyState
-              message="The catalogue could not be loaded."
-              action={{ label: 'Try again', onClick: () => void loadData() }}
-            />
-          ) : null}
+            {!loading && !loadFailed && rows.length === 0 && !filtersActive ? (
+              <EmptyState
+                message="No products yet. Add your first one to start invoicing and tracking stock."
+                action={{
+                  label: 'Add first product',
+                  onClick: () => {
+                    setFormRow(null);
+                    setFormTemplate(null);
+                    setFormFocus(null);
+                    setFormOpen(true);
+                  },
+                }}
+              />
+            ) : null}
 
-          {!loading && !loadFailed && rows.length === 0 && filtersActive ? (
-            <EmptyState
-              message={emptyMessage}
-              action={{
-                label: 'Clear filters',
-                onClick: () => setParams({ q: null, view: null, serials: null, page: null }),
-              }}
-            />
-          ) : null}
-
-          {!loading && !loadFailed && rows.length === 0 && !filtersActive ? (
-            <EmptyState
-              message="No products yet. Add your first one to start invoicing and tracking stock."
-              action={{
-                label: 'Add first product',
-                onClick: () => {
-                  setFormRow(null);
+            {loading || rows.length > 0 ? (
+              <CatalogueTable
+                rows={rows}
+                loading={loading}
+                currencyCode={currencyCode}
+                sortBy={sortBy}
+                sortOrder={sortOrder}
+                onSort={handleSort}
+                highlightId={highlightId}
+                editingId={editingId}
+                editValues={editValues}
+                savingId={savingId}
+                rowError={rowError}
+                onEditChange={setEditValues}
+                onStartEdit={startEdit}
+                onCancelEdit={cancelEdit}
+                onSaveEdit={() => void saveEdit()}
+                onAdjustStock={setAdjustRow}
+                onOpenSerials={setSerialsRow}
+                onConfigureBom={(row) => setBomTarget({ id: row.id, name: row.name })}
+                editFocus={editFocus}
+                onOpenFullEdit={(row, focus) => {
+                  setFormRow(row);
                   setFormTemplate(null);
+                  setFormFocus(focus ?? null);
+                  setFormOpen(true);
+                }}
+                onDuplicate={(row) => {
+                  setFormRow(null);
+                  setFormTemplate(row);
                   setFormFocus(null);
                   setFormOpen(true);
-                },
-              }}
-            />
-          ) : null}
+                }}
+                onDelete={setDeleteRow}
+              />
+            ) : null}
 
-          {loading || rows.length > 0 ? (
-            <CatalogueTable
-              rows={rows}
-              loading={loading}
-              currencyCode={currencyCode}
-              sortBy={sortBy}
-              sortOrder={sortOrder}
-              onSort={handleSort}
-              highlightId={highlightId}
-              editingId={editingId}
-              editValues={editValues}
-              savingId={savingId}
-              rowError={rowError}
-              onEditChange={setEditValues}
-              onStartEdit={startEdit}
-              onCancelEdit={cancelEdit}
-              onSaveEdit={() => void saveEdit()}
-              onAdjustStock={setAdjustRow}
-              onOpenSerials={setSerialsRow}
-              onConfigureBom={(row) => setBomTarget({ id: row.id, name: row.name })}
-              editFocus={editFocus}
-              onOpenFullEdit={(row, focus) => {
-                setFormRow(row);
-                setFormTemplate(null);
-                setFormFocus(focus ?? null);
-                setFormOpen(true);
-              }}
-              onDuplicate={(row) => {
-                setFormRow(null);
-                setFormTemplate(row);
-                setFormFocus(null);
-                setFormOpen(true);
-              }}
-              onDelete={setDeleteRow}
-            />
-          ) : null}
-
-          {!loading && !loadFailed ? (
-            <Pagination
-              page={page}
-              totalPages={totalPages}
-              total={total}
-              pageSize={PAGE_SIZE}
-              itemLabel="products"
-              onPageChange={(next) => setParams({ page: next === 1 ? null : String(next) })}
-            />
-          ) : null}
+            {!loading && !loadFailed ? (
+              <Pagination
+                page={page}
+                totalPages={totalPages}
+                total={total}
+                pageSize={PAGE_SIZE}
+                itemLabel="products"
+                onPageChange={(next) => setParams({ page: next === 1 ? null : String(next) })}
+              />
+            ) : null}
+          </TabPanel>
         </article>
       </section>
 
