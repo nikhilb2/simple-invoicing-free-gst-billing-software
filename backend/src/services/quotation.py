@@ -284,10 +284,11 @@ def _apply_payload(
         validated, payload.tax_inclusive, currency_code=quotation.company_currency_code
     ):
         require_money_fits(
-            f"The total for {result['product'].name}",
             result["taxable_amount"],
             result["tax_amount"],
             result["line_total"],
+            item_name=result["product"].name,
+            currency_code=quotation.company_currency_code,
         )
         schema = result["item_schema"]
         items.append(
@@ -349,11 +350,12 @@ def _apply_payload(
         tcs=tcs,
     )
     require_money_fits(
-        "The total of this document",
         taxable_total,
         tax_total,
         Decimal(str(quotation.total_amount)),
         Decimal(str(quotation.tcs_amount or 0)),
+        document_word="quotation",
+        currency_code=quotation.company_currency_code,
     )
 
 

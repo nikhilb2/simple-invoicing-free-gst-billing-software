@@ -357,7 +357,7 @@ describe('Create invoice with text typed over a picked customer', () => {
 
   it('an emptied, unpicked box sends no request: the fields are checked and the save stops first (test 4)', () => {
     expect(ledgerBox).toContain("inputRef.current?.setCustomValidity(required && !value ? requiredMessage : '');");
-    const stop = submit.indexOf('if (!fieldsValid || missingSerials.length > 0 || repeatUntilError) {');
+    const stop = submit.indexOf('if (!fieldsValid || missingSerials.length > 0 || repeatUntilError || billTotalTooLarge) {');
     expect(stop).toBeGreaterThan(0);
     for (const call of ['api.post<Invoice>', 'api.put<Invoice>', 'api.post<Payment>']) {
       expect(submit.indexOf(call)).toBeGreaterThan(stop);

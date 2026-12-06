@@ -1,5 +1,6 @@
 import { missingSerialsMessage } from '../../utils/missingSerialsMessage';
 import { shortItemName } from '../../components/typedItemMatch';
+import formatCurrency from '../../utils/formatting';
 
 /**
  * Why the composer can't save, one entry per field (#1100). The same list
@@ -26,6 +27,8 @@ export type ComposerProblemKind =
   | 'quantity-positive'
   | 'quantity-whole'
   | 'quantity-max'
+  /** A line's amount (including GST) or unit price reached the storage limit (#1518). */
+  | 'line-amount-max'
   | 'quantity-check'
   | 'price-missing'
   | 'price-min'
@@ -38,7 +41,9 @@ export type ComposerProblemKind =
   | 'bill-discount-min'
   | 'bill-discount-max'
   | 'bill-discount-subtotal'
-  | 'bill-discount-check';
+  | 'bill-discount-check'
+  /** The whole bill or quotation total reached the storage limit (#1518). */
+  | 'bill-total-max';
 
 /**
  * `subtotal` is the formatted subtotal a flat bill discount went over
@@ -57,6 +62,10 @@ export type ComposerProblem = {
   name?: string;
   /** How many saved items or customers the typed name is part of ('item-ambiguous', 'customer-ambiguous'). */
   count?: number;
+  /** Formatted money limit in the company's currency ('line-amount-max', 'bill-total-max', #1518). */
+  moneyLimit?: string;
+  /** Document word for 'bill-total-max' ('bill' or 'quotation', #1518). */
+  documentWord?: 'bill' | 'quotation';
 };
 
 /** What the whole-number message says about the line's product (#1243). */
@@ -87,6 +96,7 @@ const FIELD_RANK: Record<ComposerProblemKind, number> = {
   'quantity-positive': 2,
   'quantity-whole': 2,
   'quantity-max': 2,
+  'line-amount-max': 2,
   'quantity-check': 2,
   'price-missing': 3,
   'price-min': 3,
@@ -100,12 +110,40 @@ const FIELD_RANK: Record<ComposerProblemKind, number> = {
   'bill-discount-max': 6,
   'bill-discount-subtotal': 6,
   'bill-discount-check': 6,
+  'bill-total-max': 7,
 };
 
 const isBillDiscount = (kind: ComposerProblemKind): kind is BillDiscountProblemKind => kind.startsWith('bill-discount-');
+const isBillLevel = (kind: ComposerProblemKind): boolean => isBillDiscount(kind) || kind === 'bill-total-max';
 
 /** A quantity must be less than this, as on the server (`backend/src/core/document_limits.py`). */
 export const QUANTITY_LIMIT = 1_000_000_000;
+
+/** A money amount must be less than this after rounding, as on the server (`backend/src/core/document_limits.py`). */
+export const MONEY_LIMIT = 100_000_000;
+export const MONEY_STORAGE_CUTOFF = MONEY_LIMIT - 0.005;
+
+/** Format `MONEY_LIMIT` in the company's currency without trailing `.00` (e.g. `₹10,00,00,000`). */
+export function formatMoneyLimit(currencyCode = 'INR'): string {
+  const formatted = formatCurrency(MONEY_LIMIT, currencyCode);
+  return formatted.endsWith('.00') ? formatted.slice(0, -3) : formatted;
+}
+
+/** True when an amount would reach or exceed `MONEY_LIMIT` after rounding to the paisa (#1518). */
+export function isMoneyTooLarge(amount: number): boolean {
+  return Math.abs(amount) >= MONEY_STORAGE_CUTOFF;
+}
+
+/** A line is too large when its amount (including GST) or unit price alone reaches the storage limit (#1518). */
+export function lineAmountProblem(lineTotal: number, unitPrice: number): 'line-amount-max' | null {
+  return isMoneyTooLarge(lineTotal) || isMoneyTooLarge(unitPrice) ? 'line-amount-max' : null;
+}
+
+/** The bill total is too large when it reaches the storage limit and no line is already flagged (#1518). */
+export function billTotalProblem(total: number, hasLineAmountMax: boolean): 'bill-total-max' | null {
+  if (hasLineAmountMax) return null;
+  return isMoneyTooLarge(total) ? 'bill-total-max' : null;
+}
 
 export function quantityProblem(value: string, allowDecimal: boolean): ComposerProblemKind | null {
   if (value.trim() === '') return 'quantity-missing';
@@ -171,7 +209,13 @@ export function checkProblem(field: LineField): ComposerProblemKind {
 }
 
 /** The message directly under the field. Null for the kinds that have their own (customer, serial) or keep the browser's (check). */
-export function fieldProblemMessage(kind: ComposerProblemKind, subtotal = '', product?: ProblemProduct, lineAmount = ''): string | null {
+export function fieldProblemMessage(
+  kind: ComposerProblemKind,
+  subtotal = '',
+  product?: ProblemProduct,
+  lineAmount = '',
+  moneyLimit = formatMoneyLimit(),
+): string | null {
   if (kind === 'quantity-whole' && product) return wholeQuantityMessage(product);
   switch (kind) {
     case 'product': return 'Pick an item, or type a new name';
@@ -180,6 +224,7 @@ export function fieldProblemMessage(kind: ComposerProblemKind, subtotal = '', pr
     case 'quantity-positive': return 'Enter more than 0';
     case 'quantity-whole': return 'Use a whole number';
     case 'quantity-max': return 'Enter less than 100 crore';
+    case 'line-amount-max': return `Line is too large. Keep it under ${moneyLimit}`;
     case 'price-missing': return 'Enter a price';
     case 'price-min': return "Price can't be less than 0";
     case 'discount-min': return "Discount can't be below 0";
@@ -284,6 +329,7 @@ function stripSentence(problem: ComposerProblem, noun: string): string {
     case 'quantity-positive': return `Enter a quantity of more than 0 for line ${line}`;
     case 'quantity-whole': return problem.product ? wholeQuantityStrip(line, problem.product) : `Use a whole number for line ${line}`;
     case 'quantity-max': return `Enter a quantity of less than 100 crore for line ${line}`;
+    case 'line-amount-max': return `Line ${line} is too large: keep it under ${problem.moneyLimit || formatMoneyLimit()}. Lower the quantity or price`;
     case 'quantity-check': return `Check the quantity for line ${line}`;
     case 'price-missing': return `Enter a price for line ${line}`;
     case 'price-min': return `Price can't be less than 0 for line ${line}`;
@@ -294,6 +340,10 @@ function stripSentence(problem: ComposerProblem, noun: string): string {
     case 'discount-check': return `Check the discount for line ${line}`;
     case 'serial': return missingSerialsMessage([line]).replace(/\.$/, '');
     case 'bill-discount-check': return 'Check the discount';
+    case 'bill-total-max': {
+      const doc = problem.documentWord ?? 'bill';
+      return `This ${doc} is too large: the total must stay under ${problem.moneyLimit || formatMoneyLimit()}. Lower a quantity or price, or split it into two ${doc}s`;
+    }
     default: return fieldProblemMessage(problem.kind, problem.subtotal, problem.product) ?? 'Check the discount';
   }
 }
@@ -302,7 +352,7 @@ function stripSentence(problem: ComposerProblem, noun: string): string {
 export function inPageOrder(problems: ComposerProblem[]): ComposerProblem[] {
   const lineOf = (problem: ComposerProblem) => {
     if (problem.kind === 'customer' || problem.kind === 'customer-unsaved' || problem.kind === 'customer-ambiguous' || problem.kind === 'customer-lookup-failed') return 0;
-    if (isBillDiscount(problem.kind)) return Number.POSITIVE_INFINITY;
+    if (isBillLevel(problem.kind)) return Number.POSITIVE_INFINITY;
     return problem.line ?? 0;
   };
   return [...problems].sort((a, b) => {

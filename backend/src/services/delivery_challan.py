@@ -367,11 +367,12 @@ def _apply_payload(
     items: list[DeliveryChallanItem] = []
     for result in processor.calculate_totals(validated, False, currency_code=challan.company_currency_code):
         require_money_fits(
-            f"The amounts for {result['product'].name}",
             result["unit_price"],
             result["taxable_amount"],
             result["tax_amount"],
             result["line_total"],
+            item_name=result["product"].name,
+            currency_code=challan.company_currency_code,
         )
         items.append(
             DeliveryChallanItem(
@@ -396,7 +397,13 @@ def _apply_payload(
     tax_total = assign_invoice_tax_totals(challan, items, interstate_supply=interstate)
     total = _money(taxable_total + tax_total)
     challan.total_amount = float(total)
-    require_money_fits("The total of this delivery challan", taxable_total, tax_total, total)
+    require_money_fits(
+        taxable_total,
+        tax_total,
+        total,
+        document_word="delivery challan",
+        currency_code=challan.company_currency_code,
+    )
 
 
 def create_challan(

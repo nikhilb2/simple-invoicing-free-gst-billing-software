@@ -812,12 +812,13 @@ class InvoiceProcessor:
                 else None
             )
             require_money_fits(
-                f"The amounts for {result['product'].name}",
                 result["unit_price"],
                 result["taxable_amount"],
                 result["tax_amount"],
                 result["line_total"],
                 Decimal(str(item_dval)) if item_dval is not None else Decimal("0"),
+                item_name=result["product"].name,
+                currency_code=invoice.company_currency_code,
             )
             invoice_item = InvoiceItem(
                 invoice_id=invoice.id,
@@ -884,12 +885,13 @@ class InvoiceProcessor:
         # Apply invoice-level discount, TCS and round off
         apply_discount_and_round_off(invoice, raw_total, payload.discount_type, payload.discount_value, tcs=tcs)
         require_money_fits(
-            "The invoice totals and discount",
             taxable_total,
             tax_total,
             Decimal(str(invoice.total_amount)),
             Decimal(str(invoice.tcs_amount or 0)),
             Decimal(str(payload.discount_value)) if payload.discount_value is not None else Decimal("0"),
+            document_word="bill",
+            currency_code=invoice.company_currency_code,
         )
 
         # An edit that shrinks the total below what active receipts/payments

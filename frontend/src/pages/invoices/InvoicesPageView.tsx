@@ -131,10 +131,13 @@ import { useAuth } from '../../context/AuthContext';
 import { defaultPaymentAccountId } from '../../utils/cashBank';
 import {
   billDiscountProblem,
+  billTotalProblem,
   checkProblem,
   composerSubmitReason,
   discountProblem,
   fieldProblemMessage,
+  formatMoneyLimit,
+  lineAmountProblem,
   priceProblem,
   quantityProblem,
   type ComposerProblem,
@@ -312,6 +315,7 @@ export default function InvoicesPage() {
   /** Tracked lines a submit attempt found empty, so the block is stated where
    *  the fix is rather than in a toast at the top of the page. */
   const [serialBlockIds, setSerialBlockIds] = useState<number[]>([]);
+  const [billTotalBlocked, setBillTotalBlocked] = useState(false);
   const [scanTargetItemId, setScanTargetItemId] = useState<number | null>(null);
   const [editingInvoiceId, setEditingInvoiceId] = useState<number | null>(null);
   const [editingInvoiceNumber, setEditingInvoiceNumber] = useState<string | null>(null);
@@ -759,6 +763,7 @@ export default function InvoicesPage() {
     ? billDiscountProblem(invoiceDiscountValue, invoiceDiscountType, discountMode === 'before_tax' ? billSubtotal : Number.POSITIVE_INFINITY)
     : null;
   const billSubtotalText = formatCurrency(billSubtotal, activeCurrencyCode);
+  const moneyLimitText = formatMoneyLimit(activeCurrencyCode);
   // While the value can't be used, every row is worked out without it, so none goes negative.
   const totals = billProblem
     ? computeInvoiceTotals(totalLines, { ...totalsOptions, discountMode })
@@ -1153,9 +1158,35 @@ export default function InvoicesPage() {
   function lineFieldProblem(item: InvoiceFormItem, field: LineField): ComposerProblemKind | null {
     const product = findProduct(Number(item.productId));
     if (field === 'product') return lineItemProblem(item)?.kind ?? null;
-    if (field === 'quantity') return isTrackedLine(item) ? null : quantityProblem(item.quantity, Boolean(product?.allow_decimal));
+    if (field === 'quantity') {
+      if (isTrackedLine(item)) return null;
+      return quantityProblem(item.quantity, Boolean(product?.allow_decimal)) ?? lineAmountMaxProblem(item);
+    }
     if (field === 'price') return priceProblem(item.unit_price, product ? Number(product.price) : null);
     return discountProblem(item.discount_value, item.discount_type, lineAmountBeforeGst(item));
+  }
+
+  /**
+   * True when a line's total (including GST) or unit price alone reaches the
+   * server's ₹10 crore storage limit (#1518). Only checked once the line has a
+   * product and no other quantity or price problem.
+   */
+  function lineAmountMaxProblem(item: InvoiceFormItem): 'line-amount-max' | null {
+    const product = findProduct(Number(item.productId));
+    if (!product) return null;
+    if (isTrackedLine(item) ? item.serials.length === 0 : quantityProblem(item.quantity, Boolean(product.allow_decimal))) return null;
+    if (priceProblem(item.unit_price, Number(product.price))) return null;
+    const unitPrice = item.unit_price ? Number(item.unit_price) : (product.price || 0);
+    const { lineTotal } = computeLineTotal({
+      unitPrice,
+      quantity: lineQuantity(item),
+      gstRate: lineGstRateFor(item, product),
+      taxInclusive,
+      discountType: item.discount_type,
+      discountValue: discountProblem(item.discount_value, item.discount_type, lineAmountBeforeGst(item)) ? undefined : Number(item.discount_value),
+      interstateSupply: composerInterstateSupply,
+    });
+    return lineAmountProblem(lineTotal, unitPrice);
   }
 
   /**
@@ -1186,6 +1217,12 @@ export default function InvoicesPage() {
     return lineFieldProblem(item, field) ?? checkProblem(field);
   }
 
+  const hasLineAmountMax = items.some((item) => lineAmountMaxProblem(item) !== null);
+  const billTotalTooLarge = hasTotalsBlock && billTotalProblem(projectedTotalAmount, hasLineAmountMax) !== null;
+  useEffect(() => {
+    if (billTotalBlocked && !billTotalTooLarge) setBillTotalBlocked(false);
+  }, [billTotalBlocked, billTotalTooLarge]);
+
   /* Every reason the last save was refused that still holds, in one list
      (#1100). It is worked out from the state on each render, so fixing a field
      moves the strip on to the next problem, and the strip goes with the last. */
@@ -1211,6 +1248,7 @@ export default function InvoicesPage() {
           lineAmount: kind === 'discount-line' ? lineAmountText(item) : undefined,
           name: typed && 'name' in typed ? typed.name : undefined,
           count: typed?.kind === 'item-ambiguous' ? typed.count : undefined,
+          moneyLimit: kind === 'line-amount-max' ? moneyLimitText : undefined,
         });
       }
     });
@@ -1219,6 +1257,13 @@ export default function InvoicesPage() {
     }
   });
   if (fieldErrors.errors[BILL_DISCOUNT_ID] && billProblem) submitProblems.push({ kind: billProblem, subtotal: billSubtotalText });
+  if (billTotalBlocked && billTotalTooLarge) {
+    submitProblems.push({
+      kind: 'bill-total-max',
+      moneyLimit: moneyLimitText,
+      documentWord: isQuote ? 'quotation' : 'bill',
+    });
+  }
   const submitReason = composerSubmitReason(submitProblems, counterparty.noun);
 
   /**
@@ -1568,6 +1613,7 @@ export default function InvoicesPage() {
     setItems(itemsRef.current);
     setNextItemId(2);
     setSerialBlockIds([]);
+    setBillTotalBlocked(false);
     setScanTargetItemId(null);
     scanTargetRef.current = null;
     setPickerItemId(null);
@@ -2096,9 +2142,10 @@ export default function InvoicesPage() {
       ? items.filter((item) => isTrackedLine(item) && item.serials.length === 0)
       : [];
     setSerialBlockIds(missingSerials.map((item) => item.id));
+    setBillTotalBlocked(billTotalTooLarge);
     // A stop date before the bill: the message is under the field, so open More options to show it.
     if (repeatUntilError) setShowMoreOptions(true);
-    if (!fieldsValid || missingSerials.length > 0 || repeatUntilError) {
+    if (!fieldsValid || missingSerials.length > 0 || repeatUntilError || billTotalTooLarge) {
       /* Once the messages, the serial notices and the strip are drawn. */
       window.setTimeout(revealFirstProblem, 0);
       return;
@@ -2946,7 +2993,7 @@ export default function InvoicesPage() {
                       <FieldError
                         id={lineFieldId(field, item.id)}
                         errors={fieldErrors.errors}
-                        text={kind ? fieldProblemMessage(kind, '', whole, kind === 'discount-line' ? lineAmountText(item) : '') : null}
+                        text={kind ? fieldProblemMessage(kind, '', whole, kind === 'discount-line' ? lineAmountText(item) : '', moneyLimitText) : null}
                         className={`line-item__error line-item__error--${field}`}
                       />
                     );
@@ -3031,6 +3078,11 @@ export default function InvoicesPage() {
                           disabled={tracked}
                           title={tracked ? 'Quantity follows the serial numbers' : undefined}
                           onChange={(event) => updateItem(item.id, 'quantity', event.target.value)}
+                          ref={(input) => input?.setCustomValidity(
+                            lineFieldProblem(item, 'quantity') === 'line-amount-max'
+                              ? fieldProblemMessage('line-amount-max', '', undefined, '', moneyLimitText) ?? ''
+                              : '',
+                          )}
                           required
                         />
                       </div>
