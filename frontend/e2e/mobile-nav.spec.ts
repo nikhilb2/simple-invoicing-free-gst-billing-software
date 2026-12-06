@@ -118,6 +118,71 @@ test.describe('Mobile nav drawer', () => {
     await expect(sidebar).toHaveAttribute('aria-label', 'Navigation drawer');
   });
 
+  // The closed drawer is translated off screen but stays in the document. Without
+  // `inert` its links are still tab stops and still read by a screen reader, which
+  // is 19 hidden stops before the first visible control (issue #1515).
+  test('closed drawer is inert, so the first tab stop is Open navigation', async ({
+    authedPage: page,
+  }) => {
+    await expect(page.locator('.sidebar')).toHaveAttribute('inert', '');
+    // The acceptance criterion is about the first stop, not merely that one
+    // hidden link was skipped: Tab from the top must land on the toggle.
+    await page.keyboard.press('Tab');
+    await expect(page.locator('.sidebar-toggle')).toBeFocused();
+  });
+
+  test('opening the drawer removes inert and focuses the first link', async ({
+    authedPage: page,
+  }) => {
+    await page.click('.sidebar-toggle');
+    await expect(page.locator('.sidebar')).not.toHaveAttribute('inert', '');
+    const firstLink = page.locator('.sidebar__nav a').first();
+    await expect(firstLink).toHaveText(/Overview/);
+    await expect(firstLink).toBeFocused();
+  });
+
+  test('Tab from Overview moves down the menu', async ({ authedPage: page }) => {
+    await page.click('.sidebar-toggle');
+    await page.keyboard.press('Tab');
+    await expect(page.locator('.sidebar__nav a').nth(1)).toBeFocused();
+  });
+
+  test('Escape closes the drawer and returns focus to the toggle', async ({
+    authedPage: page,
+  }) => {
+    await page.click('.sidebar-toggle');
+    await expect(page.locator('.sidebar__nav a').first()).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.sidebar')).not.toHaveClass(/sidebar--open/);
+    await expect(page.locator('.sidebar-toggle')).toBeFocused();
+  });
+
+  test('Close navigation returns focus to the toggle', async ({ authedPage: page }) => {
+    await page.click('.sidebar-toggle');
+    await page.click('.sidebar__close');
+    await expect(page.locator('.sidebar')).not.toHaveClass(/sidebar--open/);
+    await expect(page.locator('.sidebar-toggle')).toBeFocused();
+  });
+
+  test('tapping a page closes the drawer and returns focus to the toggle', async ({
+    authedPage: page,
+  }) => {
+    await page.click('.sidebar-toggle');
+    await page.locator('.sidebar__nav a', { hasText: 'Ledgers' }).first().click();
+    await expect(page.locator('.sidebar')).not.toHaveClass(/sidebar--open/);
+    await expect(page.locator('.sidebar-toggle')).toBeFocused();
+  });
+
+  test('desktop rail is never inert and its first tab stop is the logo', async ({
+    authedPage: page,
+  }) => {
+    await page.setViewportSize(DESKTOP);
+    await page.goto('/');
+    await expect(page.locator('.sidebar')).not.toHaveAttribute('inert', '');
+    await page.keyboard.press('Tab');
+    await expect(page.locator('a.sidebar__brand')).toBeFocused();
+  });
+
   test('hides sidebar-toggle on desktop viewport', async ({
     authedPage: page,
   }) => {

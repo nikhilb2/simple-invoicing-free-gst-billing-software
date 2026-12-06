@@ -41,10 +41,11 @@ from src.services.gst_tax_service import (
 from src.services.invoice_payments import payment_allocated_total
 from src.services.tcs import buyer_pan, resolve_tcs
 from src.services.inventory_service import InventoryManager
+from src.services.line_serials import split_over_lines
 from src.services.serial_service import SerialManager
 from src.core.config import settings
 from src.core.currency import format_currency
-from src.core.validation import gst_rate_warning, stored_gst_rate
+from src.core.validation import gst_rate_warning, is_known_hsn_sac, stored_gst_rate
 from src.core.document_limits import QUANTITY_LIMIT
 from src.services.series import generate_next_number
 from src.services.company_access import company_scope, legacy_default_company
@@ -172,21 +173,33 @@ class InvoiceProcessor:
     # Inventory helpers — delegate to InventoryManager
     # ------------------------------------------------------------------
 
-    def reverse_inventory(self, invoice: Invoice) -> None:
+    def reverse_inventory(
+        self, invoice: Invoice, *, serial_units: dict[int, int] | None = None
+    ) -> None:
         """Undo the inventory effect of an existing invoice's line items.
 
         Used when cancelling an invoice.  Delegates to
-        :meth:`InventoryManager.reverse_invoice_inventory`.
+        :meth:`InventoryManager.reverse_invoice_inventory`.  *serial_units* is
+        what :meth:`reverse_serials` returned.
         """
-        self.inventory.reverse_invoice_inventory(invoice)
+        self.inventory.reverse_invoice_inventory(invoice, serial_units=serial_units)
 
-    def restore_inventory(self, invoice: Invoice, *, company_id: int) -> None:
+    def restore_inventory(
+        self,
+        invoice: Invoice,
+        *,
+        company_id: int,
+        serial_units: dict[int, int] | None = None,
+    ) -> None:
         """Re-apply the inventory effect of a previously-cancelled invoice.
 
         Used when restoring an invoice.  Delegates to
-        :meth:`InventoryManager.restore_invoice_inventory`.
+        :meth:`InventoryManager.restore_invoice_inventory`.  *serial_units* is
+        what :meth:`restore_serials` returned.
         """
-        self.inventory.restore_invoice_inventory(invoice, company_id=company_id)
+        self.inventory.restore_invoice_inventory(
+            invoice, company_id=company_id, serial_units=serial_units
+        )
 
     def apply_inventory_delta_for_update(
         self,
@@ -206,21 +219,21 @@ class InvoiceProcessor:
     # Serial helpers — delegate to SerialManager
     # ------------------------------------------------------------------
 
-    def reverse_serials(self, invoice: Invoice) -> None:
+    def reverse_serials(self, invoice: Invoice) -> dict[int, int]:
         """Undo the serial effect of an existing invoice's line items.
 
         Used when cancelling an invoice.  Delegates to
         :meth:`SerialManager.reverse_invoice_serials`.
         """
-        self.serials.reverse_invoice_serials(invoice)
+        return self.serials.reverse_invoice_serials(invoice)
 
-    def restore_serials(self, invoice: Invoice, *, company_id: int) -> None:
+    def restore_serials(self, invoice: Invoice, *, company_id: int) -> dict[int, int]:
         """Re-apply the serial effect of a previously-cancelled invoice.
 
         Used when restoring an invoice.  Delegates to
         :meth:`SerialManager.restore_invoice_serials`.
         """
-        self.serials.restore_invoice_serials(invoice, company_id=company_id)
+        return self.serials.restore_invoice_serials(invoice, company_id=company_id)
 
     def apply_serial_delta_for_update(
         self,
@@ -377,17 +390,94 @@ class InvoiceProcessor:
         return discount
 
     @staticmethod
+    def line_signature(item) -> tuple:
+        """A line's product, quantity, unit price and discount, for matching a line across an edit."""
+        return (
+            item.product_id, Decimal(str(item.quantity)), Decimal(str(item.unit_price)),
+            getattr(item, "discount_type", None) if getattr(item, "discount_value", None) else None,
+            Decimal(str(getattr(item, "discount_value", None) or 0)),
+        )
+
+    @staticmethod
     def legacy_gst_lines(items: list) -> Counter:
         """Keep old product/rate/quantity/price/discount signatures, including duplicate counts."""
-        return Counter(
-            (
-                item.product_id, stored_gst_rate(item.gst_rate),
-                Decimal(str(item.quantity)), Decimal(str(item.unit_price)),
-                getattr(item, "discount_type", None) if getattr(item, "discount_value", None) else None,
-                Decimal(str(getattr(item, "discount_value", None) or 0)),
-            )
-            for item in items
+        counts: Counter = Counter()
+        for item in items:
+            product_id, *rest = InvoiceProcessor.line_signature(item)
+            counts[(product_id, stored_gst_rate(item.gst_rate), *rest)] += 1
+        return counts
+
+    @staticmethod
+    def keep_billed_rates(payload: InvoiceCreate, saved_items: list) -> InvoiceCreate:
+        """:meth:`keep_billed_line_rates` for an invoice edit."""
+        lines = InvoiceProcessor.keep_billed_line_rates(
+            payload.items, saved_items, is_sale_voucher=payload.voucher_type == "sales"
         )
+        return payload.model_copy(update={"items": lines})
+
+    @staticmethod
+    def keep_billed_line_rates(
+        payload_items: list, saved_items: list, *, is_sale_voucher: bool
+    ) -> list:
+        """The payload for an edit, with each line that was already on the bill keeping its billed GST rate and HSN/SAC.
+
+        The invoice composer does not send ``gst_rate`` or ``hsn_sac``, so without this
+        an edit prices every line at the product's rate today (#1381). The payload has no
+        line id, so a payload line first takes the saved line at its own position if that has the
+        same product, quantity, unit price and discount, then any other unused saved line with
+        that signature. Lines left over then take the remaining saved
+        lines of their product in the order they were saved, so an edited quantity or
+        price still keeps its line's rate. A line with its own ``gst_rate`` or ``hsn_sac``
+        keeps that. A line with no saved match (a new line, or more lines of a product than
+        before) is left to the product's current values. A saved line with no HSN/SAC, or one
+        that is not on GST's list, leaves it to the product, and so does a sales line whose
+        saved rate is not a GST slab: fixing the product and saving the bill again still
+        corrects them. A purchase keeps the supplier's rate even when it is off-slab.
+        """
+        saved = sorted(saved_items, key=lambda row: row.id or 0)
+        unused = set(range(len(saved)))
+        by_signature: dict[tuple, list[int]] = {}
+        for index, saved_item in enumerate(saved):
+            by_signature.setdefault(InvoiceProcessor.line_signature(saved_item), []).append(index)
+        matched: dict[int, int] = {}
+        for position, line in enumerate(payload_items):
+            if line.unit_price is None or position >= len(saved):
+                continue
+            signature = InvoiceProcessor.line_signature(line)
+            if position in unused and InvoiceProcessor.line_signature(saved[position]) == signature:
+                matched[position] = position
+                unused.discard(position)
+                by_signature[signature].remove(position)
+        for position, line in enumerate(payload_items):
+            if position in matched or line.unit_price is None:
+                continue
+            candidates = by_signature.get(InvoiceProcessor.line_signature(line), [])
+            if candidates:
+                matched[position] = candidates.pop(0)
+                unused.discard(matched[position])
+        for position, line in enumerate(payload_items):
+            if position in matched:
+                continue
+            index = next((i for i in sorted(unused) if saved[i].product_id == line.product_id), None)
+            if index is not None:
+                matched[position] = index
+                unused.discard(index)
+        lines = []
+        for position, line in enumerate(payload_items):
+            if position not in matched:
+                lines.append(line)
+                continue
+            billed = saved[matched[position]]
+            kept = {}
+            if (
+                line.gst_rate is None and billed.gst_rate is not None
+                and not (is_sale_voucher and gst_rate_warning(billed.gst_rate))
+            ):
+                kept["gst_rate"] = float(billed.gst_rate)
+            if not line.hsn_sac and billed.hsn_sac and is_known_hsn_sac(billed.hsn_sac):
+                kept["hsn_sac"] = billed.hsn_sac
+            lines.append(line.model_copy(update=kept) if kept else line)
+        return lines
 
     def validate_gst_rates(
         self,
@@ -704,6 +794,16 @@ class InvoiceProcessor:
 
         # Create InvoiceItem ORM objects
         created_items: list[InvoiceItem] = []
+        # A product on several lines shares its serials over them (#1369).
+        quantities_by_product: dict[int, list[float]] = {}
+        for result in line_results:
+            quantities_by_product.setdefault(result["product"].id, []).append(
+                float(result["quantity_value"])
+            )
+        line_shares = {
+            product_id: iter(split_over_lines(linked_serials.get(product_id, []), quantities))
+            for product_id, quantities in quantities_by_product.items()
+        }
         for result in line_results:
             item_dtype = getattr(result["item_schema"], "discount_type", None)
             item_dval = (
@@ -712,12 +812,13 @@ class InvoiceProcessor:
                 else None
             )
             require_money_fits(
-                f"The amounts for {result['product'].name}",
                 result["unit_price"],
                 result["taxable_amount"],
                 result["tax_amount"],
                 result["line_total"],
                 Decimal(str(item_dval)) if item_dval is not None else Decimal("0"),
+                item_name=result["product"].name,
+                currency_code=invoice.company_currency_code,
             )
             invoice_item = InvoiceItem(
                 invoice_id=invoice.id,
@@ -744,7 +845,7 @@ class InvoiceProcessor:
                 billed_serials=(
                     None
                     if payload.voucher_type == "purchase"
-                    else linked_serials.get(result["product"].id, [])
+                    else next(line_shares[result["product"].id])
                 ),
             )
             created_items.append(invoice_item)
@@ -784,12 +885,13 @@ class InvoiceProcessor:
         # Apply invoice-level discount, TCS and round off
         apply_discount_and_round_off(invoice, raw_total, payload.discount_type, payload.discount_value, tcs=tcs)
         require_money_fits(
-            "The invoice totals and discount",
             taxable_total,
             tax_total,
             Decimal(str(invoice.total_amount)),
             Decimal(str(invoice.tcs_amount or 0)),
             Decimal(str(payload.discount_value)) if payload.discount_value is not None else Decimal("0"),
+            document_word="bill",
+            currency_code=invoice.company_currency_code,
         )
 
         # An edit that shrinks the total below what active receipts/payments

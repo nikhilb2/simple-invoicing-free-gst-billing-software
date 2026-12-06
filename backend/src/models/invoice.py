@@ -32,6 +32,8 @@ class Invoice(Base):
         ),
         # "Bills due to repeat" (#1225): this company's bills whose next date has come.
         Index("ix_invoices_company_repeat_next_date", "company_id", "repeat_next_date"),
+        # A sales person's bills (#1456, and the per-person view in #1457).
+        Index("ix_invoices_sales_person_id", "sales_person_id"),
     )
 
     id = Column(Integer, primary_key=True, index=True)
@@ -117,18 +119,27 @@ class Invoice(Base):
     repeat_day = Column(SmallInteger, nullable=True)
     repeat_until = Column(Date, nullable=True)
     repeat_next_date = Column(Date, nullable=True)
+    # Who made the sale (#1456). Sales bills only; NULL = none picked, which is
+    # every bill saved before the feature. A sales person is never deleted, so
+    # the link never dangles; ON DELETE SET NULL only covers a company wipe.
+    sales_person_id = Column(Integer, ForeignKey("sales_persons.id", ondelete="SET NULL"), nullable=True)
 
     ledger = relationship("Buyer", back_populates="invoices")
     # selectin: an invoice list reads the number off every row, and most rows have
     # none, so one IN query for the few that do rather than one query each.
     source_quotation = relationship("Quotation", lazy="selectin")
     source_challan = relationship("DeliveryChallan", lazy="selectin")
+    sales_person = relationship("SalesPerson", lazy="selectin")
     items = relationship("InvoiceItem", back_populates="invoice", cascade="all, delete-orphan")
     payment_allocations = relationship("PaymentInvoiceAllocation", back_populates="invoice", cascade="all, delete-orphan")
 
     @property
     def source_quotation_number(self) -> str | None:
         return self.source_quotation.quotation_number if self.source_quotation else None
+
+    @property
+    def sales_person_name(self) -> str | None:
+        return self.sales_person.name if self.sales_person else None
 
     @property
     def source_challan_number(self) -> str | None:

@@ -13,6 +13,7 @@ from decimal import Decimal
 
 logger = logging.getLogger(__name__)
 
+from src.services.line_serials import serials_by_line
 from src.services.pdf_paper import Paper, is_thermal, render_pdf, resolve_paper
 from src.services.pdf_templates.thermal_template import build_thermal_copies, thermal_invoice_doc
 from src.services.pdf_templates.invoice_design import design_for
@@ -37,6 +38,7 @@ from src.schemas.invoice import (
 from src.api.deps import get_active_company, get_current_user
 from src.api.pagination import MAX_PAGE
 from src.api.search import contains_pattern
+from src.core.csv_safety import csv_text
 from src.core.analytics import distinct_id_for, track
 from src.services.document_totals import copied_discount_note, copied_discount_value
 from src.services.financial_year import get_active_fy, get_fy_for_date, require_financial_year_for_date
@@ -66,6 +68,7 @@ from src.services.quotation import (
     lock_invoice_for_status_change,
     require_restorable,
 )
+from src.services.sales_persons import copied_sales_person_id, sales_person_after_edit
 from src.services.serial_service import SerialManager
 from src.services.tcs import copied_tcs_fields
 from src.services.share_documents import (
@@ -107,8 +110,9 @@ def _enrich_items_with_serials(invoices: list[Invoice], db: Session) -> None:
     serials_by_invoice = SerialManager(db).serials_for_invoices(invoices)
     for inv in invoices:
         by_product = serials_by_invoice.get(inv.id, {})
-        for item in (inv.items or []):
-            setattr(item, "serial_numbers", by_product.get(item.product_id, []))
+        items = list(inv.items or [])
+        for item, codes in zip(items, serials_by_line(items, by_product)):
+            setattr(item, "serial_numbers", codes)
 
 
 def _to_invoice_out(
@@ -221,6 +225,7 @@ def _apply_invoice_filters(
     voucher_type: str | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
+    ledger_id: int | None = None,
 ):
     """Apply the Invoice Feed filters to a base query. Shared by the list and CSV export endpoints."""
     if not show_cancelled:
@@ -229,6 +234,10 @@ def _apply_invoice_filters(
         query = query.filter(Invoice.financial_year_id == financial_year_id)
     if voucher_type is not None:
         query = query.filter(Invoice.voucher_type == voucher_type)
+    if ledger_id is not None:
+        # The base query is already scoped to the active company, so a ledger of
+        # another company simply matches nothing.
+        query = query.filter(Invoice.ledger_id == ledger_id)
     if date_from is not None:
         query = query.filter(func.date(Invoice.invoice_date) >= date_from)
     if date_to is not None:
@@ -313,6 +322,9 @@ def list_invoices(
     voucher_type: str | None = Query(None),
     date_from: date | None = Query(None),
     date_to: date | None = Query(None),
+    # One customer's or supplier's bills, newest first. The composer reads a
+    # customer's last sale for its place of supply (#1463).
+    ledger_id: int | None = Query(None),
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
@@ -330,6 +342,7 @@ def list_invoices(
         voucher_type=voucher_type,
         date_from=date_from,
         date_to=date_to,
+        ledger_id=ledger_id,
       )
 
       summary_row = base.with_entities(
@@ -441,10 +454,13 @@ def export_invoices_csv(
             .all()
         )
         payment_summaries = build_invoice_payment_summaries(db, invoices)
+        # Who made each sale (#1483): a last column, only while the company has
+        # sales persons switched on. Off, the file is exactly as before.
+        with_sales_person = bool(active_company.enable_sales_persons)
 
         buffer = StringIO(newline="")
         writer = csv.writer(buffer)
-        writer.writerow(_CSV_COLUMNS)
+        writer.writerow([*_CSV_COLUMNS, "Sales person"] if with_sales_person else _CSV_COLUMNS)
         for invoice in invoices:
             summary = payment_summaries.get(invoice.id)
             if invoice.status == "cancelled":
@@ -452,7 +468,7 @@ def export_invoices_csv(
             else:
                 payment_status = summary.payment_status if summary else "unpaid"
             invoice_date = invoice.invoice_date.date().isoformat() if invoice.invoice_date else ""
-            writer.writerow([
+            row = [
                 invoice.invoice_number or "",
                 invoice_date,
                 _VOUCHER_TYPE_LABELS.get(invoice.voucher_type, invoice.voucher_type or ""),
@@ -464,7 +480,10 @@ def export_invoices_csv(
                 f"{Decimal(invoice.igst_amount or 0):.2f}",
                 f"{Decimal(invoice.total_amount or 0):.2f}",
                 payment_status,
-            ])
+            ]
+            if with_sales_person:
+                row.append(csv_text(invoice.sales_person_name))
+            writer.writerow(row)
 
         # utf-8-sig: the BOM makes Excel read non-ASCII party names / symbols correctly.
         csv_bytes = buffer.getvalue().encode("utf-8-sig")
@@ -821,6 +840,9 @@ def update_invoice(
                 ),
             )
 
+        # Who made the sale (#1456): checked before anything changes, applied below.
+        sales_person_id = sales_person_after_edit(db, invoice, payload)
+
         active_fy = get_active_fy(db, company_id=active_company.id)
 
         # Turn the monthly repeat on or off, or change its day or stop date (#1225).
@@ -858,6 +880,9 @@ def update_invoice(
                 )
 
         processor = InvoiceProcessor(db)
+        # A line already on the bill keeps the GST rate and HSN/SAC it was billed
+        # with, unless the edit sets its own (#1381). Read before the old lines go.
+        payload = processor.keep_billed_rates(payload, list(invoice.items))
         previous_gst_lines = (
             processor.legacy_gst_lines(invoice.items) if invoice.voucher_type == "sales" else None
         )
@@ -908,6 +933,7 @@ def update_invoice(
             previous_gst_lines=previous_gst_lines,
             unserialed=unserialed,
         )
+        invoice.sales_person_id = sales_person_id
         db.commit()
         db.refresh(invoice)
 
@@ -1101,10 +1127,12 @@ def restore_invoice(
         require_restorable(db, source_quotation, invoice)
         require_challan_restorable(db, source_challan, invoice)
         processor = InvoiceProcessor(db)
-        processor.restore_serials(invoice, company_id=active_company.id)
+        serial_units = processor.restore_serials(invoice, company_id=active_company.id)
         # Release the challan's hold before the invoice takes its own goods out.
         close_challan_after_invoice_restored(db, source_challan, invoice)
-        processor.restore_inventory(invoice, company_id=active_company.id)
+        processor.restore_inventory(
+            invoice, company_id=active_company.id, serial_units=serial_units
+        )
         invoice.status = "active"
         invoice.cancelled_at = None
         close_after_invoice_restored(source_quotation)
@@ -1180,6 +1208,8 @@ def duplicate_invoice(
             discount_type=original.discount_type,
             discount_value=discount_value,
             **copied_tcs_fields(db, original, india_today(), active_company),
+            # Kept if that person is still active; otherwise the copy has none.
+            sales_person_id=copied_sales_person_id(db, original),
             items=[
                 InvoiceItemCreate(
                     product_id=item.product_id,

@@ -4,16 +4,16 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy import func, inspect
 from sqlalchemy.orm import Session
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from src.api.deps import (
-    API_KEY_COMPANY_ATTR,
     act_for_company,
     company_required_error,
     get_active_company,
     get_current_user,
     get_requested_company_id,
     get_session_user,
+    pinned_company_id,
     require_company_role,
 )
 from src.api.routes.financial_years import _seed_series_for_fy
@@ -46,6 +46,7 @@ from src.schemas.company import (
     CompanyTermOut,
     CompanyTermUpdate,
     InvoiceDesignUpdate,
+    InvoiceTextStyles,
 )
 from src.services.invoice_design_sample import render_sample_invoice_pdf
 from src.services.pdf_templates.invoice_design import (
@@ -54,6 +55,7 @@ from src.services.pdf_templates.invoice_design import (
     InvoiceLogoPosition,
     design_for,
     resolve_design,
+    resolve_text_styles,
 )
 from src.services.share_documents import build_pay_qr_card_html, invoice_bank_accounts
 
@@ -118,6 +120,7 @@ def _create_company_profile(db: Session, payload: CompanyProfileUpdate) -> Compa
         show_pay_qr_on_invoice=payload.show_pay_qr_on_invoice,
         show_upi_pay_button=payload.show_upi_pay_button,
         enable_tcs=bool(payload.enable_tcs),
+        enable_sales_persons=bool(payload.enable_sales_persons),
     )
     db.add(profile)
     db.flush()
@@ -226,6 +229,7 @@ def _company_to_out(company: CompanyProfile) -> CompanyProfileOut:
         invoice_design=design.name,
         invoice_accent=design.accent,
         invoice_logo_position=design.logo_position,
+        invoice_text_styles=InvoiceTextStyles.model_validate(design.text_styles.as_dict()),
         eway_enabled=company.eway_enabled,
         eway_local_threshold=company.eway_local_threshold,
         eway_interstate_threshold=company.eway_interstate_threshold,
@@ -233,6 +237,7 @@ def _company_to_out(company: CompanyProfile) -> CompanyProfileOut:
         show_pay_qr_on_invoice=company.show_pay_qr_on_invoice,
         show_upi_pay_button=company.show_upi_pay_button,
         enable_tcs=bool(company.enable_tcs),
+        enable_sales_persons=bool(company.enable_sales_persons),
         terms=[
             CompanyTermOut(
                 id=t.id,
@@ -257,17 +262,18 @@ def list_companies(
 ):
     query = db.query(CompanyProfile)
     allowed_ids = accessible_company_ids(db, current_user)
+    # An si_ key or an MCP connection sees only the company it was issued for,
+    # in either mode.
+    pinned_id = pinned_company_id(current_user)
+    if pinned_id is not None:
+        allowed_ids = {pinned_id} if allowed_ids is None else allowed_ids & {pinned_id}
     if allowed_ids is not None:
-        # An si_ key sees only the company it was issued for.
-        pinned_id = getattr(current_user, API_KEY_COMPANY_ATTR, None)
-        if pinned_id is not None:
-            allowed_ids = allowed_ids & {pinned_id}
         query = query.filter(CompanyProfile.id.in_(allowed_ids))
     companies = query.order_by(CompanyProfile.name.asc(), CompanyProfile.id.asc()).all()
     # The company this request names is the active one (#1306), so the sidebar matches
     # "Billing as" and saves even when another device stored a different company. A header
     # id outside the user's list falls back to the stored selection. Nothing is persisted.
-    active_id = current_user.active_company_id
+    active_id = pinned_id if pinned_id is not None else current_user.active_company_id
     if requested_company_id is not None and any(c.id == requested_company_id for c in companies):
         active_id = requested_company_id
     return [
@@ -503,6 +509,8 @@ def upsert_company_profile(
     # Like the eway_* fields: a client that does not know the setting keeps it.
     if payload.enable_tcs is not None:
         profile.enable_tcs = payload.enable_tcs
+    if payload.enable_sales_persons is not None:
+        profile.enable_sales_persons = payload.enable_sales_persons
     db.commit()
     db.refresh(profile)
 
@@ -557,8 +565,15 @@ def _optimize_logo_image(data: str, mime_type: str) -> tuple[str, str]:
         raw_bytes = base64.b64decode(data)
         img = Image.open(io.BytesIO(raw_bytes))
 
-        # Convert RGBA/P to RGB for JPEG output
-        if img.mode in ("RGBA", "P"):
+        # JPEG has no alpha. Convert alpha images by pasting them on white, so transparent
+        # areas print white instead of the black that dropping the alpha channel leaves.
+        has_alpha = img.mode in ("RGBA", "LA", "PA") or (img.mode in ("P", "L", "RGB") and "transparency" in img.info)
+        if has_alpha:
+            rgba = img.convert("RGBA")
+            flattened = Image.new("RGB", rgba.size, (255, 255, 255))
+            flattened.paste(rgba, mask=rgba.getchannel("A"))
+            img = flattened
+        elif img.mode == "P":
             img = img.convert("RGB")
 
         # Resize down if larger than max dimensions
@@ -648,6 +663,10 @@ def update_invoice_design(
     profile.invoice_design = payload.invoice_design
     profile.invoice_accent = payload.invoice_accent
     profile.invoice_logo_position = payload.invoice_logo_position
+    if "invoice_text_styles" in payload.model_fields_set:
+        styles = payload.invoice_text_styles
+        # Only the chosen values are stored; nothing chosen is NULL.
+        profile.invoice_text_styles = resolve_text_styles(styles.model_dump() if styles else None).as_dict() or None
     db.commit()
     db.refresh(profile)
     return _company_to_out(profile)
@@ -659,6 +678,9 @@ def preview_invoice_design(
     invoice_design: InvoiceDesignName | None = Query(None),
     invoice_accent: InvoiceAccentName | None = Query(None),
     invoice_logo_position: InvoiceLogoPosition | None = Query(None),
+    invoice_text_styles: str | None = Query(
+        None, max_length=2000, description="Highlight styles and font as JSON (the PUT body's shape)."
+    ),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
     profile: CompanyProfile = Depends(get_active_company),
@@ -666,10 +688,18 @@ def preview_invoice_design(
     """A4 PDF of a made-up bill (SAMPLE-001) in the given design, or the saved one
     for anything left out. Built in memory: it never creates an invoice."""
     saved = design_for(profile)
+    text_styles = saved.text_styles
+    if invoice_text_styles is not None:
+        try:
+            chosen = InvoiceTextStyles.model_validate_json(invoice_text_styles)
+        except ValidationError:
+            raise HTTPException(status_code=422, detail="invoice_text_styles is not a valid set of styles")
+        text_styles = resolve_text_styles(chosen.model_dump())
     design = resolve_design(
         invoice_design or saved.name,
         invoice_accent or saved.accent,
         invoice_logo_position or saved.logo_position,
+        text_styles,
     )
     # The pay QR is shown when the company prints one, pointing at the app itself:
     # a sample has no share page of its own.

@@ -86,6 +86,7 @@ The **Preview** line shows the result. The default for sales is `INV-2026-001`. 
 
 - Changes apply to the next document. Numbers already issued do not change.
 - A new financial year restarts at 1 and copies the format.
+- Sales and purchase bills must use number formats that differ, for example `INV` and `PINV`. The app refuses a sales or purchase format that would print the same numbers as the other, because sales numbers must run without gaps.
 
 ::: warning Keep sales numbers GSTR-1 friendly
 If your company has a GSTIN, sales and credit note numbers can have **at most 16 characters**, must start with a letter or digit, and can only use letters, digits, `-` and `/`. The app refuses a format that breaks this, and warns you when a series is about to run out of room.

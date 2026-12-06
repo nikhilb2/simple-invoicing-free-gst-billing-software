@@ -1272,7 +1272,10 @@ def test_gstr1_json_export_blocked_when_company_has_no_gstin(db_session):
             active_company=company,
         )
     assert exc_info.value.status_code == 400
-    assert "Company GSTIN" in exc_info.value.detail
+    assert exc_info.value.detail == {
+        "code": "company_gstin",
+        "message": "Your company GSTIN is missing. GSTR-1 needs it to work out your state.",
+    }
 
 
 def test_gstr1_json_export_blocked_when_pos_is_00(db_session):
@@ -1304,7 +1307,10 @@ def test_gstr1_json_export_blocked_when_pos_is_00(db_session):
             active_company=company,
         )
     assert exc_info.value.status_code == 400
-    assert "Place of Supply" in exc_info.value.detail
+    assert exc_info.value.detail == {
+        "code": "company_gstin",
+        "message": "We can't tell your state from your company GSTIN. Check its first two digits.",
+    }
 
 
 def test_gstr1_b2b_pos_uses_customer_state_code(db_session):
@@ -1477,7 +1483,10 @@ def test_gstr1_csv_export_blocked_when_company_has_no_gstin(db_session):
             active_company=company,
         )
     assert exc_info.value.status_code == 400
-    assert "Company GSTIN" in exc_info.value.detail
+    assert exc_info.value.detail == {
+        "code": "company_gstin",
+        "message": "Your company GSTIN is missing. GSTR-1 needs it to work out your state.",
+    }
 
 
 def _export_json_data(db_session, user, company, from_date, to_date):

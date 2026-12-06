@@ -28,8 +28,8 @@ from src.mcp_server.schema import (
 )
 
 # Measured against the real spec on 2026-09-08.
-EXPECTED_OPERATIONS = 196  # Includes GET /api/tax-withholding-sections, the four /api/tds routes, the two TCS report routes, the three /api/products/bulk-update routes and the two /api/company/invoice-design routes
-EXPECTED_TOOLS = 151  # generated only; `search` and `fetch` are added on top
+EXPECTED_OPERATIONS = 202  # Includes GET /api/tax-withholding-sections, the four /api/tds routes, the two TCS report routes, the three /api/products/bulk-update routes, the two /api/company/invoice-design routes and the six /api/sales-persons routes
+EXPECTED_TOOLS = 136  # generated only; `search` and `fetch` are added on top
 # The /api/quotations routes added ten operations and ten tools, and the GSTR-3B
 # worksheet three of each.
 # GET /api/invoices/dues/ageing added one operation and one tool.
@@ -55,7 +55,19 @@ EXPECTED_TOOLS = 151  # generated only; `search` and `fetch` are added on top
 # add three operations and no tool.
 # The two invoice design routes (#1307: save, sample-bill preview) are a Settings
 # choice with a PDF preview, UI-only in v1, and add two operations and no tool.
-EXPECTED_EXCLUDED = 44
+# The three sales person routes (#1456: list, add, change) are a Settings list,
+# UI-only in v1, and add three operations and no tool.
+# The two sales person report routes (#1457: summary, a person's bills) are read by a
+# Reports screen, UI-only in v1, and add two operations and no tool.
+# GET /api/sales-persons/none/invoices (#1484: the bills with no sales person) is
+# read by the same screen and adds one operation and no tool.
+# The seven SMTP routes, POST /api/users/ and POST /api/company/companies are
+# excluded: they act beyond the one company a connection is approved for, and
+# took the generated tools from 151 to 142.
+# GET /api/users/, the four /api/shortcuts routes and POST /api/marketplace/sync-all
+# are excluded too: the deployment's accounts, one person's own settings and a sync
+# of every company are not the connection's company. 142 to 136.
+EXPECTED_EXCLUDED = 65
 EXPECTED_MULTIPART_SKIPPED = 1
 
 
@@ -86,6 +98,19 @@ def test_bulk_product_update_routes_are_not_exposed_as_tools(registry):
     prefix = "/api/products/bulk-update/"
     paths = {path for path in app.openapi()["paths"] if path.startswith(prefix)}
     assert paths == {prefix + action for action in ("export", "preview", "confirm")}
+    assert not [tool.name for tool in registry.specs.values() if tool.path.startswith(prefix)]
+
+
+def test_sales_person_routes_are_not_exposed_as_tools(registry):
+    prefix = "/api/sales-persons"
+    paths = {path for path in app.openapi()["paths"] if path.startswith(prefix)}
+    assert paths == {
+        prefix + "/",
+        prefix + "/{sales_person_id}",
+        prefix + "/summary",
+        prefix + "/{sales_person_id}/invoices",
+        prefix + "/none/invoices",
+    }
     assert not [tool.name for tool in registry.specs.values() if tool.path.startswith(prefix)]
 
 
@@ -222,8 +247,8 @@ def test_annotations_follow_the_method(registry):
             assert spec.annotations["destructiveHint"] is True
 
 
-def test_sync_all_is_open_world(registry):
-    assert registry.specs["marketplace_sync_all"].annotations["openWorldHint"] is True
+def test_sync_is_open_world(registry):
+    assert registry.specs["marketplace_sync"].annotations["openWorldHint"] is True
 
 
 def test_generated_tools_omit_output_schema(registry):

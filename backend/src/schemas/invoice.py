@@ -122,6 +122,9 @@ class InvoiceCreate(BaseModel):
     # is made from; the repeat moves from that bill to this one.
     repeat: InvoiceRepeatIn | None = None
     repeat_from_invoice_id: int | None = None
+    # Who made the sale (#1456), sales bills only. On an edit, left out keeps the
+    # stored sales person and null clears it.
+    sales_person_id: int | None = None
     items: List[InvoiceItemCreate]
 
     @field_validator("tcs_rate")
@@ -250,6 +253,10 @@ class InvoiceOut(BaseModel):
     repeat_day: int | None = None
     repeat_until: date | None = None
     repeat_next_date: date | None = None
+    # Who made the sale (#1456). The name is read live, so a rename shows on
+    # every bill; a deactivated person still shows on the bills that have them.
+    sales_person_id: int | None = None
+    sales_person_name: str | None = None
     warnings: List[str] = Field(default_factory=list)
     created_at: datetime
     items: list[InvoiceItemOut] = Field(default_factory=list)

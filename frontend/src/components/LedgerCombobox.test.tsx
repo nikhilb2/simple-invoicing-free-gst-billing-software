@@ -66,3 +66,26 @@ describe('LedgerCombobox blur wiring', () => {
     expect(box.match(/setQuery\(formatLedgerLabel\(l\)\); setTyped\(false\); onTextChange\?\.\(''\);/g)).toHaveLength(2);
   });
 });
+
+/* #1373, Vikram's must 1: the pick on blur can move the button being pressed, so a page can hold it until the press ends. */
+describe('LedgerCombobox held pick on blur', () => {
+  const box = readFileSync(fileURLToPath(new URL('./LedgerCombobox.tsx', import.meta.url)), 'utf8');
+  const blur = box.slice(box.indexOf('function handleBlur()'), box.indexOf('function handleFocus()'));
+  const select = blur.slice(blur.indexOf("action.kind === 'select'"), blur.indexOf("action.kind === 'restore'"));
+
+  it('picks at once when the page gives no deferLeave (the other pages)', () => {
+    expect(select).toContain('if (!deferLeave) { handleSelect(action.ledger); return; }');
+  });
+
+  it('runs the pick through deferLeave, checking the box as it is then against the blur', () => {
+    expect(select).toContain('const at = { query, value };');
+    expect(select).toContain('deferLeave(() => { if (deferredPickStillDue(at, latest.current)) latest.current.select(ledger); });');
+    expect(box).toContain('useEffect(() => { latest.current = { query, value, select: handleSelect }; });');
+  });
+
+  it('never holds putting a picked label back, or handing typed text to the page', () => {
+    const rest = blur.slice(blur.indexOf("action.kind === 'restore'"));
+    expect(rest).not.toContain('deferLeave');
+    expect(rest).toContain('setQuery(formatLedgerLabel(selectedLedger as Ledger))');
+  });
+});

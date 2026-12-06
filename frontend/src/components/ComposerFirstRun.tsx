@@ -1,6 +1,15 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { Plus } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { voucherTypeLabel } from '../utils/getStarted';
+import { plural } from '../utils/formatting';
+import { isQuotationVoucher, type ComposerVoucherType } from '../utils/quotationDraft';
+
+/** Invoice totals belong only to the invoice composer; phones already hide them. */
+export function ComposerInvoiceCount({ voucherType, total }: { voucherType: ComposerVoucherType; total: number }) {
+  if (isQuotationVoucher(voucherType)) return null;
+  return <div className="status-chip composer-hide-phone">{plural(total, 'invoice')} listed</div>;
+}
 
 /** Under the dropdown after "Change" on a first run. */
 export const BILL_TYPE_HINT = 'Purchase: a bill you got from a supplier. Quotation and proforma: offers, not bills.';
@@ -27,10 +36,12 @@ export function BillTypeRow({ onChange }: { onChange: () => void }) {
  * and says what the other types are (`afterChange`).
  */
 export function VoucherTypeSelect({
+  openedAsQuote = false,
   afterChange,
   children,
   ...select
 }: {
+  openedAsQuote?: boolean;
   afterChange: boolean;
   children: ReactNode;
   value: string;
@@ -43,7 +54,7 @@ export function VoucherTypeSelect({
   }, [afterChange]);
   return (
     <div className="field">
-      <label htmlFor="invoice-voucher-type">Bill type</label>
+      <label htmlFor="invoice-voucher-type">{voucherTypeLabel({ openedAsQuote, afterChange })}</label>
       <select
         ref={ref}
         id="invoice-voucher-type"

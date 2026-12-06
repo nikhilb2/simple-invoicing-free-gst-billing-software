@@ -446,6 +446,190 @@ class TestListingRoutes:
         )
         assert second.status_code == 409
 
+    def _fail_next_publish(self, monkeypatch):
+        """Make the marketplace answer 503 to create_listing until restored."""
+        original = client_module.MarketplaceClient.create_listing
+
+        def down(self, payload):
+            raise client_module.MarketplaceUnavailable(
+                "marketplace unavailable", code="unavailable", status_code=503
+            )
+
+        monkeypatch.setattr(client_module.MarketplaceClient, "create_listing", down)
+        return lambda: monkeypatch.setattr(
+            client_module.MarketplaceClient, "create_listing", original
+        )
+
+    def test_retry_after_a_failed_publish_publishes(
+        self, client, db_session, fake, monkeypatch
+    ):
+        company = self._connected(client, db_session, "Acme", GST_A)
+        product = make_product(db_session, company.id)
+        payload = {"product_id": product.id, "asking_price": 125.0}
+        restore = self._fail_next_publish(monkeypatch)
+
+        failed = client.post(
+            "/api/marketplace/listings", json=payload, headers=headers_for(company)
+        )
+        assert failed.status_code == 502
+        assert fake.listings == {}
+
+        restore()
+        retried = client.post(
+            "/api/marketplace/listings",
+            json={**payload, "asking_price": 140.0},
+            headers=headers_for(company),
+        )
+        assert retried.status_code == 201
+        body = retried.json()
+        assert body["status"] == "active"
+        assert body["remote_listing_id"].startswith("lst_")
+        assert body["asking_price"] == "140.00"
+        assert body["last_error"] is None
+        assert len(fake.listings) == 1
+        rows = client.get("/api/marketplace/listings", headers=headers_for(company)).json()
+        assert len(rows) == 1
+
+        # Once published, listing it again is still a 409.
+        again = client.post(
+            "/api/marketplace/listings", json=payload, headers=headers_for(company)
+        )
+        assert again.status_code == 409
+
+    def test_patch_active_on_an_unsent_draft_does_not_fake_success(
+        self, client, db_session, fake, monkeypatch
+    ):
+        company = self._connected(client, db_session, "Acme", GST_A)
+        product = make_product(db_session, company.id)
+        restore = self._fail_next_publish(monkeypatch)
+        client.post(
+            "/api/marketplace/listings",
+            json={"product_id": product.id, "asking_price": 125.0},
+            headers=headers_for(company),
+        )
+        listing_id = client.get(
+            "/api/marketplace/listings", headers=headers_for(company)
+        ).json()[0]["id"]
+
+        # Still down: not reported as active, and the failure is surfaced.
+        still_down = client.patch(
+            f"/api/marketplace/listings/{listing_id}",
+            json={"status": "active"},
+            headers=headers_for(company),
+        )
+        assert still_down.status_code == 502
+        row = client.get("/api/marketplace/listings", headers=headers_for(company)).json()[0]
+        assert row["status"] == "draft"
+        assert row["remote_listing_id"] is None
+
+        # Pausing something that was never published is refused.
+        paused = client.patch(
+            f"/api/marketplace/listings/{listing_id}",
+            json={"status": "paused"},
+            headers=headers_for(company),
+        )
+        assert paused.status_code == 409
+
+        # Back up: saving the draft (here with status active) publishes it.
+        restore()
+        ok = client.patch(
+            f"/api/marketplace/listings/{listing_id}",
+            json={"status": "active", "asking_price": 99.0},
+            headers=headers_for(company),
+        )
+        assert ok.status_code == 200
+        assert ok.json()["status"] == "active"
+        assert ok.json()["remote_listing_id"].startswith("lst_")
+        assert len(fake.listings) == 1
+
+    def test_edit_without_status_publishes_an_unsent_draft(
+        self, client, db_session, fake, monkeypatch
+    ):
+        company = self._connected(client, db_session, "Acme", GST_A)
+        product = make_product(db_session, company.id)
+        restore = self._fail_next_publish(monkeypatch)
+        client.post(
+            "/api/marketplace/listings",
+            json={"product_id": product.id, "asking_price": 125.0},
+            headers=headers_for(company),
+        )
+        listing_id = client.get(
+            "/api/marketplace/listings", headers=headers_for(company)
+        ).json()[0]["id"]
+        restore()
+        edited = client.patch(
+            f"/api/marketplace/listings/{listing_id}",
+            json={"title": "Better title"},
+            headers=headers_for(company),
+        )
+        assert edited.status_code == 200
+        assert edited.json()["status"] == "active"
+        assert edited.json()["title"] == "Better title"
+        assert len(fake.listings) == 1
+
+    def test_listing_a_withdrawn_product_again_is_a_clear_409(
+        self, client, db_session, fake
+    ):
+        company = self._connected(client, db_session, "Acme", GST_A)
+        product = make_product(db_session, company.id)
+        payload = {"product_id": product.id, "asking_price": 125.0}
+        created = client.post(
+            "/api/marketplace/listings", json=payload, headers=headers_for(company)
+        ).json()
+        client.delete(
+            f"/api/marketplace/listings/{created['id']}", headers=headers_for(company)
+        )
+
+        again = client.post(
+            "/api/marketplace/listings", json=payload, headers=headers_for(company)
+        )
+        assert again.status_code == 409
+        assert "withdrawn" in again.json()["detail"]
+        # The withdrawn row is untouched and nothing new reached the marketplace.
+        assert len(fake.listings) == 1
+        rows = client.get("/api/marketplace/listings", headers=headers_for(company)).json()
+        assert [r["status"] for r in rows] == ["withdrawn"]
+
+    def test_publish_paths_lock_the_listing_row(
+        self, client, db_session, fake, monkeypatch
+    ):
+        """Two simultaneous retries must not both publish the same draft.
+
+        The test DB is SQLite, which ignores FOR UPDATE, so this checks that
+        both routes ask for the lock on the MarketplaceListing query rather
+        than racing two sessions."""
+        from sqlalchemy.orm import Query
+
+        locked = []
+        original = Query.with_for_update
+
+        def spy(self, *args, **kwargs):
+            locked.extend(d.get("entity") for d in self.column_descriptions)
+            return original(self, *args, **kwargs)
+
+        monkeypatch.setattr(Query, "with_for_update", spy)
+
+        company = self._connected(client, db_session, "Acme", GST_A)
+        product = make_product(db_session, company.id)
+        restore = self._fail_next_publish(monkeypatch)
+        payload = {"product_id": product.id, "asking_price": 125.0}
+        client.post(
+            "/api/marketplace/listings", json=payload, headers=headers_for(company)
+        )
+        restore()
+        assert locked.count(MarketplaceListing) == 1  # POST's existing lookup
+
+        listing_id = client.get(
+            "/api/marketplace/listings", headers=headers_for(company)
+        ).json()[0]["id"]
+        patched = client.patch(
+            f"/api/marketplace/listings/{listing_id}",
+            json={"title": "Locked edit"},
+            headers=headers_for(company),
+        )
+        assert patched.status_code == 200
+        assert locked.count(MarketplaceListing) == 2  # plus PATCH's lookup
+
     def test_listing_another_companys_product_is_a_404(self, client, db_session, fake):
         company = self._connected(client, db_session, "Acme", GST_A)
         other = make_company(db_session, name="Other", gst=GST_B)
@@ -636,6 +820,234 @@ def _seed_seller_order(db, company_id, listing) -> MarketplaceOrder:
 # ---------------------------------------------------------------------------
 # Company scoping
 # ---------------------------------------------------------------------------
+
+class TestNumericBounds:
+    """Out-of-range figures are a 422 naming the field, never a 201 or a 500,
+    and nothing reaches the marketplace. 1e15 is past every NUMERIC(12, n)
+    column; SQLite would store it, so these checks must live in the schema."""
+
+    def _seller(self, client, db_session):
+        company = make_company(db_session, name="SellerCo", gst=GST_A)
+        client.post(
+            "/api/marketplace/connection",
+            json={"base_url": "http://marketplace.test"},
+            headers=headers_for(company),
+        )
+        return company, make_product(db_session, company.id)
+
+    @staticmethod
+    def _fields(response) -> set[str]:
+        return {error["loc"][-1] for error in response.json()["detail"]}
+
+    @pytest.mark.parametrize(
+        "fields, bad_field",
+        [
+            ({"asking_price": -50}, "asking_price"),
+            ({"asking_price": 0}, "asking_price"),
+            ({"asking_price": 1e15}, "asking_price"),
+            # Passes gt=0, but NUMERIC(12, 2) would store it as 0.00.
+            ({"asking_price": 0.001}, "asking_price"),
+            ({"min_order_quantity": -1}, "min_order_quantity"),
+            ({"min_order_quantity": 0}, "min_order_quantity"),
+            # Likewise NUMERIC(12, 3) would store it as 0.000.
+            ({"min_order_quantity": 0.0001}, "min_order_quantity"),
+            ({"max_order_quantity": 1e15}, "max_order_quantity"),
+            ({"available_quantity": -5}, "available_quantity"),
+            ({"available_quantity": 1e15}, "available_quantity"),
+        ],
+    )
+    def test_create_refuses_out_of_range_figures(
+        self, client, db_session, fake, fields, bad_field
+    ):
+        company, product = self._seller(client, db_session)
+
+        response = client.post(
+            "/api/marketplace/listings",
+            json={"product_id": product.id, "asking_price": 125, **fields},
+            headers=headers_for(company),
+        )
+
+        assert response.status_code == 422
+        assert bad_field in self._fields(response)
+        assert fake.listings == {}
+        assert db_session.query(MarketplaceListing).count() == 0
+
+    def test_create_refuses_a_minimum_above_the_maximum(self, client, db_session, fake):
+        company, product = self._seller(client, db_session)
+
+        response = client.post(
+            "/api/marketplace/listings",
+            json={
+                "product_id": product.id,
+                "asking_price": 125,
+                "min_order_quantity": 100,
+                "max_order_quantity": 1,
+            },
+            headers=headers_for(company),
+        )
+
+        assert response.status_code == 422
+        assert "max_order_quantity" in response.text
+        assert fake.listings == {}
+
+    def test_create_accepts_the_largest_figures_the_columns_hold(
+        self, client, db_session, fake
+    ):
+        company, product = self._seller(client, db_session)
+
+        response = client.post(
+            "/api/marketplace/listings",
+            json={
+                "product_id": product.id,
+                "asking_price": "9999999999.99",
+                "min_order_quantity": "1",
+                "max_order_quantity": "999999999.999",
+                "available_quantity": "0",
+            },
+            headers=headers_for(company),
+        )
+
+        assert response.status_code == 201
+        assert response.json()["asking_price"] == "9999999999.99"
+
+    @pytest.mark.parametrize(
+        "fields, bad_field",
+        [
+            ({"asking_price": -50}, "asking_price"),
+            ({"asking_price": 1e15}, "asking_price"),
+            ({"min_order_quantity": -1}, "min_order_quantity"),
+            ({"available_quantity": -5}, "available_quantity"),
+        ],
+    )
+    def test_update_refuses_out_of_range_figures(
+        self, client, db_session, fake, fields, bad_field
+    ):
+        company, product = self._seller(client, db_session)
+        listing = client.post(
+            "/api/marketplace/listings",
+            json={"product_id": product.id, "asking_price": 125},
+            headers=headers_for(company),
+        ).json()
+
+        before = dict(fake.listings[listing["remote_listing_id"]])
+
+        response = client.patch(
+            f"/api/marketplace/listings/{listing['id']}",
+            json=fields,
+            headers=headers_for(company),
+        )
+
+        assert response.status_code == 422
+        assert bad_field in self._fields(response)
+        assert fake.listings[listing["remote_listing_id"]] == before
+
+    @pytest.mark.parametrize(
+        "stored, change, named",
+        [
+            ({"max_order_quantity": 10}, {"min_order_quantity": 100}, "min_order_quantity"),
+            ({"min_order_quantity": 100}, {"max_order_quantity": 1}, "max_order_quantity"),
+        ],
+    )
+    def test_update_checks_one_side_against_the_stored_other(
+        self, client, db_session, fake, stored, change, named
+    ):
+        company, product = self._seller(client, db_session)
+        listing = client.post(
+            "/api/marketplace/listings",
+            json={"product_id": product.id, "asking_price": 125, **stored},
+            headers=headers_for(company),
+        ).json()
+
+        before = dict(fake.listings[listing["remote_listing_id"]])
+
+        response = client.patch(
+            f"/api/marketplace/listings/{listing['id']}",
+            json=change,
+            headers=headers_for(company),
+        )
+
+        assert response.status_code == 422
+        # The field the request sent, so the form points at the input just changed.
+        assert self._fields(response) == {named}
+        db_session.expire_all()
+        row = db_session.get(MarketplaceListing, listing["id"])
+        for field, value in stored.items():
+            assert getattr(row, field) == Decimal(value)
+        assert fake.listings[listing["remote_listing_id"]] == before
+
+    @pytest.mark.parametrize(
+        "change",
+        [{"status": "paused"}, {"title": "Renamed"}, {"asking_price": 130}],
+    )
+    def test_update_of_a_row_saved_with_min_above_max_still_works(
+        self, client, db_session, fake, change
+    ):
+        """Before this check, main accepted min 100 with max 1, so such rows may
+        exist. An edit that sends neither side must not be refused for them."""
+        company, product = self._seller(client, db_session)
+        listing = client.post(
+            "/api/marketplace/listings",
+            json={"product_id": product.id, "asking_price": 125},
+            headers=headers_for(company),
+        ).json()
+        db_session.query(MarketplaceListing).filter(
+            MarketplaceListing.id == listing["id"]
+        ).update({"min_order_quantity": Decimal("100"), "max_order_quantity": Decimal("1")})
+        db_session.commit()
+
+        response = client.patch(
+            f"/api/marketplace/listings/{listing['id']}",
+            json=change,
+            headers=headers_for(company),
+        )
+
+        assert response.status_code == 200
+        ((field, value),) = change.items()
+        assert fake.listings[listing["remote_listing_id"]][field] == str(value)
+
+    @pytest.mark.parametrize("quantity", [-5, 0, 0.0001, 1e15])
+    def test_order_refuses_out_of_range_quantity(self, client, db_session, fake, quantity):
+        company, product = self._seller(client, db_session)
+        listing = client.post(
+            "/api/marketplace/listings",
+            json={"product_id": product.id, "asking_price": 125},
+            headers=headers_for(company),
+        ).json()
+        buyer = make_company(db_session, name="BuyerCo", gst=GST_B)
+        client.post(
+            "/api/marketplace/connection",
+            json={"base_url": "http://marketplace.test"},
+            headers=headers_for(buyer),
+        )
+
+        response = client.post(
+            "/api/marketplace/orders",
+            json={"listing_id": listing["remote_listing_id"], "quantity": quantity},
+            headers=headers_for(buyer),
+        )
+
+        assert response.status_code == 422
+        assert self._fields(response) == {"quantity"}
+        assert fake.orders == {}
+
+    @pytest.mark.parametrize("amount", [-1, 1e15])
+    def test_connection_refuses_out_of_range_auto_accept_limit(
+        self, client, db_session, fake, amount
+    ):
+        company = make_company(db_session, name="Acme", gst=GST_A)
+        make_connection(db_session, company.id, auto_accept_max_amount=Decimal("5000"))
+
+        response = client.patch(
+            "/api/marketplace/connection",
+            json={"auto_accept_max_amount": amount},
+            headers=headers_for(company),
+        )
+
+        assert response.status_code == 422
+        assert self._fields(response) == {"auto_accept_max_amount"}
+        db_session.expire_all()
+        assert db_session.query(MarketplaceConnection).one().auto_accept_max_amount == 5000
+
 
 class TestCompanyScoping:
     def test_two_companies_never_see_each_others_marketplace_rows(

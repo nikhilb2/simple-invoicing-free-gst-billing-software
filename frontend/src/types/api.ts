@@ -246,10 +246,35 @@ export type InvoiceDesign = 'standard' | 'modern' | 'classic';
 export type InvoiceAccent = 'blue' | 'maroon' | 'green' | 'orange' | 'purple' | 'black';
 export type InvoiceLogoPosition = 'left' | 'centre';
 
+// Highlight styles and the bill's font for Modern and Classic (#1307 PR 2).
+// Every value is optional: null = as the design prints it.
+export type InvoiceTextColour = 'black' | 'grey' | 'design' | 'red' | 'green' | 'blue';
+export type InvoiceTextPart = 'serials' | 'description' | 'item_name';
+export type InvoiceFont = 'sans' | 'serif';
+export type InvoiceDescriptionSize = 'same' | 'smaller';
+
+export type InvoicePartStyle = {
+  bold: boolean | null;
+  italic: boolean | null;
+  colour: InvoiceTextColour | null;
+  /** The description only. */
+  underline?: boolean | null;
+  /** The description only. */
+  size?: InvoiceDescriptionSize | null;
+};
+
+export type InvoiceTextStyles = {
+  serials: InvoicePartStyle;
+  description: InvoicePartStyle;
+  item_name: InvoicePartStyle;
+  font: InvoiceFont | null;
+};
+
 export type InvoiceDesignChoice = {
   invoice_design: InvoiceDesign;
   invoice_accent: InvoiceAccent;
   invoice_logo_position: InvoiceLogoPosition;
+  invoice_text_styles: InvoiceTextStyles;
 };
 
 export type CompanyProfile = {
@@ -284,10 +309,21 @@ export type CompanyProfile = {
   invoice_design: InvoiceDesign;
   invoice_accent: InvoiceAccent;
   invoice_logo_position: InvoiceLogoPosition;
+  /** Optional: an older server doesn't send it. */
+  invoice_text_styles?: Partial<InvoiceTextStyles> | null;
   // TDS (#768, #770)
   enable_purchase_tds?: boolean;
   /** Optional TCS on sales invoices (#769). Off by default. */
   enable_tcs?: boolean;
+  /** Pick a sales person on sales bills (#1456, #1483). Off by default. */
+  enable_sales_persons?: boolean;
+};
+
+/** Who made a sale (#1456): a name, not a login. Never deleted; removed ones are inactive. */
+export type SalesPerson = {
+  id: number;
+  name: string;
+  is_active: boolean;
 };
 
 export type EwayBillSettings = {
@@ -342,6 +378,7 @@ export type CompanyProfileUpdate = {
   // TDS (#768, #770)
   enable_purchase_tds?: boolean;
   enable_tcs?: boolean;
+  enable_sales_persons?: boolean;
 };
 
 export type CompanyAccountType = 'bank' | 'cash';
@@ -470,6 +507,9 @@ export type Invoice = {
   repeat_until?: string | null;
   /** When the next bill is due. Null: the bill does not repeat. */
   repeat_next_date?: string | null;
+  /** Who made the sale (#1456). The name is read live, so a rename shows on every bill. */
+  sales_person_id?: number | null;
+  sales_person_name?: string | null;
 };
 
 /** A bill that repeats every month (#1225). No next date: the series has ended. */
@@ -572,7 +612,10 @@ export type Quotation = {
   ledger_name: string | null;
   ledger_address: string | null;
   ledger_gst: string | null;
+  /** The phone as it was when the document was saved: what the PDF prints. */
   ledger_phone: string | null;
+  /** The customer as saved today. Share uses its phone, not ledger_phone (#1474). */
+  ledger: Ledger | null;
   company_name: string | null;
   company_gst: string | null;
   company_currency_code: string | null;
@@ -632,7 +675,7 @@ export type QuotationFields = {
   tcs_section_id?: number | null;
   tcs_rate?: number | null;
   tcs_amount?: number | null;
-  items: Omit<InvoiceItemInput, 'serial_numbers'>[];
+  items: Omit<InvoiceItemInput, 'serial_numbers' | 'gst_rate'>[];
 };
 
 export type QuotationCreate = QuotationFields & { document_type: QuotationDocumentType };
@@ -665,6 +708,8 @@ export type QuotationConversionDraft = {
   quotation_total_amount?: number;
   /** The quotation's own bill discount; the invoice's is lower when it was above the subtotal. */
   quotation_discount_value?: number | null;
+  /** The quotation's tax was IGST rather than CGST + SGST, from the GSTINs it was written with (#1463). */
+  quotation_interstate_supply?: boolean;
 };
 
 export type DeliveryChallanStatus = 'open' | 'invoiced' | 'cancelled';
@@ -788,6 +833,8 @@ export type InvoiceItemInput = {
   discount_type?: 'percentage' | 'net' | null;
   discount_value?: number | null;
   serial_numbers?: string[];
+  /** Sent on an edit only: the rate the line is priced at on the screen (#1390). Left out, the server decides. */
+  gst_rate?: number | null;
 };
 
 export type CreditNoteItem = {
@@ -906,6 +953,8 @@ export type InvoiceCreate = {
   repeat?: { day: number; until: string | null } | null;
   /** Create only: the due bill this one is made from; its repeat moves to the new bill. */
   repeat_from_invoice_id?: number | null;
+  /** Sales bills only (#1456). On an edit, left out keeps the stored one and null clears it. */
+  sales_person_id?: number | null;
   items: InvoiceItemInput[];
 };
 
@@ -1363,6 +1412,10 @@ export type BOMComponent = {
   component_price: number;
   component_unit: string;
   component_allow_decimal: boolean;
+  /** Stock on hand now; 0 when the part has no stock record. */
+  component_stock: number;
+  /** False for parts that don't keep stock: production skips them. */
+  component_maintain_inventory: boolean;
 };
 
 export type BOMCreate = {

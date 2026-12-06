@@ -21,6 +21,7 @@ from src.api.routes import tax_withholding as tax_withholding_routes
 from src.api.routes import tds as tds_routes
 from src.api.routes import tcs_reports as tcs_reports_routes
 from src.api.routes import support as support_routes
+from src.api.routes import sales_persons as sales_persons_routes
 from src.services.inventory_service import InsufficientStockError
 from src.core.analytics import (
     bind_request,
@@ -334,6 +335,7 @@ app.include_router(tax_withholding_routes.router, prefix="/api", tags=["tax-with
 app.include_router(tds_routes.router, prefix="/api/tds", tags=["tds"])
 app.include_router(tcs_reports_routes.router, prefix="/api/reports/tcs-collected", tags=["reports"])
 app.include_router(company_accounts_routes.router, prefix="/api/company-accounts", tags=["company-accounts"])
+app.include_router(sales_persons_routes.router, prefix="/api/sales-persons", tags=["sales-persons"])
 app.include_router(payments.router, prefix="/api/payments", tags=["payments"])
 app.include_router(smtp.router, prefix="/api/smtp-configs", tags=["smtp"])
 app.include_router(email_routes.router, prefix="/api/email", tags=["email"])

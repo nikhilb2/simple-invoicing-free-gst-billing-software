@@ -73,16 +73,31 @@ export function showBillTypeRow({
 
 export type VoucherTypeOption = { value: string; label: string };
 
+/** Remember this entry context after the composer consumes the URL params. */
+export function opensQuotationComposer(params: Pick<URLSearchParams, 'get' | 'has'>): boolean {
+  return params.get('new') === 'quotation' || params.get('new') === 'proforma' || params.has('edit_quotation');
+}
+
+export function voucherTypeLabel({ openedAsQuote = false }: {
+  openedAsQuote?: boolean;
+  afterChange?: boolean;
+}): string {
+  return openedAsQuote ? 'Document type' : 'Bill type';
+}
+
 /**
- * Options of the composer's type dropdown. After "Change" on a first run (#1145)
+ * A composer opened as a quotation keeps only the two offer types, including
+ * when editing. After "Change" on a first run (#1145)
  * only bills and offers are listed, with "Sales invoice" to match the row it
  * replaces. Otherwise today's list: Quotation and proforma only when making a
  * new document (`allowOffers`).
  */
 export function voucherTypeOptions({
+  openedAsQuote = false,
   firstRunChange,
   allowOffers = true,
 }: {
+  openedAsQuote?: boolean;
   firstRunChange: boolean;
   allowOffers?: boolean;
 }): VoucherTypeOption[] {
@@ -90,6 +105,7 @@ export function voucherTypeOptions({
     { value: 'quotation', label: 'Quotation' },
     { value: 'proforma', label: 'Proforma invoice' },
   ];
+  if (openedAsQuote) return offers;
   if (firstRunChange) {
     return [{ value: 'sales', label: 'Sales invoice' }, { value: 'purchase', label: 'Purchase' }, ...offers];
   }

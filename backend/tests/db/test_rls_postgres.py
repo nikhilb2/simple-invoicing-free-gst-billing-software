@@ -104,7 +104,10 @@ def _seed_tenant(client, act_as, user, name: str, sku: str) -> dict:
     company = iso._create_company(client, name)
     ledger = iso._create_ledger(client, f"{name} Customer")
     product = iso._create_product(client, sku)
-    invoice = iso._create_invoice(client, ledger, product)
+    seller = iso._ok(client.post("/api/sales-persons/", json={"name": f"{name} Seller"}))
+    invoice = iso._ok(client.post("/api/invoices/", json={
+        **iso._invoice_payload(ledger, product), "sales_person_id": seller["id"],
+    }))
     payment = iso._ok(client.post("/api/payments/", json={
         "ledger_id": ledger,
         "voucher_type": "receipt",
@@ -175,7 +178,7 @@ BUSINESS_TABLES = [
     "invoices", "invoice_items", "buyers", "products", "inventory", "payments",
     "payment_invoice_allocations", "credit_notes", "credit_note_items",
     "credit_note_invoice_refs", "financial_years", "invoice_series", "share_links",
-    "eway_bill_transporters",
+    "eway_bill_transporters", "sales_persons",
     "quotations", "quotation_items",
     "delivery_challans", "delivery_challan_items",
 ]
@@ -215,6 +218,26 @@ def test_select_star_from_invoices_returns_only_a(two_tenants):
     finally:
         conn.close()
     assert ids == {a["invoice"]["id"]}
+
+
+def test_sales_persons_and_their_names_on_bills_are_only_a(two_tenants):
+    db, a, b = two_tenants
+    conn = _as_app(db, a["company"])
+    try:
+        names = {row.name for row in conn.execute(text("SELECT name FROM sales_persons"))}
+        on_bills = conn.execute(text(
+            "SELECT i.id, s.name FROM invoices i JOIN sales_persons s ON s.id = i.sales_person_id"
+        )).all()
+        # B's person is not even updatable by id.
+        b_person = _owner_count(db, "SELECT id FROM sales_persons WHERE company_id = :b", b=b["company"])
+        changed = conn.execute(
+            text("UPDATE sales_persons SET name = 'Taken' WHERE id = :id"), {"id": b_person}
+        ).rowcount
+    finally:
+        conn.close()
+    assert names == {"Alpha Traders Seller"}
+    assert on_bills == [(a["invoice"]["id"], "Alpha Traders Seller")]
+    assert changed == 0
 
 
 def test_no_context_sees_nothing(two_tenants):

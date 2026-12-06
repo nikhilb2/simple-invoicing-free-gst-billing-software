@@ -15,6 +15,7 @@ from src.services.document_totals import resolve_discount_mode
 from src.services.financial_year import get_fy_for_date
 from src.services.gst_tax_service import india_today
 from src.services.invoice_processor import InvoiceProcessor
+from src.services.sales_persons import sales_person_for_new_bill
 
 
 def create_invoice_record(
@@ -40,6 +41,8 @@ def create_invoice_record(
         if date_fy is not None:
             fy_for_invoice = date_fy
     fy_id = fy_for_invoice.id if fy_for_invoice else None
+    # Checked before anything is written, so a refused sales person leaves no row.
+    sales_person_id = sales_person_for_new_bill(db, company.id, payload)
 
     # Every new invoice, a duplicate or a conversion included, takes the bill
     # discount before GST (#1154); asking for after GST is refused here.
@@ -49,6 +52,7 @@ def create_invoice_record(
         created_by=created_by,
         company_id=company.id,
         discount_mode=discount_mode,
+        sales_person_id=sales_person_id,
     )
     db.add(invoice)
     db.flush()

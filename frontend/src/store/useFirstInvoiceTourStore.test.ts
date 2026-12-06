@@ -25,7 +25,7 @@ import { useAuthStore } from './useAuthStore';
 
 beforeEach(() => {
   saved.length = 0;
-  useFirstInvoiceTourStore.setState({ phase: 'idle', owner: null });
+  useFirstInvoiceTourStore.setState({ phase: 'idle', owner: null, facts: null, lastStep: 1 });
 });
 
 describe('the first-invoice walkthrough can be started again', () => {
@@ -66,14 +66,24 @@ describe('lastStep', () => {
     expect(step).toBeGreaterThan(1);
     useFirstInvoiceTourStore.getState().report(null);
     expect(useFirstInvoiceTourStore.getState().lastStep).toBe(step);
+  });
+
+  it('restarts on the currently reported step', () => {
     useFirstInvoiceTourStore.getState().start();
-    expect(useFirstInvoiceTourStore.getState().lastStep).toBe(1);
+    useFirstInvoiceTourStore.getState().report({
+      ledgerCount: 1, productCount: 0, ledgerChosen: false, productChosen: false, isSales: true,
+      stockShortage: false, ledgerFormOpen: false, productFormOpen: false, stockFormOpen: false,
+    });
+    const step = useFirstInvoiceTourStore.getState().lastStep;
+    expect(step).toBe(2);
+    useFirstInvoiceTourStore.getState().start();
+    expect(useFirstInvoiceTourStore.getState().lastStep).toBe(step);
   });
 });
 
 describe('lastStep across a reload', () => {
   const facts = {
-    ledgerCount: 1, productCount: 0, ledgerChosen: false, productChosen: false, isSales: true,
+    ledgerCount: 1, productCount: 1, ledgerChosen: true, productChosen: false, isSales: true,
     stockShortage: false, ledgerFormOpen: false, productFormOpen: false, stockFormOpen: false,
   };
 
@@ -97,8 +107,29 @@ describe('lastStep across a reload', () => {
     useFirstInvoiceTourStore.getState().start();
     useFirstInvoiceTourStore.getState().report(facts);
     const step = useFirstInvoiceTourStore.getState().lastStep;
-    expect(step).toBeGreaterThan(1);
+    expect(step).toBe(3);
     expect((await reloaded()).getState()).toMatchObject({ phase: 'running', lastStep: step });
+  });
+
+  it('persists the current step when the walkthrough is restarted', () => {
+    useFirstInvoiceTourStore.getState().start();
+    useFirstInvoiceTourStore.getState().report(facts);
+    const step = useFirstInvoiceTourStore.getState().lastStep;
+    expect(step).toBe(3);
+    useFirstInvoiceTourStore.getState().start();
+    expect(JSON.parse(sessionStorage.getItem('first_invoice_tour_last_step')!)).toEqual({
+      owner: 'owner@example.invalid',
+      step,
+    });
+  });
+
+  it('starts at step 1 when facts are null', () => {
+    useFirstInvoiceTourStore.getState().start();
+    expect(useFirstInvoiceTourStore.getState().lastStep).toBe(1);
+    expect(JSON.parse(sessionStorage.getItem('first_invoice_tour_last_step')!)).toEqual({
+      owner: 'owner@example.invalid',
+      step: 1,
+    });
   });
 
   it('falls back to step 1 for another owner or a bad saved step', async () => {

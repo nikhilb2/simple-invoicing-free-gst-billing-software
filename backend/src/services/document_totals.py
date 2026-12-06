@@ -30,13 +30,34 @@ from src.services.invoice_discounts import split_by_weight
 from src.services.tcs import TcsCharge, tcs_amount_for, tcs_base
 
 
-def require_money_fits(subject: str, *amounts: Decimal) -> None:
+def _format_money_limit(currency_code: str | None = None) -> str:
+    """Format MONEY_LIMIT in the company's currency without trailing .00 (e.g. ₹10,00,00,000)."""
+    formatted = format_currency(MONEY_LIMIT, currency_code)
+    return formatted[:-3] if formatted.endswith(".00") else formatted
+
+
+def require_money_fits(
+    *amounts: Decimal,
+    item_name: str | None = None,
+    document_word: str = "bill",
+    currency_code: str | None = None,
+) -> None:
     """Check NUMERIC(10, 2) after accounting for rounding at storage."""
-    if any(abs(amount) >= Decimal(MONEY_LIMIT) - Decimal("0.005") for amount in amounts):
-        raise HTTPException(
-            status_code=400,
-            detail=f"{subject} is too large. Amounts must stay below {MONEY_LIMIT:,} after rounding.",
+    if not any(abs(amount) >= Decimal(MONEY_LIMIT) - Decimal("0.005") for amount in amounts):
+        return
+    limit = _format_money_limit(currency_code)
+    if item_name is not None:
+        detail = (
+            f'The total for "{item_name}" is too large. '
+            f"A line must stay under {limit}. Lower the quantity or price."
         )
+    else:
+        detail = (
+            f"The total of this {document_word} is too large. "
+            f"A {document_word} must stay under {limit}. "
+            f"Lower a quantity or price, or split it into two {document_word}s."
+        )
+    raise HTTPException(status_code=400, detail=detail)
 
 
 def snapshot_company_fields(document, company: CompanyProfile | None) -> None:

@@ -15,6 +15,7 @@ below pin both the rejection and that an 8-character password is accepted.
 from contextlib import contextmanager
 
 from fastapi.testclient import TestClient
+from sqlalchemy import func
 
 from app_main import app
 from src.api.deps import get_current_user
@@ -143,6 +144,31 @@ def test_duplicate_email_returns_409(client, db_session):
         db_session.query(User).filter(User.email == "new@example.com").count()
         == 1
     )
+
+
+def test_duplicate_email_in_a_different_case_returns_409(client, db_session):
+    first = _create_user(client, email="ravi@example.com")
+    assert first.status_code == 200, first.text
+
+    second = _create_user(client, email="Ravi@example.com")
+    assert second.status_code == 409, second.text
+    assert second.json()["detail"] == "User with this email already exists."
+
+    assert (
+        db_session.query(User)
+        .filter(func.lower(User.email) == "ravi@example.com")
+        .count()
+        == 1
+    )
+
+
+def test_created_user_email_is_stored_normalised(client, db_session):
+    response = _create_user(client, email="Ravi@Example.com")
+
+    assert response.status_code == 200, response.text
+    assert response.json()["email"] == "ravi@example.com"
+    stored = db_session.query(User).filter(User.email == "ravi@example.com").one()
+    assert stored.email == "ravi@example.com"
 
 
 def test_invalid_email_returns_422(client):

@@ -1,4 +1,5 @@
-import type { InvoiceAccent, InvoiceDesign, InvoiceDesignChoice, InvoiceLogoPosition } from '../types/api';
+import type { InvoiceAccent, InvoiceDesign, InvoiceDesignChoice, InvoiceLogoPosition, InvoiceTextStyles } from '../types/api';
+import { isTextStylesDirty, textStylesFromProfile, textStylesPayload } from './invoiceTextStyles';
 
 /**
  * Mirrors the backend default. Only a fallback for a response that lacks the
@@ -32,14 +33,19 @@ export function accentInfo(accent: InvoiceAccent) {
   return INVOICE_ACCENTS.find((a) => a.value === accent) ?? INVOICE_ACCENTS[0];
 }
 
-/** Reads the three fields off a company response, falling back to the defaults. */
+type DesignFields = Omit<InvoiceDesignChoice, 'invoice_text_styles'> & {
+  invoice_text_styles?: Partial<InvoiceTextStyles> | null;
+};
+
+/** Reads the design fields off a company response, falling back to the defaults. */
 export function invoiceDesignFromProfile(
-  profile: Partial<InvoiceDesignChoice> | null | undefined,
+  profile: Partial<DesignFields> | null | undefined,
 ): InvoiceDesignChoice {
   return {
     invoice_design: profile?.invoice_design ?? DEFAULT_INVOICE_DESIGN,
     invoice_accent: profile?.invoice_accent ?? DEFAULT_INVOICE_ACCENT,
     invoice_logo_position: profile?.invoice_logo_position ?? DEFAULT_INVOICE_LOGO_POSITION,
+    invoice_text_styles: textStylesFromProfile(profile?.invoice_text_styles),
   };
 }
 
@@ -48,15 +54,27 @@ export function isInvoiceDesignDirty(current: InvoiceDesignChoice, saved: Invoic
     current.invoice_design !== saved.invoice_design
     || current.invoice_accent !== saved.invoice_accent
     || current.invoice_logo_position !== saved.invoice_logo_position
+    || isTextStylesDirty(current.invoice_text_styles, saved.invoice_text_styles)
   );
 }
 
-/** Query string for the sample-bill preview and the body of the save call. */
+/** Query string for the sample-bill preview: the styles travel as one JSON value. */
 export function invoiceDesignPreviewParams(choice: InvoiceDesignChoice): Record<string, string> {
   return {
     invoice_design: choice.invoice_design,
     invoice_accent: choice.invoice_accent,
     invoice_logo_position: choice.invoice_logo_position,
+    invoice_text_styles: JSON.stringify(textStylesPayload(choice.invoice_text_styles)),
+  };
+}
+
+/** Body of PUT /company/invoice-design: the design and only the chosen styles. */
+export function invoiceDesignSaveBody(choice: InvoiceDesignChoice) {
+  return {
+    invoice_design: choice.invoice_design,
+    invoice_accent: choice.invoice_accent,
+    invoice_logo_position: choice.invoice_logo_position,
+    invoice_text_styles: textStylesPayload(choice.invoice_text_styles),
   };
 }
 

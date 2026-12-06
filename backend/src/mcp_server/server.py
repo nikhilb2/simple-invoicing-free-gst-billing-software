@@ -40,7 +40,7 @@ INSTRUCTIONS = (
     "Tools for a GST invoicing and inventory system. Start with `search` to find a record "
     "by name or number, then `fetch` its id for the full document. List tools accept "
     "`page`/`page_size` and most accept a free-text `search` filter. Every call acts on the "
-    "company this connection was authorised for unless you pass `company_id`."
+    "company this connection was approved for."
 )
 
 

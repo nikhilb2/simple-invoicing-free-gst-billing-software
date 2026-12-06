@@ -204,6 +204,20 @@ describe('visibleSettingsGroups', () => {
     expect(paths).not.toContain('/settings/email-history');
   });
 
+  it('lists Sales persons right after Company, for admins and managers only (#1483)', () => {
+    const organisation = (isAdmin: boolean, isManager: boolean) =>
+      visibleSettingsGroups(isAdmin, false, isManager).find((g) => g.id === 'organisation')?.items.map((item) => item.to) ?? [];
+    expect(organisation(true, false).slice(0, 2)).toEqual(['/settings/company', '/settings/sales-persons']);
+    expect(organisation(false, true).slice(0, 2)).toEqual(['/settings/company', '/settings/sales-persons']);
+    // Staff: no link (App.tsx also guards the route).
+    expect(organisation(false, false)).not.toContain('/settings/sales-persons');
+    // A manager gets no admin-only page from this.
+    expect(organisation(false, true)).not.toContain('/settings/marketplace');
+    const item = SETTINGS_GROUPS.flatMap((g) => g.items).find((entry) => entry.to === '/settings/sales-persons');
+    expect(item?.label).toBe('Sales persons');
+    expect(item?.description).toBe('Pick who made each sale and see each person’s sales.');
+  });
+
   it('marks every platform-only item admin-only too', () => {
     for (const item of SETTINGS_GROUPS.flatMap((g) => g.items)) {
       if (item.platformOnly) expect(item.adminOnly).toBe(true);
@@ -414,6 +428,27 @@ describe('delivery challans in the navigation', () => {
   });
 });
 
+describe('Sales by person (#1484)', () => {
+  const reportPaths = (salesPersonsEnabled: boolean) =>
+    visiblePrimaryNav(true, false, false, salesPersonsEnabled).flatMap((entry) =>
+      entry.kind === 'link' ? [entry.to] : entry.children.map((child) => child.to),
+    );
+
+  it('is under Reports only while the company has sales persons switched on', () => {
+    expect(reportPaths(false)).not.toContain('/reports/sales-persons');
+    expect(reportPaths(true)).toContain('/reports/sales-persons');
+    expect(pathsOf(false)).not.toContain('/reports/sales-persons');
+    expect(sectionIdForPath('/reports/sales-persons')).toBe('reports');
+    expect(resolveDocumentTitle('/reports/sales-persons')).toBe('Sales by person');
+  });
+
+  it('shows to staff too, like the Invoice Feed', () => {
+    expect(visiblePrimaryNav(false, false, false, true).flatMap((entry) =>
+      entry.kind === 'link' ? [entry.to] : entry.children.map((child) => child.to),
+    )).toContain('/reports/sales-persons');
+  });
+});
+
 describe('sectionHeaderTarget', () => {
   const sections = visiblePrimaryNav(false, false, false).filter((e) => e.kind === 'section');
 
@@ -440,5 +475,15 @@ describe('sectionHeaderTarget', () => {
     const currentSection = sectionIdForPath('/');
     expect(currentSection).not.toBe('sales');
     expect(sectionHeaderTarget(sales!, currentSection)).toBe('/invoices');
+  });
+
+  it('closes the mobile menu on header tap only for Sales', () => {
+    const byId = Object.fromEntries(sections.map((s) => [s.id, Boolean(s.closeMenuOnHeaderTap)]));
+    expect(byId).toMatchObject({
+      sales: true,
+      catalogue: false,
+      reports: false,
+      marketplace: false,
+    });
   });
 });

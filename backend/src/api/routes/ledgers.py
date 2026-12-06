@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from io import BytesIO, StringIO
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
@@ -33,7 +34,7 @@ from src.models.delivery_challan import DeliveryChallan
 from src.models.user import User, UserRole
 from src.schemas.invoice import OutstandingInvoiceOut
 from src.schemas.ledger import LedgerDeletePreviewOut, LedgerDeleteWithEntriesOut, LedgerEntryCountsOut
-from src.schemas.ledger import DayBookEntry, DayBookOut, Gstr1B2BInvoice, Gstr1CategorySummary, Gstr1DocSummary, Gstr1HsnSummaryItem, Gstr1JsonExport, Gstr1Summary, Gstr1ValidationError, Gstr1ValidationResult, LedgerCreate, LedgerOut, LedgerStatementEntry, LedgerStatementInvoiceAllocation, LedgerStatementOut, PaginatedLedgerOut, TaxLedgerEntry, TaxLedgerOut, TaxLedgerTotals, TaxLiability, TaxLiabilityBucket
+from src.schemas.ledger import DayBookEntry, DayBookOut, Gstr1B2BInvoice, Gstr1CategorySummary, Gstr1DocSummary, Gstr1HsnSummaryItem, Gstr1JsonExport, Gstr1Summary, Gstr1ValidationError, Gstr1ValidationResult, LedgerCreate, LedgerOut, LedgerStatementEntry, LedgerStatementInvoiceAllocation, LedgerStatementOut, PaginatedLedgerOut, TaxLedgerEntry, TaxLedgerOut, TaxLedgerTotals, TaxLiability, TaxLiabilityBucket, stored_opening_balance
 from src.schemas.ledger_address import LedgerAddressCreate, LedgerAddressOut, LedgerAddressUpdate
 from src.services.credit_note_reporting import get_credit_note_ledger_summary
 from src.services.ledger_deletion import delete_ledger_with_entries, ledger_has_documents, preview_ledger_deletion
@@ -153,7 +154,9 @@ def _sync_opening_balance(
   company_id: int | None = None,
 ) -> None:
   existing = _get_opening_balance_payment(db, ledger_id, company_id=company_id)
-  normalized = None if opening_balance is None or opening_balance == 0 else float(opening_balance)
+  # A value that rounds to zero in the Numeric(10, 2) column is no opening balance:
+  # 0.004 used to save a ₹0.00 voucher that blocked deleting the ledger (#1366).
+  normalized = None if opening_balance is None or stored_opening_balance(opening_balance) == 0 else float(opening_balance)
 
   if normalized is None:
     if existing is not None:
@@ -1019,6 +1022,8 @@ def get_tax_ledger(
     to_date: date | None = Query(None),
     voucher_type: str | None = Query(None, pattern="^(sales|purchase)$"),
     gst_rate: float | None = Query(None, ge=0, allow_inf_nan=False),
+    page: Annotated[int | None, Query(ge=1, le=MAX_PAGE, description="Page of entries; omit page and page_size for all.")] = None,
+    page_size: Annotated[int | None, Query(ge=1, le=500, description="Entries per page (default 50).")] = None,
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
@@ -1219,16 +1224,33 @@ def get_tax_ledger(
 
     entries.sort(key=lambda entry: (*_entry_order(entry), entry.entry_id, entry.gst_rate))
 
+    # Totals and liability always cover every entry; only the rows are paged.
+    totals = _build_tax_ledger_totals(entries)
+    liability = _build_tax_liability(entries)
+    paging: dict = {}
+    if page is not None or page_size is not None:
+        size = page_size or 50
+        current = page or 1
+        total_entries = len(entries)
+        paging = {
+            "page": current,
+            "page_size": size,
+            "total": total_entries,
+            "total_pages": (total_entries + size - 1) // size if total_entries > 0 else 1,
+        }
+        entries = entries[(current - 1) * size: current * size]
+
     return TaxLedgerOut(
         from_date=from_date,
         to_date=to_date,
         voucher_type=voucher_type,
         gst_rate=gst_rate,
         entries=entries,
-        totals=_build_tax_ledger_totals(entries),
-        liability=_build_tax_liability(entries),
+        totals=totals,
+        liability=liability,
         fy_label=fy_label,
         financial_year_id=financial_year_id,
+        **paging,
     )
 
 
@@ -2652,14 +2674,25 @@ def _zero_rate_sales(sales: list[Invoice]) -> tuple[int, float]:
 
 
 def _company_gstin_error(company_gstin: str | None) -> str | None:
-    """The company-level prerequisite shared by validation and JSON export."""
+    """The company-level prerequisite shared by validation and the JSON and CSV exports.
+
+    The app shows these with an "Open company settings" link (#1103), so they say
+    what is wrong, not where to fix it.
+    """
     if not company_gstin or not company_gstin.strip():
-        return "Company GSTIN is required to generate GSTR-1 export. Please set your company GSTIN in Settings."
+        return "Your company GSTIN is missing. GSTR-1 needs it to work out your state."
     if not GSTIN_REGEX.fullmatch(company_gstin.strip().upper()):
-        return f"Company GSTIN '{company_gstin}' is invalid. Please set a valid 15-character GSTIN in Settings."
+        return f"Your company GSTIN '{company_gstin}' is not valid. A GSTIN has 15 characters."
     if _derive_place_of_supply(company_gstin) == "00":
-        return "Cannot determine Place of Supply from company GSTIN. Please set a valid company GSTIN in Settings."
+        return "We can't tell your state from your company GSTIN. Check its first two digits."
     return None
+
+
+def _raise_for_company_gstin(company_gstin: str | None) -> None:
+    """Refuse an export the company GSTIN can't support, with a code the app reads, not text."""
+    company_error = _company_gstin_error(company_gstin)
+    if company_error:
+        raise HTTPException(status_code=400, detail={"code": "company_gstin", "message": company_error})
 
 
 def _validate_gstr1_export(
@@ -3121,9 +3154,11 @@ def gstr1_export_json(
     if period_error:
         raise HTTPException(status_code=400, detail=period_error)
 
+    company_gstin = (active_company.gst or "").strip().upper() if active_company else ""
+    _raise_for_company_gstin(company_gstin)
+
     invoices = _gstr1_invoice_query(db, from_date, to_date, company_id)
     credit_notes = _gstr1_credit_notes(db, from_date, to_date, company_id, include_expired=True)
-    company_gstin = (active_company.gst or "").strip().upper() if active_company else ""
 
     # Validate before export
     invoices_by_id = _note_invoices(db, credit_notes, company_id)
@@ -3369,16 +3404,10 @@ def gstr1_export_csv(
     if from_date > to_date:
         raise HTTPException(status_code=400, detail="from_date must be before or equal to to_date")
 
-    invoices = _gstr1_invoice_query(db, from_date, to_date, company_id)
     company_gstin = (active_company.gst or "").strip().upper() if active_company else ""
+    _raise_for_company_gstin(company_gstin)
 
-    # Validate company GSTIN
-    if not company_gstin:
-        raise HTTPException(
-            status_code=400,
-            detail="Company GSTIN is required to generate GSTR-1 CSV. Please set your company GSTIN in Settings.",
-        )
-
+    invoices = _gstr1_invoice_query(db, from_date, to_date, company_id)
     company_pos = _derive_place_of_supply(company_gstin)
 
     csv_buffer = StringIO(newline="")
@@ -3469,6 +3498,9 @@ def gstr1_export_pdf(
     def _invoice_tax(inv: Invoice) -> float:
         return float(inv.cgst_amount or 0) + float(inv.sgst_amount or 0) + float(inv.igst_amount or 0)
 
+    def _note_tax(cn: CreditNote) -> float:
+        return float(cn.cgst_amount or 0) + float(cn.sgst_amount or 0) + float(cn.igst_amount or 0)
+
     b2b_invoices = [inv for inv in sales if gstr1_section(inv, company_pos) == "B2B"]
     b2cl_invoices = [inv for inv in sales if gstr1_section(inv, company_pos) == "B2CL"]
     b2cs_all = [inv for inv in sales if gstr1_section(inv, company_pos) == "B2CS"]
@@ -3512,18 +3544,27 @@ def gstr1_export_pdf(
         </tr>
         <tr><td class="category">B2CL (large interstate, no GSTIN)</td><td>{len(b2cl_invoices)}</td>
             <td class="right">₹{sum(float(inv.taxable_amount or 0) for inv in b2cl_invoices):,.2f}</td>
-            <td colspan="4" class="right">-</td>
+            <td class="right">₹{sum(float(inv.cgst_amount or 0) for inv in b2cl_invoices):,.2f}</td>
+            <td class="right">₹{sum(float(inv.sgst_amount or 0) for inv in b2cl_invoices):,.2f}</td>
+            <td class="right">₹{sum(float(inv.igst_amount or 0) for inv in b2cl_invoices):,.2f}</td>
+            <td class="right">₹{sum(_invoice_tax(inv) for inv in b2cl_invoices):,.2f}</td>
         </tr>
         <tr><td class="category">B2CS (other sales, no GSTIN, before credit notes)</td><td>{len(b2cs_invoices)}</td>
             <td class="right">₹{sum(float(inv.taxable_amount or 0) for inv in b2cs_invoices):,.2f}</td>
-            <td colspan="4" class="right">-</td>
+            <td class="right">₹{sum(float(inv.cgst_amount or 0) for inv in b2cs_invoices):,.2f}</td>
+            <td class="right">₹{sum(float(inv.sgst_amount or 0) for inv in b2cs_invoices):,.2f}</td>
+            <td class="right">₹{sum(float(inv.igst_amount or 0) for inv in b2cs_invoices):,.2f}</td>
+            <td class="right">₹{sum(_invoice_tax(inv) for inv in b2cs_invoices):,.2f}</td>
         </tr>
         <tr><td class="category">B2C sales with no tax (filed in B2CS at rate 0)</td><td>{nil_rated_count}</td>
             <td colspan="5" class="right">-</td>
         </tr>
         <tr><td class="category">Credit notes</td><td>{len(credit_notes)}</td>
             <td class="right">₹{sum(float(cn.taxable_amount or 0) for cn in credit_notes):,.2f}</td>
-            <td colspan="4" class="right">-</td>
+            <td class="right">₹{sum(float(cn.cgst_amount or 0) for cn in credit_notes):,.2f}</td>
+            <td class="right">₹{sum(float(cn.sgst_amount or 0) for cn in credit_notes):,.2f}</td>
+            <td class="right">₹{sum(float(cn.igst_amount or 0) for cn in credit_notes):,.2f}</td>
+            <td class="right">₹{sum(_note_tax(cn) for cn in credit_notes):,.2f}</td>
         </tr>
     </tbody>
 </table>

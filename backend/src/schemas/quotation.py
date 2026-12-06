@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validat
 from src.core.document_limits import MONEY_LIMIT, QUANTITY_LIMIT
 from src.core.quantity import Quantity
 from src.schemas.invoice import InvoiceCreate, _check_tcs_amount, _check_tcs_rate, _validate_discount_value
+from src.schemas.ledger import LedgerOut
 from src.schemas.ledger_address import ShippingAddressInline
 
 DocumentType = Literal["quotation", "proforma"]
@@ -40,6 +41,14 @@ class QuotationItemCreate(BaseModel):
     description: str | None = None
     discount_type: Literal["percentage", "net"] | None = None
     discount_value: float | None = Field(default=None, lt=MONEY_LIMIT, allow_inf_nan=False)
+
+    @field_validator("product_id")
+    @classmethod
+    def _check_product_id(cls, value: int) -> int:
+        # Same as an invoice line: a product typed but never picked arrives as 0.
+        if value <= 0:
+            raise ValueError("Choose a product from the list for every line.")
+        return value
 
     @field_validator("discount_value", mode="after")
     @classmethod
@@ -161,7 +170,11 @@ class QuotationOut(BaseModel):
     ledger_name: str | None = None
     ledger_address: str | None = None
     ledger_gst: str | None = None
+    # The phone as it was when the quotation was saved: what the PDF prints.
     ledger_phone: str | None = None
+    # The customer as saved now. Share on WhatsApp uses its phone, so a changed
+    # number does not get the quote (#1474), as InvoiceOut.ledger does for invoices.
+    ledger: LedgerOut | None = None
     company_name: str | None = None
     company_gst: str | None = None
     company_currency_code: str | None = None
@@ -243,3 +256,7 @@ class QuotationConversionDraft(BaseModel):
     # discount was above the subtotal, the most it can be before GST, and a
     # 'discount_capped' warning says so.
     quotation_discount_value: float | None = None
+    # Whether the quotation's tax was IGST rather than CGST + SGST, from the GSTINs it
+    # was written with (a quotation stores no place of supply). The composer says so
+    # when a bill's place of supply, taken from the customer's last bill, changes it (#1463).
+    quotation_interstate_supply: bool = False

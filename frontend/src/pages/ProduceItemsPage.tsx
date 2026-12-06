@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import api, { getApiErrorMessage } from '../api/client';
 import type { BOMComponent, PaginatedProducts, Product, ProductionTransaction } from '../types/api';
 import StatusToasts from '../components/StatusToasts';
 import EmptyState from '../components/EmptyState';
 import { fetchBOM, fetchProductionHistory, produceBatch } from '../services/bomApi';
 import { formatDateTime } from '../utils/formatting';
+import { analyseProduceStock } from '../utils/produceStock';
+import { ProduceRequirements, ProduceShortfall } from '../components/ProduceRequirements';
 
 export default function ProduceItemsPage() {
   // Producable products list
@@ -20,6 +22,8 @@ export default function ProduceItemsPage() {
   const [quantity, setQuantity] = useState('1');
   const [notes, setNotes] = useState('');
   const [producing, setProducing] = useState(false);
+  const qtyInputRef = useRef<HTMLInputElement | null>(null);
+  const focusQtyAfterProduceRef = useRef(false);
 
   // History
   const [history, setHistory] = useState<ProductionTransaction[]>([]);
@@ -34,6 +38,13 @@ export default function ProduceItemsPage() {
 
   // Product name lookup for history
   const [productNameMap, setProductNameMap] = useState<Record<number, string>>({});
+
+  useEffect(() => {
+    if (focusQtyAfterProduceRef.current && quantity === '') {
+      focusQtyAfterProduceRef.current = false;
+      qtyInputRef.current?.focus();
+    }
+  }, [quantity]);
 
   useEffect(() => {
     void loadProducableProducts();
@@ -93,6 +104,8 @@ export default function ProduceItemsPage() {
         quantity: qty,
         notes: notes.trim() ? notes.trim() : undefined,
       });
+      focusQtyAfterProduceRef.current = true;
+      setQuantity('');
       setNotes('');
       setSuccess(`Produced ${qty} × ${selectedProduct.name} successfully.`);
       // Refresh BOM requirements display (available qty may have changed)
@@ -122,6 +135,8 @@ export default function ProduceItemsPage() {
   }
 
   const qty = Number(quantity) || 0;
+  const analysis = analyseProduceStock(bom, qty, selectedProduct?.allow_decimal ?? false);
+  const isShort = analysis.firstShort !== null;
 
   return (
     <div className="page-grid">
@@ -190,27 +205,13 @@ export default function ProduceItemsPage() {
                       Required components {qty > 0 ? `for ${qty} unit${qty !== 1 ? 's' : ''}` : ''}
                     </p>
                     {loadingBom ? (
-                      <p style={{ color: 'var(--color-text-muted)', fontSize: '0.875rem' }}>Loading BOM…</p>
+                      <p style={{ color: 'var(--color-text-muted)', fontSize: '0.875rem' }}>Loading parts and stock…</p>
                     ) : bom.length === 0 ? (
                       <p style={{ color: 'var(--color-text-muted)', fontSize: '0.875rem' }}>
                         No BOM configured for this product. Add components via Products &amp; Stock → Configure BOM.
                       </p>
                     ) : (
-                      <div className="table-list">
-                        {bom.map((c) => (
-                          <div key={c.id} className="table-row">
-                            <div className="table-row__meta">
-                              <strong>{c.component_name}</strong>
-                              <span className="table-subtext">{c.component_sku} · {c.component_unit}</span>
-                            </div>
-                            <span style={{ fontSize: '0.875rem', color: 'var(--color-text-muted)' }}>
-                              {qty > 0
-                                ? `${(c.quantity_required * qty).toFixed(3).replace(/\.?0+$/, '')} ${c.component_unit} needed`
-                                : `${c.quantity_required} ${c.component_unit} per unit`}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
+                      <ProduceRequirements analysis={analysis} productName={selectedProduct.name} quantity={qty} />
                     )}
                   </div>
 
@@ -220,6 +221,7 @@ export default function ProduceItemsPage() {
                         <div className="field">
                           <label htmlFor="produce-qty">Quantity to produce</label>
                           <input
+                            ref={qtyInputRef}
                             id="produce-qty"
                             className="input"
                             type="number"
@@ -227,6 +229,7 @@ export default function ProduceItemsPage() {
                             step={selectedProduct.allow_decimal ? '0.001' : '1'}
                             value={quantity}
                             onChange={(e) => setQuantity(e.target.value)}
+                            placeholder="e.g. 10"
                             required
                           />
                         </div>
@@ -241,14 +244,19 @@ export default function ProduceItemsPage() {
                           />
                         </div>
                       </div>
+                      <ProduceShortfall analysis={analysis} onSetQuantity={(n) => setQuantity(String(n))} />
                       <div className="button-row">
                         <button
                           className="button button--primary"
-                          disabled={producing || bom.length === 0}
+                          disabled={producing || bom.length === 0 || qty <= 0 || isShort}
                           title="Start production run"
                           aria-label="Start production run"
                         >
-                          {producing ? 'Producing…' : `Produce ${quantity || '?'} × ${selectedProduct.name}`}
+                          {producing
+                            ? 'Producing…'
+                            : qty > 0
+                              ? `Produce ${quantity} × ${selectedProduct.name}`
+                              : `Produce ${selectedProduct.name}`}
                         </button>
                       </div>
                     </form>

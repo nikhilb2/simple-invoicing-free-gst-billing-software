@@ -921,7 +921,7 @@ export default function LedgerViewPage() {
               <p className="eyebrow">Period statement</p>
               <h2 className="nav-panel__title">Period view</h2>
             </div>
-            {statement && statement.entries.length > 0 ? (
+            {statement && (statement.entries.length > 0 || statement.opening_balance !== 0) ? (
               <button
                 type="button"
                 className="button button--secondary"
@@ -1317,6 +1317,7 @@ export default function LedgerViewPage() {
       {showInvoiceModal ? (
         <CreateInvoiceModal
           preselectedLedgerId={ledgerId}
+          preselectedLedger={ledger}
           onClose={() => setShowInvoiceModal(false)}
           onCreated={(msg, warningMsg, createdInvoice) => {
             setShowInvoiceModal(false);

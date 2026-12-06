@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { invoiceToastMessage } from '../../utils/invoiceToast';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router-dom';
+import { shouldResetQuotationEntry } from '../../utils/quotationNavigation';
 import { Boxes, Lock, Plus, Repeat, Trash2 } from 'lucide-react';
 import axios from 'axios';
 import api, { getApiErrorCode, getApiErrorMessage } from '../../api/client';
@@ -14,19 +15,34 @@ import ProductCombobox from '../../components/ProductCombobox';
 import LedgerCombobox from '../../components/LedgerCombobox';
 import TaxInclusiveToggle from '../../components/TaxInclusiveToggle';
 import { prefersReducedMotion, revealComposerSetting } from '../../utils/composerSettingTarget';
-import formatCurrency, { plural } from '../../utils/formatting';
+import formatCurrency from '../../utils/formatting';
 import { computeInvoiceTotals, computeLineTotal, gstHeads, priceColumnLabel, priceIncludesGstExample, type InvoiceTotalLine } from '../../utils/invoiceTotals';
 import { tcsLabel } from '../../utils/tcs';
 import { toIsoDate } from '../../utils/dateRanges';
 import { isInterstateSupply } from '../../utils/invoiceTax';
-import { isInterstatePlaceOfSupply, resolvePlaceOfSupply, stalePlaceOfSupplyWarning, type PlaceOfSupplyChoice } from '../../utils/gstStates';
+import { LAST_BILL_PLACE_OF_SUPPLY_HINT, conversionTaxSplitNotice, isInterstatePlaceOfSupply, showsServerTaxSplitWarning, lastPlaceOfSupplyLookups, looksUpLastPlaceOfSupply, resolvePlaceOfSupply, showsLastBillHint, stalePlaceOfSupplyWarning, type PlaceOfSupplyChoice } from '../../utils/gstStates';
 import PlaceOfSupplyField from '../../components/PlaceOfSupplyField';
 import { createDueDateFormState, formatInvoiceDateLabel, resolveDueDate, type DueDateMode } from '../../utils/invoiceDueDate.ts';
-import { readInvoiceComposerPrefs, updateInvoiceComposerPrefs } from '../../utils/invoiceComposerPrefs.ts';
+import {
+  forgetSalesPersonId,
+  readInvoiceComposerPrefs,
+  readLastSalesPersonId,
+  rememberSalesPersonId,
+  updateInvoiceComposerPrefs,
+} from '../../utils/invoiceComposerPrefs.ts';
+import { fetchSalesPersons, salesPersonQueryKeys } from '../../features/salesPersons/api';
+import {
+  canManageSalesPersons,
+  composerSalesPersonOptions,
+  noSalesPersonsHint,
+  effectiveSalesPersonId,
+  salesPersonPayload,
+  type KeptSalesPerson,
+} from '../../features/salesPersons/salesPersons';
 import { useFY } from '../../context/FYContext';
 import FYDateWarning from '../../components/FYDateWarning';
 import { useShortcuts } from '../../context/ShortcutsContext';
-import { fetchBillsDueToRepeat, fetchInvoiceById, fetchInvoiceComposerData, fetchLedgerAddresses, fetchTcsSections } from '../../features/invoices/api';
+import { fetchBillsDueToRepeat, fetchInvoiceById, fetchInvoiceComposerData, fetchLastSalesBill, fetchLedgerAddresses, fetchLedgerById, fetchTcsSections } from '../../features/invoices/api';
 import RepeatControl from './components/RepeatControl';
 import {
   DUE_CARD_ID,
@@ -52,7 +68,7 @@ import { createQuotation, fetchConversionDraft, fetchQuotationById, updateQuotat
 import { quotationQueryKeys } from '../../features/quotations/queryKeys';
 import { convertDeliveryChallan, fetchChallanConversionDraft } from '../../features/deliveryChallans/api';
 import { deliveryChallanQueryKeys } from '../../features/deliveryChallans/queryKeys';
-import { hasComposerDocumentParam, isFirstRun, showBillTypeRow, urlPicksBillType, voucherTypeOptions } from '../../utils/getStarted';
+import { activeCompanyId, hasComposerDocumentParam, isFirstRun, opensQuotationComposer, showBillTypeRow, urlPicksBillType, voucherTypeOptions } from '../../utils/getStarted';
 import { challanQuantityNotes, challanReferenceText, readChallanAlreadyInvoiced } from '../../utils/challanConversion';
 import {
   composerDocumentName,
@@ -71,7 +87,7 @@ import { invoiceQueryKeys } from '../../features/invoices/queryKeys';
 import { missingQuantity, readStockShortage } from '../../features/invoices/stockShortage';
 import { useFirstInvoiceTourStore } from '../../store/useFirstInvoiceTourStore';
 import ComposerNextStep from '../../components/ComposerNextStep';
-import { BillTypeRow, FirstCustomerHint, FirstItemButton, VoucherTypeSelect } from '../../components/ComposerFirstRun';
+import { BillTypeRow, ComposerInvoiceCount, FirstCustomerHint, FirstItemButton, VoucherTypeSelect } from '../../components/ComposerFirstRun';
 import { useCompanyHasInvoice } from '../../features/firstInvoiceTour/useCompanyHasInvoice';
 import { FIRST_INVOICE_QUERY_KEY } from '../../features/firstInvoiceTour/tourSteps';
 import { useInvoiceComposerStore } from '../../store/useInvoiceComposerStore';
@@ -89,7 +105,7 @@ import {
   initialLineDetails,
   keepLineDetailsOpen as keptLineDetailsOpen,
   lineDetailsOpen,
-  lineGstRate,
+  lineGstLabel,
   lineHasDetails,
   moreOptionsSummary,
   placeOfSupplyMode,
@@ -102,20 +118,26 @@ import { LineDetailsToggle, MORE_OPTIONS_ID, MoreOptionsToggle, PlaceOfSupplyLin
 import { FieldError, useFormFieldErrors } from '../../hooks/useFormFieldErrors';
 import { matchTypedItem, type TypedItemMatch } from '../../components/typedItemMatch';
 import { runAfterPress, pressInProgress } from './afterPointerRelease';
-import { customerProblem, keepPickedLedger, ledgersMayBePartial, matchTypedLedger, needsServerLookup, typedOverPicked, type LedgerLookup } from '../../utils/typedLedgerMatch';
+import { useSavedLedgerFetch } from '../../utils/useSavedLedgerFetch';
+import { customerProblem, keepPickedLedger, ledgersMayBePartial, matchTypedLedger, needsServerLookup, savedLedgerToFetch, withLedger, type LedgerLookup } from '../../utils/typedLedgerMatch';
 import CustomerNotice from './components/CustomerNotice';
 import { itemNotice, itemProblem, linePickedWith, lineUnpicked, nextUnsavedLineId, priceAfterAdd, recheckTypedLines, sheetPriceFromLine, type TypedItemCheck } from './typedItem';
 import TypedItemNotice from './components/TypedItemNotice';
+import BilledRateNote from './components/BilledRateNote';
+import { billedRateChange, lineAtCurrentRate, lineGstRateFor, savedLineGstRate, savedRateAfterPick, withEditGstRates } from './billedRate';
 import { createItem, lineDiscountType, type InvoiceFormItem } from './types';
 import { allowDecimalsPayload, canEditProducts } from './allowDecimals';
 import { useAuth } from '../../context/AuthContext';
 import { defaultPaymentAccountId } from '../../utils/cashBank';
 import {
   billDiscountProblem,
+  billTotalProblem,
   checkProblem,
   composerSubmitReason,
   discountProblem,
   fieldProblemMessage,
+  formatMoneyLimit,
+  lineAmountProblem,
   priceProblem,
   quantityProblem,
   type ComposerProblem,
@@ -184,6 +206,10 @@ export default function InvoicesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   /* First run (#1134): read once at mount, because ?new= is removed from the URL once applied. */
   const [urlPicksDocument] = useState(() => hasComposerDocumentParam(searchParams));
+  const [openedAsQuote, setOpenedAsQuote] = useState(() => opensQuotationComposer(searchParams));
+  const location = useLocation();
+  const navigationType = useNavigationType();
+  const previousLocationKey = useRef(location.key);
   /* Copied and repeated bills (#1242) keep the Bill type row; other document params show the dropdown. */
   const [urlPicksType] = useState(() => urlPicksBillType(searchParams));
   const [billTypeChanged, setBillTypeChanged] = useState(false);
@@ -237,6 +263,12 @@ export default function InvoicesPage() {
   /** The document being edited, duplicated or converted already carries TCS, so the block stays even if the company setting is off. */
   const [tcsHadSaved, setTcsHadSaved] = useState(false);
   const [tcsNotice, setTcsNotice] = useState('');
+  /* Sales person (#1483), sales bills only, while the company has it on. A new bill
+     starts at the person last picked on a saved new bill (per company, this device);
+     an edit shows the bill's own, kept even when that person was removed. */
+  const [salesPersonCompanyId] = useState(activeCompanyId);
+  const [salesPersonPick, setSalesPersonPick] = useState(() => String(readLastSalesPersonId(salesPersonCompanyId) ?? ''));
+  const [keptSalesPerson, setKeptSalesPerson] = useState<KeptSalesPerson>(null);
   const [referenceNotes, setReferenceNotes] = useState('');
   const [paymentMode, setPaymentMode] = useState('cash');
   const [paymentReference, setPaymentReference] = useState('');
@@ -246,6 +278,19 @@ export default function InvoicesPage() {
   const [placeOfSupplyChoice, setPlaceOfSupplyChoice] = useState<PlaceOfSupplyChoice | null>(null);
   // What the invoice being edited or duplicated was saved with.
   const [savedPlaceOfSupply, setSavedPlaceOfSupply] = useState<PlaceOfSupplyChoice | null>(null);
+  /* The place of supply taken from the customer's last sales bill (#1463), for a
+     customer with no GSTIN. It is set as placeOfSupplyChoice too; this copy says
+     where it came from, so the hint shows until the user picks a state. */
+  const [lastBillPlace, setLastBillPlace] = useState<PlaceOfSupplyChoice | null>(null);
+  /* The same place as the lookup found it, which a hand pick leaves: a converted
+     quotation's notice that its tax heads changed stays until the bill is saved,
+     or until the place of supply is set back to the shop's own state. */
+  const [lastBillFound, setLastBillFound] = useState<PlaceOfSupplyChoice | null>(null);
+  const lastPlaceLookupsRef = useRef(lastPlaceOfSupplyLookups());
+  const placeOfSupplyChoiceRef = useRef(placeOfSupplyChoice);
+  useEffect(() => {
+    placeOfSupplyChoiceRef.current = placeOfSupplyChoice;
+  }, [placeOfSupplyChoice]);
   const [dueDateMode, setDueDateMode] = useState<DueDateMode>(initialPrefs.dueDateMode);
   const [dueDate, setDueDate] = useState('');
   const [dueDateDays, setDueDateDays] = useState(initialPrefs.dueDateDays);
@@ -270,6 +315,7 @@ export default function InvoicesPage() {
   /** Tracked lines a submit attempt found empty, so the block is stated where
    *  the fix is rather than in a toast at the top of the page. */
   const [serialBlockIds, setSerialBlockIds] = useState<number[]>([]);
+  const [billTotalBlocked, setBillTotalBlocked] = useState(false);
   const [scanTargetItemId, setScanTargetItemId] = useState<number | null>(null);
   const [editingInvoiceId, setEditingInvoiceId] = useState<number | null>(null);
   const [editingInvoiceNumber, setEditingInvoiceNumber] = useState<string | null>(null);
@@ -497,6 +543,15 @@ export default function InvoicesPage() {
     return () => { cancelled = true; };
   }, [selectedLedgerId]);
 
+  /* A quotation opened to edit or convert names its customer by id. When the customer is past the
+     first page of ledgers the composer loads, fetch that one and add it to the list, so the box,
+     the place of supply and the tax work as for a customer picked by search (#1486). */
+  const openedQuotation = editingQuotation !== null || conversion !== null;
+  const missingLedgerId = openedQuotation
+    ? savedLedgerToFetch(Boolean(composerQuery.data), [...(composerQuery.data?.ledgers ?? []), ...ledgers], selectedLedgerId)
+    : null;
+  useSavedLedgerFetch(missingLedgerId, fetchLedgerById, (ledger) => setLedgers((current) => withLedger(current, ledger)));
+
   // Reset shipping selection when ledger changes
   useEffect(() => {
     const pending = pendingShippingRef.current;
@@ -544,8 +599,9 @@ export default function InvoicesPage() {
   useEffect(() => {
     const documentType = searchParams.get('new');
     if (documentType !== 'quotation' && documentType !== 'proforma') return;
+    setOpenedAsQuote(true);
     changeVoucherType(documentType);
-    setSearchParams((prev) => { prev.delete('new'); return prev; }, { replace: true });
+    setSearchParams((prev) => { prev.delete('new'); return prev; }, { replace: true, state: { keepQuoteEntry: true } });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
 
@@ -607,6 +663,35 @@ export default function InvoicesPage() {
     placeOfSupply,
     selectedLedger?.gst,
   );
+  const lastPlaceLookupWanted = looksUpLastPlaceOfSupply({
+    voucherType,
+    editing: editingInvoiceId !== null || editingQuotation !== null,
+    companyGst: company?.gst,
+    ledgerId: selectedLedgerId,
+    ledgerGst: selectedLedger ? (selectedLedger.gst ?? null) : undefined,
+    choice: placeOfSupplyChoice,
+  });
+  /* A customer with no GSTIN starts at the place of supply of their last sales
+     bill (#1463). A change of customer, or anything that sets the place of
+     supply first, cancels a lookup still running; a failed one changes nothing. */
+  useEffect(() => {
+    const lookups = lastPlaceLookupsRef.current;
+    if (!lastPlaceLookupWanted) return undefined;
+    void lookups.run({
+      ledgerId: selectedLedgerId,
+      companyGst: company?.gst,
+      fetchBills: fetchLastSalesBill,
+      currentChoice: () => placeOfSupplyChoiceRef.current,
+      apply: (choice) => {
+        /* Against the state as queued, not the ref: an edit, duplicate or challan
+           loader may have set a place of supply that no effect has copied yet. */
+        setPlaceOfSupplyChoice((cur) => (cur && cur.ledgerId === choice.ledgerId ? cur : choice));
+        setLastBillPlace(choice);
+        setLastBillFound(choice);
+      },
+    });
+    return () => lookups.cancel();
+  }, [lastPlaceLookupWanted, selectedLedgerId, company?.gst]);
   const composerInterstateSupply = voucherType === 'sales' && placeOfSupply
     ? isInterstatePlaceOfSupply(placeOfSupply, company?.gst)
     : isInterstateSupply(company?.gst, selectedLedger?.gst);
@@ -615,7 +700,7 @@ export default function InvoicesPage() {
   const firstProduct = products.find((p) => p.id === Number(firstItem?.productId));
   const firstLineGstExample = priceIncludesGstExample({
     unitPrice: firstItem?.unit_price ? Number(firstItem.unit_price) : (firstProduct?.price || 0),
-    gstRate: firstProduct?.gst_rate || 0,
+    gstRate: firstItem ? lineGstRateFor(firstItem, firstProduct) : 0,
     taxInclusive,
     interstateSupply: composerInterstateSupply,
     format: (value) => formatCurrency(value, activeCurrencyCode),
@@ -629,13 +714,27 @@ export default function InvoicesPage() {
     return [{
       quantity,
       unitPrice: item.unit_price ? Number(item.unit_price) : product.price || 0,
-      gstRate: product.gst_rate || 0,
+      /* An old line of a bill being edited keeps its billed rate (#1390). */
+      gstRate: lineGstRateFor(item, product),
       discountType: item.discount_type,
       // A discount that can't be saved is left out, so no line is capped at 0 or goes negative (#1277).
       discountValue: lineFieldProblem(item, 'discount') ? undefined : Number(item.discount_value),
     }];
   });
   const tcsVisible = (voucherType === 'sales' || isQuote) && Boolean(company?.enable_tcs || tcsHadSaved);
+  const salesPersonsOn = Boolean(company?.enable_sales_persons);
+  const salesPersonShown = salesPersonsOn && voucherType === 'sales';
+  const salesPersonsQuery = useQuery({
+    queryKey: salesPersonQueryKeys.list(false),
+    queryFn: () => fetchSalesPersons(false),
+    enabled: salesPersonsOn,
+  });
+  const salesPersonOptions = composerSalesPersonOptions(salesPersonsQuery.data, keptSalesPerson);
+  const salesPersonValue = effectiveSalesPersonId(salesPersonPick, salesPersonOptions);
+  /* Turned off: forget the remembered person, so off and on again starts at None. */
+  useEffect(() => {
+    if (company && !company.enable_sales_persons) forgetSalesPersonId(salesPersonCompanyId);
+  }, [company, salesPersonCompanyId]);
   const { data: tcsSections } = useQuery({
     queryKey: ['tcs-sections', invoiceDate],
     queryFn: () => fetchTcsSections(invoiceDate),
@@ -664,6 +763,7 @@ export default function InvoicesPage() {
     ? billDiscountProblem(invoiceDiscountValue, invoiceDiscountType, discountMode === 'before_tax' ? billSubtotal : Number.POSITIVE_INFINITY)
     : null;
   const billSubtotalText = formatCurrency(billSubtotal, activeCurrencyCode);
+  const moneyLimitText = formatMoneyLimit(activeCurrencyCode);
   // While the value can't be used, every row is worked out without it, so none goes negative.
   const totals = billProblem
     ? computeInvoiceTotals(totalLines, { ...totalsOptions, discountMode })
@@ -795,6 +895,12 @@ export default function InvoicesPage() {
     setItems((current) => (current.length === 1 ? current : current.filter((item) => item.id !== id)));
   }
 
+  /** "Use 18%" (#1390): the line is priced at its item's rate today. Focus stays on the line, in its Qty. */
+  function applyCurrentRate(itemId: number) {
+    setItems((current) => current.map((item) => (item.id === itemId ? lineAtCurrentRate(item) : item)));
+    document.getElementById(`invoice-quantity-${itemId}`)?.focus();
+  }
+
   function updateItem(id: number, key: 'productId' | 'quantity' | 'unit_price' | 'description' | 'discount_type' | 'discount_value', value: string) {
     setItems((current) => current.map((item) => (item.id === id ? { ...item, [key]: value, autoFilled: false } : item)));
   }
@@ -841,6 +947,7 @@ export default function InvoicesPage() {
    */
   function pickLineProduct(itemId: number, product: Product, byPage = false) {
     setItems((current) => current.map((item) => (item.id === itemId
+      /* Another item is priced at its own rate today; the same item keeps the billed rate (#1390). */
       ? linePickedWith(item, product, byPage)
       : item)));
     forgetItemCheck(itemId);
@@ -910,8 +1017,8 @@ export default function InvoicesPage() {
   /** The text in the Customer box while no customer is picked, and what the server said about it. */
   const [customerText, setCustomerText] = useState('');
   const customerTextRef = useRef('');
-  /** The text in the Customer box when the pointer went down on a save button: the box's blur runs before the click and puts the picked name back (#1252). */
-  const customerTextAtPressRef = useRef('');
+  /** Set while the box drops its pick because the text was typed over (#1393): the id change must not wipe that text. */
+  const customerUnpickRef = useRef(false);
   const [ledgerLookup, setLedgerLookup] = useState<LedgerLookup<Ledger>>();
   const ledgerLookupsRef = useRef(new Map<string, Promise<Ledger[] | null>>());
   const [customerFocus, setCustomerFocus] = useState({ id: 0, open: false });
@@ -919,37 +1026,23 @@ export default function InvoicesPage() {
   /** The composer loads one page of 500 ledgers, so a longer list may hold a name it does not have. Until it has loaded, the list is empty, so a saved name must go to the server too. */
   const ledgersPartial = ledgersMayBePartial(Boolean(composerQuery.data), ledgers.length);
 
-  /* A customer set from outside the box (the add sheet, a saved document) leaves no typed text behind. Typing over a picked customer does not change the id, so it is not touched. */
+  /* A customer set from outside the box (the add sheet, a saved document) leaves no typed text behind. A pick dropped by typing over it keeps the text that was typed (#1393). */
   useEffect(() => {
+    if (customerUnpickRef.current) { customerUnpickRef.current = false; return; }
     customerTextRef.current = '';
     setCustomerText('');
   }, [selectedLedgerId]);
 
-  /* The note only lives from a press on a save button to the click it starts. A press that is released elsewhere, cancelled, or followed by the keyboard must not refuse a later save. */
-  useEffect(() => {
-    const press = () => { customerTextAtPressRef.current = ''; };
-    const release = (event: PointerEvent) => {
-      const bar = composerFormRef.current?.querySelector('.composer-submit');
-      const under = document.elementFromPoint(event.clientX, event.clientY);
-      if (!bar || !under || !bar.contains(under)) press();
-    };
-    const outside = (event: PointerEvent) => {
-      if (!(event.target instanceof Element) || !event.target.closest('.composer-submit button')) press();
-    };
-    document.addEventListener('pointerdown', outside, true);
-    document.addEventListener('pointerup', release, true);
-    document.addEventListener('pointercancel', press, true);
-    document.addEventListener('keydown', press, true);
-    return () => {
-      document.removeEventListener('pointerdown', outside, true);
-      document.removeEventListener('pointerup', release, true);
-      document.removeEventListener('pointercancel', press, true);
-      document.removeEventListener('keydown', press, true);
-    };
-  }, []);
-
-  function noteCustomerTextAtPress() {
-    customerTextAtPressRef.current = customerTextRef.current;
+  /**
+   * The text in the box was typed over the picked customer (#1393): nobody is
+   * picked any more, and the text is a typed name like any other (#1252). The
+   * GSTIN line, the ship-to choices and the place of supply line go with the
+   * pick. The box calls changeCustomerText with the text right after this.
+   */
+  function unpickCustomer() {
+    if (!useInvoiceComposerStore.getState().selectedLedgerId) return;
+    customerUnpickRef.current = true;
+    setSelectedLedgerId('');
   }
 
   function changeCustomerText(text: string) {
@@ -973,7 +1066,7 @@ export default function InvoicesPage() {
   }
 
   function pickCustomer(ledger: Ledger) {
-    setLedgers((current) => (current.some((entry) => entry.id === ledger.id) ? current : [...current, ledger]));
+    setLedgers((current) => withLedger(current, ledger));
     customerTextRef.current = '';
     setCustomerText('');
     setSelectedLedgerId(String(ledger.id));
@@ -984,18 +1077,32 @@ export default function InvoicesPage() {
    * exact name is picked. With a partly loaded list and no match, the server is
    * asked once first, and nothing is said about the name until it answers.
    */
-  async function checkTypedCustomer(text: string) {
+  async function checkTypedCustomer(text: string, afterPress = false) {
     const name = text.trim();
     if (!name || useInvoiceComposerStore.getState().selectedLedgerId) return;
+    const stillTyped = () => customerTextRef.current.trim() === name && !useInvoiceComposerStore.getState().selectedLedgerId;
+    /* The box was left by a press: it has ended by now, and the text may have changed since (#1373). */
+    if (afterPress && !stillTyped()) return;
     let match = matchTypedLedger(name, ledgers);
     if (needsServerLookup(match, ledgersPartial)) {
       setLedgerLookup({ name, found: null });
       const found = await lookUpLedgerName(name);
-      if (customerTextRef.current.trim() !== name || useInvoiceComposerStore.getState().selectedLedgerId) return;
-      if (found === null) { setLedgerLookup({ name, found: null, failed: true }); return; }
-      setLedgerLookup({ name, found });
-      match = matchTypedLedger(name, [...found, ...ledgers]);
+      if (!stillTyped()) return;
+      /* The answer came while a finger was down: show it once the press ends, as the item lines do (#1373). */
+      if (pressInProgress()) {
+        runAfterPress('customer', () => { if (stillTyped()) applyLedgerAnswer(name, found); });
+        return;
+      }
+      applyLedgerAnswer(name, found);
+      return;
     }
+    if (match.kind === 'exact') pickCustomer(match.ledger);
+  }
+
+  function applyLedgerAnswer(name: string, found: Ledger[] | null) {
+    if (found === null) { setLedgerLookup({ name, found: null, failed: true }); return; }
+    setLedgerLookup({ name, found });
+    const match = matchTypedLedger(name, [...found, ...ledgers]);
     if (match.kind === 'exact') pickCustomer(match.ledger);
   }
 
@@ -1051,9 +1158,35 @@ export default function InvoicesPage() {
   function lineFieldProblem(item: InvoiceFormItem, field: LineField): ComposerProblemKind | null {
     const product = findProduct(Number(item.productId));
     if (field === 'product') return lineItemProblem(item)?.kind ?? null;
-    if (field === 'quantity') return isTrackedLine(item) ? null : quantityProblem(item.quantity, Boolean(product?.allow_decimal));
+    if (field === 'quantity') {
+      if (isTrackedLine(item)) return null;
+      return quantityProblem(item.quantity, Boolean(product?.allow_decimal)) ?? lineAmountMaxProblem(item);
+    }
     if (field === 'price') return priceProblem(item.unit_price, product ? Number(product.price) : null);
     return discountProblem(item.discount_value, item.discount_type, lineAmountBeforeGst(item));
+  }
+
+  /**
+   * True when a line's total (including GST) or unit price alone reaches the
+   * server's ₹10 crore storage limit (#1518). Only checked once the line has a
+   * product and no other quantity or price problem.
+   */
+  function lineAmountMaxProblem(item: InvoiceFormItem): 'line-amount-max' | null {
+    const product = findProduct(Number(item.productId));
+    if (!product) return null;
+    if (isTrackedLine(item) ? item.serials.length === 0 : quantityProblem(item.quantity, Boolean(product.allow_decimal))) return null;
+    if (priceProblem(item.unit_price, Number(product.price))) return null;
+    const unitPrice = item.unit_price ? Number(item.unit_price) : (product.price || 0);
+    const { lineTotal } = computeLineTotal({
+      unitPrice,
+      quantity: lineQuantity(item),
+      gstRate: lineGstRateFor(item, product),
+      taxInclusive,
+      discountType: item.discount_type,
+      discountValue: discountProblem(item.discount_value, item.discount_type, lineAmountBeforeGst(item)) ? undefined : Number(item.discount_value),
+      interstateSupply: composerInterstateSupply,
+    });
+    return lineAmountProblem(lineTotal, unitPrice);
   }
 
   /**
@@ -1069,7 +1202,7 @@ export default function InvoicesPage() {
     return computeLineTotal({
       unitPrice: item.unit_price ? Number(item.unit_price) : product.price || 0,
       quantity: lineQuantity(item),
-      gstRate: product.gst_rate || 0,
+      gstRate: lineGstRateFor(item, product),
       taxInclusive,
     }).taxableAmount;
   }
@@ -1084,6 +1217,12 @@ export default function InvoicesPage() {
     return lineFieldProblem(item, field) ?? checkProblem(field);
   }
 
+  const hasLineAmountMax = items.some((item) => !isTrackedLine(item) && lineAmountMaxProblem(item) !== null);
+  const billTotalTooLarge = hasTotalsBlock && billTotalProblem(projectedTotalAmount, hasLineAmountMax) !== null;
+  useEffect(() => {
+    if (billTotalBlocked && !billTotalTooLarge) setBillTotalBlocked(false);
+  }, [billTotalBlocked, billTotalTooLarge]);
+
   /* Every reason the last save was refused that still holds, in one list
      (#1100). It is worked out from the state on each render, so fixing a field
      moves the strip on to the next problem, and the strip goes with the last. */
@@ -1093,7 +1232,9 @@ export default function InvoicesPage() {
       ? { kind: 'customer-unsaved', name: customerIssue.name }
       : customerIssue?.kind === 'customer-ambiguous'
         ? { kind: 'customer-ambiguous', name: customerIssue.name, count: customerIssue.count }
-        : { kind: 'customer' });
+        : customerIssue?.kind === 'customer-lookup-failed'
+          ? { kind: 'customer-lookup-failed', name: customerIssue.name }
+          : { kind: 'customer' });
   }
   items.forEach((item, index) => {
     LINE_FIELDS.forEach((field) => {
@@ -1107,6 +1248,7 @@ export default function InvoicesPage() {
           lineAmount: kind === 'discount-line' ? lineAmountText(item) : undefined,
           name: typed && 'name' in typed ? typed.name : undefined,
           count: typed?.kind === 'item-ambiguous' ? typed.count : undefined,
+          moneyLimit: kind === 'line-amount-max' ? moneyLimitText : undefined,
         });
       }
     });
@@ -1115,6 +1257,13 @@ export default function InvoicesPage() {
     }
   });
   if (fieldErrors.errors[BILL_DISCOUNT_ID] && billProblem) submitProblems.push({ kind: billProblem, subtotal: billSubtotalText });
+  if (billTotalBlocked && billTotalTooLarge) {
+    submitProblems.push({
+      kind: 'bill-total-max',
+      moneyLimit: moneyLimitText,
+      documentWord: isQuote ? 'quotation' : 'bill',
+    });
+  }
   const submitReason = composerSubmitReason(submitProblems, counterparty.noun);
 
   /**
@@ -1248,7 +1397,7 @@ export default function InvoicesPage() {
       itemId = current[emptyIndex].id;
       /* The line keeps its quantity, discount and note. Its price is the sheet's, except on a purchase, where the typed price is the cost and stays. */
       commitItems(current.map((item, index) => (index === emptyIndex
-        ? { ...item, productId: String(product.id), unit_price: priceAfterAdd(item.unit_price, product.price, isSaleLike, Boolean(item.productId)), typedName: '', autoFilled: false, droppedPick: undefined }
+        ? { ...item, productId: String(product.id), unit_price: priceAfterAdd(item.unit_price, product.price, isSaleLike, Boolean(item.productId)), typedName: '', autoFilled: false, droppedPick: undefined, savedGstRate: savedRateAfterPick(item, product.id) }
         : item)));
     } else {
       itemId = lineForProduct(product).item.id;
@@ -1453,6 +1602,8 @@ export default function InvoicesPage() {
     setTcsForm(EMPTY_TCS_FORM);
     setTcsHadSaved(false);
     setTcsNotice('');
+    setSalesPersonPick(String(readLastSalesPersonId(salesPersonCompanyId) ?? ''));
+    setKeptSalesPerson(null);
     setStockShortage(null);
     setPaymentMode('cash');
     setPaymentReference('');
@@ -1462,12 +1613,16 @@ export default function InvoicesPage() {
     setItems(itemsRef.current);
     setNextItemId(2);
     setSerialBlockIds([]);
+    setBillTotalBlocked(false);
     setScanTargetItemId(null);
     scanTargetRef.current = null;
     setPickerItemId(null);
     setInvoiceDate(toIsoDate(new Date()));
     setPlaceOfSupplyChoice(null);
     setSavedPlaceOfSupply(null);
+    setLastBillPlace(null);
+    setLastBillFound(null);
+    lastPlaceLookupsRef.current.cancel();
     setDueDateMode(prefs.dueDateMode);
     setDueDate('');
     setDueDateDays(prefs.dueDateDays);
@@ -1546,6 +1701,7 @@ export default function InvoicesPage() {
   }
 
   function startEditingQuotation(quotation: Quotation) {
+    setOpenedAsQuote(true);
     setError('');
     setSuccess('');
     setEditingInvoiceId(null);
@@ -1562,6 +1718,7 @@ export default function InvoicesPage() {
     setTcsForm(tcsFormFromDocument(quotation));
     setTcsHadSaved(quotation.tcs_section_id != null);
     setTcsNotice('');
+    setKeptSalesPerson(null);
     loadBillDiscount(quotation, { editing: true });
     setInvoiceDate(quotation.quotation_date);
     setValidUntil(quotation.valid_until ?? '');
@@ -1604,6 +1761,9 @@ export default function InvoicesPage() {
     // The invoice is new: TCS shows and is sent only while the company has TCS on.
     setTcsHadSaved(false);
     setTcsNotice('');
+    // A new bill: the box starts at the remembered sales person.
+    setSalesPersonPick(String(readLastSalesPersonId(salesPersonCompanyId) ?? ''));
+    setKeptSalesPerson(null);
     loadBillDiscount(
       { ...invoice, discount_mode: draft.quotation_discount_mode ?? 'after_tax' },
       {
@@ -1654,6 +1814,8 @@ export default function InvoicesPage() {
     setTcsForm(tcsFormFromDocument(invoice));
     setTcsHadSaved(false);
     setTcsNotice('');
+    setSalesPersonPick(String(readLastSalesPersonId(salesPersonCompanyId) ?? ''));
+    setKeptSalesPerson(null);
     loadBillDiscount({ ...invoice, discount_mode: 'before_tax' }, { editing: false });
     const dates = conversionDateDefaults(readInvoiceComposerPrefs());
     setInvoiceDate(dates.invoiceDate);
@@ -1684,7 +1846,7 @@ export default function InvoicesPage() {
   /** Leave a quotation or challan edit or a conversion: the URL is what would bring it back. */
   function clearQuotationParams() {
     if (['edit_quotation', 'from_quotation', 'from_challan'].some((key) => searchParams.has(key))) {
-      setSearchParams((prev) => { prev.delete('edit_quotation'); prev.delete('from_quotation'); prev.delete('from_challan'); return prev; }, { replace: true });
+      setSearchParams((prev) => { prev.delete('edit_quotation'); prev.delete('from_quotation'); prev.delete('from_challan'); return prev; }, { replace: true, state: { keepQuoteEntry: true } });
     }
   }
 
@@ -1739,6 +1901,9 @@ export default function InvoicesPage() {
       return;
     }
 
+    // A history POP can reuse a composer opened as a quotation. The saved
+    // invoice owns its type and must never inherit the offer-only selector.
+    setOpenedAsQuote(false);
     setError('');
     setSuccess('');
     setEditingInvoiceId(invoice.id);
@@ -1755,6 +1920,11 @@ export default function InvoicesPage() {
     setTcsForm(tcsFormFromDocument(invoice));
     setTcsHadSaved(invoice.tcs_section_id != null);
     setTcsNotice('');
+    // The bill's own sales person, never the remembered one; a removed one stays picked.
+    setSalesPersonPick(invoice.sales_person_id ? String(invoice.sales_person_id) : '');
+    setKeptSalesPerson(invoice.sales_person_id && invoice.sales_person_name
+      ? { id: invoice.sales_person_id, name: invoice.sales_person_name }
+      : null);
     loadBillDiscount(invoice, { editing: true });
     setSelectedLedgerId(String(invoice.ledger_id));
     setPlaceOfSupplyChoice(invoice.place_of_supply ? { ledgerId: String(invoice.ledger_id), code: invoice.place_of_supply } : null);
@@ -1781,6 +1951,8 @@ export default function InvoicesPage() {
       discount_value: line.discount_value != null ? String(line.discount_value) : '',
       serials: line.serial_numbers ?? [],
       autoFilled: false,
+      /* A saved bill is a tax record: each line keeps the rate it was billed at (#1390). */
+      savedGstRate: savedLineGstRate(line.gst_rate, invoice.voucher_type),
     }));
 
     itemsRef.current = nextItems;
@@ -1813,6 +1985,7 @@ export default function InvoicesPage() {
       return false;
     }
 
+    setOpenedAsQuote(false);
     setError('');
     // A bill made from a series says so in its own notice that stays (#1225), not a toast.
     setSuccess(announce ? 'Invoice data loaded. Review and click Create Invoice to save.' : '');
@@ -1832,6 +2005,9 @@ export default function InvoicesPage() {
     // A duplicate is a new invoice: it carries TCS only while the company has TCS on.
     setTcsHadSaved(false);
     setTcsNotice('');
+    // The copy keeps the bill's sales person while they are active; otherwise None.
+    setSalesPersonPick(invoice.voucher_type === 'sales' && invoice.sales_person_id ? String(invoice.sales_person_id) : '');
+    setKeptSalesPerson(null);
     // Before GST an old flat discount above the subtotal comes down to it, as the server's copy does.
     loadBillDiscount(
       { ...invoice, discount_value: copiedDiscountValue(invoice) },
@@ -1912,31 +2088,28 @@ export default function InvoicesPage() {
 
   async function handleSubmitInvoice(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    /* Read before any await below: React clears currentTarget once the event is handled. */
+    const form = event.currentTarget;
 
     /* A name typed in the Customer box and not picked (#1252): an exact saved
        name is picked first, and the save runs again once it is. Any other is
-       checked now (the box may not have been left, say with Ctrl+S). */
-    const typedOver = typedOverPicked(selectedLedgerId, customerText, customerTextAtPressRef.current);
-    customerTextAtPressRef.current = '';
-    if (typedOver !== '') {
-      /* Typed over a picked customer and the box not left (Ctrl+S), or left by the same press that saves (the blur put the picked name back): never save for the old one. */
-      let customerMatch = matchTypedLedger(typedOver, ledgers);
-      if (needsServerLookup(customerMatch, ledgersPartial)) {
-        const found = await lookUpLedgerName(typedOver);
-        if (found !== null) customerMatch = matchTypedLedger(typedOver, [...found, ...ledgers]);
-      }
-      if (customerMatch.kind === 'exact') {
-        pickCustomer(customerMatch.ledger);
-        window.setTimeout(() => composerFormRef.current?.requestSubmit(), 0);
-      } else {
-        setCustomerFocus((current) => ({ id: current.id + 1, open: false }));
-      }
-      return;
-    }
+       checked now (the box may not have been left, say with Ctrl+S). Text typed
+       over a picked customer drops the pick as it is typed (#1393), so the
+       text checked here is always the text shown. */
     if (!selectedLedgerId && customerText.trim() !== '') {
-      const customerMatch = matchTypedLedger(customerText, ledgers);
+      const typedName = customerText.trim();
+      let customerMatch = matchTypedLedger(typedName, ledgers);
+      /* A saved name past the first 500 (#1373): ask the server, so one click saves there too. */
+      if (needsServerLookup(customerMatch, ledgersPartial)) {
+        const found = await lookUpLedgerName(typedName);
+        if (found !== null) customerMatch = matchTypedLedger(typedName, [...found, ...ledgers]);
+        const pickedNow = useInvoiceComposerStore.getState().selectedLedgerId;
+        const pickedThis = customerMatch.kind === 'exact' && pickedNow === String(customerMatch.ledger.id);
+        /* The text changed, or another customer was picked, while the server was asked: that is not what was saved. */
+        if (!pickedThis && (pickedNow || customerTextRef.current.trim() !== typedName)) return;
+      }
       if (customerMatch.kind === 'exact') {
-        pickCustomer(customerMatch.ledger);
+        if (useInvoiceComposerStore.getState().selectedLedgerId !== String(customerMatch.ledger.id)) pickCustomer(customerMatch.ledger);
         window.setTimeout(() => composerFormRef.current?.requestSubmit(), 0);
         return;
       }
@@ -1963,15 +2136,16 @@ export default function InvoicesPage() {
 
     /* The form has noValidate, so one tap checks the fields and the serials
        together and every reason shows at once, with no browser bubble. */
-    const fieldsValid = event.currentTarget.checkValidity();
+    const fieldsValid = form.checkValidity();
     fieldErrors.flush();
     const missingSerials = voucherType === 'sales' || voucherType === 'purchase'
       ? items.filter((item) => isTrackedLine(item) && item.serials.length === 0)
       : [];
     setSerialBlockIds(missingSerials.map((item) => item.id));
+    setBillTotalBlocked(billTotalTooLarge);
     // A stop date before the bill: the message is under the field, so open More options to show it.
     if (repeatUntilError) setShowMoreOptions(true);
-    if (!fieldsValid || missingSerials.length > 0 || repeatUntilError) {
+    if (!fieldsValid || missingSerials.length > 0 || repeatUntilError || billTotalTooLarge) {
       /* Once the messages, the serial notices and the strip are drawn. */
       window.setTimeout(revealFirstProblem, 0);
       return;
@@ -2029,6 +2203,7 @@ export default function InvoicesPage() {
       setSuccess('');
       setStockShortage(null);
 
+      const savedLines = linesToSave(items);
       const payload: InvoiceCreate = {
         ledger_id: Number(selectedLedgerId),
         voucher_type: voucherType as InvoiceCreate['voucher_type'],
@@ -2042,6 +2217,8 @@ export default function InvoicesPage() {
         discount_value: invoiceDiscountValue ? Number(invoiceDiscountValue) : null,
         discount_mode: discountMode,
         ...(tcsVisible && voucherType === 'sales' ? buildTcsPayload(tcsForm, tcsSection, selectedLedger, tcsHadSaved) : {}),
+        /* Left out while the setting is off, so an old bill keeps its name. */
+        ...salesPersonPayload(salesPersonsOn, voucherType, salesPersonValue),
         ...(voucherType === 'sales' ? {
           place_of_supply: placeOfSupply || null,
           shipping_address_same_as_billing: shippingSameAsBilling,
@@ -2050,8 +2227,9 @@ export default function InvoicesPage() {
             ? { label: newShippingLabel.trim() || 'Shipping', address: newShippingAddress.trim() }
             : null,
         } : {}),
-        /* A blank line, say one added with Enter, is dropped, never an error (#1219). */
-        items: linesToSave(items).map((item) => ({
+        /* A blank line, say one added with Enter, is dropped, never an error (#1219). An
+           edit sends each line's rate as the screen priced it, so the saved total is the one shown (#1390). */
+        items: withEditGstRates(savedLines.map((item) => ({
           product_id: Number(item.productId),
           quantity: lineQuantity(item),
           unit_price: item.unit_price ? Number(item.unit_price) : undefined,
@@ -2059,7 +2237,7 @@ export default function InvoicesPage() {
           discount_type: item.discount_type || null,
           discount_value: item.discount_value ? Number(item.discount_value) : null,
           serial_numbers: item.serials.length > 0 ? item.serials : undefined,
-        })),
+        })), savedLines, (index) => findProduct(Number(savedLines[index].productId)), Boolean(editingInvoiceId)),
       };
 
       /* Sent only for a sale; null turns an edit's repeat off (#1225). */
@@ -2126,6 +2304,11 @@ export default function InvoicesPage() {
 
       // The company has an invoice now: the composer stops offering the first-invoice next step.
       queryClient.setQueriesData({ queryKey: FIRST_INVOICE_QUERY_KEY }, true);
+      /* A new sales bill remembers its sales person, None included, for the next one.
+         An edit never does. Not before the list has loaded: the box showed None then. */
+      if (!editingInvoiceId && salesPersonShown && salesPersonsQuery.data) {
+        rememberSalesPersonId(salesPersonCompanyId, salesPersonValue ? Number(salesPersonValue) : null);
+      }
       resetInvoiceForm();
       await refreshInvoicesAfterMutation();
     } catch (err) {
@@ -2257,6 +2440,17 @@ export default function InvoicesPage() {
   const [customerListOpen, setCustomerListOpen] = useState(false);
 
   const composerLocked = conversion !== null || challanConversion !== null || editingQuotation !== null || editingInvoiceId !== null;
+  useEffect(() => {
+    const reset = shouldResetQuotationEntry(
+      previousLocationKey.current, location.key, navigationType, searchParams,
+      openedAsQuote, composerLocked, location.state,
+    );
+    previousLocationKey.current = location.key;
+    if (!reset) return;
+    setOpenedAsQuote(false);
+    setVoucherType('sales');
+  }, [location.key, location.state, navigationType, searchParams, openedAsQuote, composerLocked]);
+
   const billTypeRow = showBillTypeRow({
     urlPicksDocument: urlPicksType,
     voucherType,
@@ -2265,6 +2459,16 @@ export default function InvoicesPage() {
   });
   const documentName = composerDocumentName(voucherType);
   const conversionLedgerChanged = conversion !== null && Number(selectedLedgerId) !== conversion.invoice.ledger_id;
+  const conversionSplitNotice = conversion
+    ? conversionTaxSplitNotice({
+      quotationInterstate: conversion.quotation_interstate_supply ?? false,
+      lastBill: lastBillFound,
+      ledgerId: selectedLedgerId,
+      ledgerGst: selectedLedger?.gst,
+      placeOfSupply,
+      companyGst: company?.gst,
+    })
+    : null;
   const conversionShortfalls = conversion
     ? conversionLineShortfalls(conversion.invoice.items, items.map((item) => ({ productId: Number(item.productId), quantity: lineQuantity(item) })))
     : [];
@@ -2302,7 +2506,7 @@ export default function InvoicesPage() {
             {savedDocumentsLabel(isQuote)}
           </Link>
         </div>
-        <div className="status-chip composer-hide-phone">{plural(invoiceTotal, 'invoice')} listed</div>
+        <ComposerInvoiceCount voucherType={voucherType} total={invoiceTotal} />
       </section>
 
       {/* Bills due to repeat (#1225): one line to the card in Invoice Feed. Not while
@@ -2392,6 +2596,9 @@ export default function InvoicesPage() {
               <p className="muted-text">
                 Review it, scan any serials and save. This takes stock out, uses the next invoice number and closes the {conversion.document_type === 'proforma' ? 'proforma' : 'quotation'}.
               </p>
+              {conversionSplitNotice ? (
+                <p className="muted-text conversion-tax-split-notice" data-testid="quotation-conversion-tax-split">{conversionSplitNotice}</p>
+              ) : null}
               {conversionOutOfDate ? (
                 <div data-testid="quotation-conversion-out-of-date">
                   <p className="field-warning" data-warning="quotation_changed">
@@ -2403,7 +2610,7 @@ export default function InvoicesPage() {
                 </div>
               ) : null}
               {/* A discount lowered to the subtotal is said in the copy note under the totals (#1154). */}
-              {conversion.warnings.filter((warning) => warning.code !== 'discount_capped').map((warning) => (
+              {conversion.warnings.filter((warning) => warning.code !== 'discount_capped' && showsServerTaxSplitWarning(warning.code, composerInterstateSupply, conversion.quotation_interstate_supply)).map((warning) => (
                 <p key={`${warning.code}-${warning.message}`} className="field-warning" data-warning={warning.code}>
                   ⚠️ {warning.message}
                 </p>
@@ -2477,12 +2684,14 @@ export default function InvoicesPage() {
                 <BillTypeRow onChange={() => setBillTypeChanged(true)} />
               ) : (
                 <VoucherTypeSelect
+                  openedAsQuote={openedAsQuote}
                   afterChange={billTypeChanged}
                   value={voucherType}
                   disabled={composerLocked}
                   onChange={(value) => changeVoucherType(value as ComposerVoucherType)}
                 >
                   {voucherTypeOptions({
+                    openedAsQuote,
                     firstRunChange: billTypeChanged && isFirstRun(companyHasInvoice) && !urlPicksDocument && !composerLocked,
                     allowOffers: !editingInvoiceId && !conversion && !challanConversion,
                   }).map((option) => (
@@ -2492,14 +2701,14 @@ export default function InvoicesPage() {
               )}
             </div>
 
-            <div className="field-grid">
+            <div className={`field-grid${salesPersonShown ? ' composer-header--sales-person' : ''}`}>
               <div className="field">
                 <label htmlFor="invoice-ledger">{counterparty.label}</label>
                 <LedgerCombobox
                   id="invoice-ledger"
                   ledgers={ledgers}
                   value={selectedLedgerId}
-                  onChange={setSelectedLedgerId}
+                  onChange={(ledgerId, ledger) => (ledger ? pickCustomer(ledger) : setSelectedLedgerId(ledgerId))}
                   required
                   requiredMessage={counterparty.missingMessage}
                   emptyPlaceholder={counterparty.emptyPlaceholder}
@@ -2511,7 +2720,9 @@ export default function InvoicesPage() {
                   focusOnce={focusCustomer}
                   focusRequest={customerFocus}
                   onTextChange={changeCustomerText}
-                  onLeaveUnpicked={(text) => void checkTypedCustomer(text)}
+                  onLeaveUnpicked={(text) => runAfterPress('customer', () => void checkTypedCustomer(text, true))}
+                  deferLeave={(fn) => runAfterPress('customer', fn)}
+                  onUnpick={unpickCustomer}
                 />
                 {selectedLedger?.gst ? <p className="field-hint composer-show-phone composer-ledger-gstin">GSTIN {selectedLedger.gst}</p> : null}
                 {fieldErrors.errors['invoice-ledger'] && customerIssue ? (
@@ -2542,11 +2753,16 @@ export default function InvoicesPage() {
                   id="invoice-place-of-supply"
                   value={placeOfSupply}
                   onChange={(code) => {
+                    // A state picked by hand: no lookup still running may replace it, and the hint goes.
+                    lastPlaceLookupsRef.current.cancel();
+                    placeOfSupplyChoiceRef.current = { ledgerId: selectedLedgerId, code };
+                    setLastBillPlace(null);
                     setPlaceOfSupplyChoice({ ledgerId: selectedLedgerId, code });
                     // The field stays while it is in use, even when set back to the default.
                     setPlaceOfSupplyChangeFor(selectedLedgerId);
                   }}
                   warning={placeOfSupplyWarning}
+                  hint={showsLastBillHint(lastBillPlace, placeOfSupplyChoice, selectedLedgerId) ? LAST_BILL_PLACE_OF_SUPPLY_HINT : null}
                 />
               ) : null}
 
@@ -2563,6 +2779,31 @@ export default function InvoicesPage() {
                 <FieldError id="invoice-date" errors={fieldErrors.errors} />
                 <FYDateWarning date={invoiceDate} outcome={`The ${documentName} will still be created.`} />
               </div>
+
+              {salesPersonShown ? (
+                <div className="field">
+                  <label htmlFor="invoice-sales-person">
+                    Sales person <span className="field-label__optional">(optional)</span>
+                  </label>
+                  <select
+                    id="invoice-sales-person"
+                    className="select"
+                    value={salesPersonValue}
+                    onChange={(event) => setSalesPersonPick(event.target.value)}
+                  >
+                    {salesPersonOptions.map((option) => (
+                      <option key={option.value || 'none'} value={option.value}>{option.label}</option>
+                    ))}
+                  </select>
+                  {salesPersonsQuery.data && salesPersonOptions.length === 1 ? (
+                    <small className="field-hint">
+                      {canManageSalesPersons(companyRole ?? userRole) ? (
+                        <>{noSalesPersonsHint(companyRole ?? userRole)} <Link className="link-button" to="/settings/sales-persons">Add them in Settings</Link></>
+                      ) : noSalesPersonsHint(companyRole ?? userRole)}
+                    </small>
+                  ) : null}
+                </div>
+              ) : null}
 
               {isQuote ? (
                 <div className="field">
@@ -2682,7 +2923,9 @@ export default function InvoicesPage() {
                   const tracked = lineNeedsSerials(item, selectedProduct, { isQuote, unserialed: unserialedOnEdit });
                   const quantityValue = tracked ? String(item.serials.length) : item.quantity;
                   const unitPrice = item.unit_price ? Number(item.unit_price) : (selectedProduct?.price || 0);
-                  const gstRate = selectedProduct?.gst_rate || 0;
+                  const gstRate = lineGstRateFor(item, selectedProduct);
+                  /* An old line whose item's rate changed since it was billed says so (#1390). */
+                  const rateChange = billedRateChange(item, selectedProduct);
                   const { lineTotal } = computeLineTotal({
                     unitPrice,
                     quantity: Number(quantityValue || 0),
@@ -2750,7 +2993,7 @@ export default function InvoicesPage() {
                       <FieldError
                         id={lineFieldId(field, item.id)}
                         errors={fieldErrors.errors}
-                        text={kind ? fieldProblemMessage(kind, '', whole, kind === 'discount-line' ? lineAmountText(item) : '') : null}
+                        text={kind ? fieldProblemMessage(kind, '', whole, kind === 'discount-line' ? lineAmountText(item) : '', moneyLimitText) : null}
                         className={`line-item__error line-item__error--${field}`}
                       />
                     );
@@ -2769,6 +3012,10 @@ export default function InvoicesPage() {
                   const droppedOnSave = lineDroppedOnSave(item, items, (entry) => Boolean(entry.typedName?.trim()));
                   /* On wider screens that message runs under Qty and Price, so theirs move down a row. */
                   const itemHelpShown = typedNotice !== null && typedNotice.problem.kind !== 'product';
+                  /* The billed-rate note runs under the item box and across to Amount on wider
+                     screens; while Qty or Price has a message under it, it keeps to the item's column. */
+                  const rateNoteNarrow = rateChange !== null
+                    && (qtyHelpShown || Boolean(shownLineProblem(item, 'quantity')) || Boolean(shownLineProblem(item, 'price')));
 
                   /* One grid for both layouts (styles.css, .composer-line): on a
                      phone the item, then Qty and Price, then "+ Discount or note",
@@ -2780,7 +3027,7 @@ export default function InvoicesPage() {
                     <div
                       key={item.id}
                       id={`invoice-line-${item.id}`}
-                      className={`line-item composer-line${detailsOpen ? ' composer-line--open' : ''}${qtyHelpShown ? ' composer-line--qty-help' : ''}${itemHelpShown ? ' composer-line--item-help' : ''}`}
+                      className={`line-item composer-line${detailsOpen ? ' composer-line--open' : ''}${qtyHelpShown ? ' composer-line--qty-help' : ''}${itemHelpShown ? ' composer-line--item-help' : ''}${rateNoteNarrow ? ' composer-line--rate-narrow' : ''}`}
                       data-flash={flashItemId === item.id ? 'on' : undefined}
                       onKeyDown={(event) => handleLineKeyDown(event, index)}
                     >
@@ -2788,7 +3035,7 @@ export default function InvoicesPage() {
                       <div className="field composer-line__product">
                         <label htmlFor={`invoice-product-${item.id}`} className="sr-only">Item {index + 1}</label>
                         {index === 0 && composerQuery.data && products.length === 0 ? (
-                          <FirstItemButton id={`invoice-product-${item.id}`} onClick={() => openProductCreateFromLine('', item.id)} />
+                          <FirstItemButton id={`invoice-product-${item.id}`} onClick={() => openProductCreateFromLine('', item.id, sheetPriceFromLine(item, isSaleLike))} />
                         ) : (
                         <ProductCombobox
                           id={`invoice-product-${item.id}`}
@@ -2809,6 +3056,9 @@ export default function InvoicesPage() {
                         )}
                       </div>
                       {lineError('product')}
+                      {rateChange ? (
+                        <BilledRateNote boxId={itemBoxId} billed={rateChange.billed} current={rateChange.current} document={isQuote ? (voucherType === 'proforma' ? 'proforma' : 'quotation') : undefined} onUseCurrent={isQuote ? undefined : () => applyCurrentRate(item.id)} />
+                      ) : null}
 
                       <div className="field composer-line__qty">
                         <label htmlFor={`invoice-quantity-${item.id}`}>
@@ -2828,6 +3078,11 @@ export default function InvoicesPage() {
                           disabled={tracked}
                           title={tracked ? 'Quantity follows the serial numbers' : undefined}
                           onChange={(event) => updateItem(item.id, 'quantity', event.target.value)}
+                          ref={(input) => input?.setCustomValidity(
+                            lineFieldProblem(item, 'quantity') === 'line-amount-max'
+                              ? fieldProblemMessage('line-amount-max', '', undefined, '', moneyLimitText) ?? ''
+                              : '',
+                          )}
                           required
                         />
                       </div>
@@ -2899,9 +3154,9 @@ export default function InvoicesPage() {
                             line and in the totals (#1214). "GST 5%" over the amount on a
                             phone, a GST and an Amount column wider (#1219). */}
                         <div className="line-item__price">
-                          <span className="line-item__gst">
-                            <span className="line-item__label">GST</span> <span>{lineGstRate(gstRate)}</span>
-                          </span>
+                          {selectedProduct ? (
+                            <span className="line-item__gst">{lineGstLabel(gstRate)}</span>
+                          ) : null}
                           <span className="line-item__amount">
                             <span className="line-item__label">Amount</span> <strong>{formatCurrency(lineTotal, activeCurrencyCode)}</strong>
                           </span>
@@ -3375,6 +3630,7 @@ export default function InvoicesPage() {
                   onClick={() => {
                     resetInvoiceForm();
                     clearQuotationParams();
+                    setOpenedAsQuote(false);
                     setVoucherType('sales');
                   }}
                 >
@@ -3387,19 +3643,19 @@ export default function InvoicesPage() {
                 {submitReason ? <p className="form-error composer-submit__reason" role="alert" onClick={revealFirstProblem}>{submitReason}</p> : null}
                 <span className="composer-submit__total">{totalBarLabel(formatCurrency(projectedTotalAmount, activeCurrencyCode))}</span>
               {voucherType === 'payment' ? (
-                <button onPointerDown={noteCustomerTextAtPress} onMouseDown={noteCustomerTextAtPress} className="button button--primary" disabled={submitting} title="Create payment voucher" aria-label="Create payment voucher">
+                <button className="button button--primary" disabled={submitting} title="Create payment voucher" aria-label="Create payment voucher">
                   {submitting ? 'Creating payment...' : 'Create payment voucher'}
                 </button>
               ) : voucherType === 'receipt' ? (
-                <button onPointerDown={noteCustomerTextAtPress} onMouseDown={noteCustomerTextAtPress} className="button button--primary" title="Record receipt" aria-label="Record receipt">
+                <button className="button button--primary" title="Record receipt" aria-label="Record receipt">
                   Record receipt
                 </button>
               ) : isQuote ? (
-                <button onPointerDown={noteCustomerTextAtPress} onMouseDown={noteCustomerTextAtPress} className="button button--primary" disabled={submitting}>
+                <button className="button button--primary" disabled={submitting}>
                   {submitting ? 'Saving...' : `${editingQuotation ? 'Update' : 'Create'} ${documentName}`}
                 </button>
               ) : (
-                <button data-tour="create-invoice" onPointerDown={noteCustomerTextAtPress} onMouseDown={noteCustomerTextAtPress} className="button button--primary" disabled={submitting} title={editingInvoiceId ? 'Update invoice' : 'Create invoice'} aria-label={editingInvoiceId ? 'Update invoice' : 'Create invoice'}>
+                <button data-tour="create-invoice" className="button button--primary" disabled={submitting} title={editingInvoiceId ? 'Update invoice' : 'Create invoice'} aria-label={editingInvoiceId ? 'Update invoice' : 'Create invoice'}>
                   {submitting ? (editingInvoiceId ? 'Updating invoice...' : 'Creating invoice...') : editingInvoiceId ? 'Update invoice' : 'Create invoice'}
                 </button>
               )}

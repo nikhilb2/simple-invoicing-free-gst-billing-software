@@ -361,6 +361,7 @@ _DEMO_TABLES = (
     "eway_bill_transporters",
     "invoice_items",
     "invoices",
+    "sales_persons",
     "delivery_challan_items",
     "delivery_challans",
     "quotation_items",

@@ -123,10 +123,12 @@ def test_create_payment_rejects_duplicate_opening_balance_for_same_ledger():
 
 
 def test_update_payment_rejects_duplicate_opening_balance_for_same_ledger():
+    # Stays an opening balance -> opening balance edit: becoming one from a
+    # numbered receipt is refused outright now (#1363).
     existing_payment = SimpleNamespace(
         id=12,
         ledger_id=11,
-        voucher_type="receipt",
+        voucher_type="opening_balance",
         amount=250,
         date=datetime(2032, 4, 2, 10, 0),
         mode=None,
@@ -144,6 +146,8 @@ def test_update_payment_rejects_duplicate_opening_balance_for_same_ledger():
 
     db = MagicMock()
     db.query().filter().first.return_value = existing_payment
+    # The update route looks the payment up through .options().filter().first().
+    db.query().options().filter().first.return_value = existing_payment
 
     with patch(
         "src.api.routes.payments._find_existing_opening_balance",
@@ -1311,3 +1315,52 @@ def test_editing_a_payment_to_an_aware_date_uses_the_india_calendar_date(two_fys
     assert response.json()["date"].startswith("2026-04-01T06:30")
     fy_2026 = next(fy for fy in s.client.get("/api/financial-years/").json() if fy["label"].endswith("2026-27"))
     assert response.json()["financial_year_id"] == fy_2026["id"]
+
+
+def _numbered_voucher_and_payload(from_type: str, to_type: str):
+    """A payment and an edit payload, with a db mock whose lookup chain
+    (query -> options -> filter -> first) really returns the payment."""
+    existing_payment = SimpleNamespace(
+        id=12,
+        ledger_id=11,
+        voucher_type=from_type,
+        amount=250,
+        date=datetime(2032, 4, 2, 10, 0),
+        mode=None,
+        reference=None,
+        notes=None,
+    )
+    payload = PaymentUpdate(
+        voucher_type=to_type,
+        amount=500,
+        date=datetime(2032, 4, 3, 11, 0),
+        mode="cash",
+        reference="ref",
+        notes="note",
+    )
+    db = MagicMock()
+    db.query().filter().first.return_value = existing_payment
+    db.query().options().filter().first.return_value = existing_payment
+    return existing_payment, payload, db
+
+
+def test_update_payment_refuses_a_numbered_voucher_becoming_an_opening_balance():
+    # The voucher would keep its PAY-... number and the ledger would swing, so
+    # a customer appears to owe the money they paid (#1363).
+    existing_payment, payload, db = _numbered_voucher_and_payload("receipt", "opening_balance")
+    with pytest.raises(HTTPException) as exc_info:
+        update_payment(12, payload, db=db, _=SimpleNamespace(id=1))
+    assert exc_info.value.status_code == 400
+    assert exc_info.value.detail == (
+        "A receipt or payment cannot become an opening balance, and the reverse"
+    )
+
+
+def test_update_payment_refuses_an_opening_balance_becoming_a_numbered_voucher():
+    existing_payment, payload, db = _numbered_voucher_and_payload("opening_balance", "payment")
+    with pytest.raises(HTTPException) as exc_info:
+        update_payment(12, payload, db=db, _=SimpleNamespace(id=1))
+    assert exc_info.value.status_code == 400
+    assert exc_info.value.detail == (
+        "A receipt or payment cannot become an opening balance, and the reverse"
+    )

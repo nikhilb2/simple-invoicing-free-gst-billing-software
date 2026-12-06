@@ -1,5 +1,27 @@
 import { describe, expect, it } from 'vitest';
-import { hasComposerDocumentParam, isFirstRun, showBillTypeRow, urlPicksBillType, voucherTypeOptions } from './getStarted';
+import { hasComposerDocumentParam, isFirstRun, opensQuotationComposer, showBillTypeRow, urlPicksBillType, voucherTypeLabel, voucherTypeOptions } from './getStarted';
+
+describe('quotation entry context', () => {
+  it.each(['new=quotation', 'new=proforma', 'edit_quotation=42', 'edit_quotation='])('restricts %s to offers, including a locked edit', (query) => {
+    const openedAsQuote = opensQuotationComposer(new URLSearchParams(query));
+    expect(openedAsQuote).toBe(true);
+    expect(voucherTypeLabel({ openedAsQuote })).toBe('Document type');
+    expect(voucherTypeOptions({ openedAsQuote, firstRunChange: false, allowOffers: !query.startsWith('edit_quotation') })).toEqual([
+      { value: 'quotation', label: 'Quotation' },
+      { value: 'proforma', label: 'Proforma invoice' },
+    ]);
+  });
+
+  it.each(['', 'new=sales', 'new=purchase', 'edit=42', 'duplicate=42', 'from_quotation=42', 'from_challan=42'])('keeps invoice workflows unrestricted: %s', (query) => {
+    expect(opensQuotationComposer(new URLSearchParams(query))).toBe(false);
+  });
+
+  it('preserves the labels for first-bill Change and normal invoices', () => {
+    expect(voucherTypeLabel({ afterChange: true })).toBe('Bill type');
+    expect(voucherTypeLabel({})).toBe('Bill type');
+    expect(voucherTypeLabel({ openedAsQuote: true, afterChange: true })).toBe('Document type');
+  });
+});
 
 const base = { urlPicksDocument: false, voucherType: 'sales', locked: false, changeChosen: false } as const;
 

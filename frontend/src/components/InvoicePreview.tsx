@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Check, Copy, Download, FileJson, IndianRupee, Mail, Printer, Share2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useEscapeClose } from '../hooks/useEscapeClose';
-import api, { getApiErrorMessage } from '../api/client';
+import api from '../api/client';
 import type { CompanyAccount, EwayBillSettings, Invoice } from '../types/api';
 import { formatInvoiceDateLabel } from '../utils/invoiceDueDate.ts';
 import { copyTextToClipboard } from '../utils/clipboard';
@@ -16,13 +17,17 @@ import CopiesStepper from './CopiesStepper';
 import PaperSizePicker from './PaperSizePicker';
 import PrintPaperStrip from './PrintPaperStrip';
 import { usePaperChoice } from '../hooks/usePaperChoice';
+import { fetchCompanyProfile } from '../features/invoices/api';
+import { fetchSalesPersons, salesPersonQueryKeys } from '../features/salesPersons/api';
+import { removedSalesPersonIds, salesPersonLabel } from '../features/salesPersons/salesPersons';
 import ReceiptModal from './ReceiptModal';
 import { canRecordPayment } from '../utils/invoicePayment';
 import { lacksInvoiceBankDetails } from '../utils/invoiceBankNotice';
 import BankDetailsNotice from './BankDetailsNotice';
 import { useAuth } from '../context/AuthContext';
 import { usePdfDownload } from '../hooks/usePdfDownload';
-import { PDF_BUSY_LABEL, PDF_BUSY_TITLE, pdfFileNameFor } from '../utils/pdfDownload';
+import PdfLoadFailed from './PdfLoadFailed';
+import { PDF_BUSY_LABEL, PDF_BUSY_TITLE, PDF_REQUEST_TIMEOUT_MS, pdfDownloadErrorMessage, pdfFileNameFor } from '../utils/pdfDownload';
 
 type InvoicePreviewProps = {
   invoice: Invoice;
@@ -44,8 +49,22 @@ export default function InvoicePreview({ invoice, onClose, onError, onSuccess, o
   const [showShareModal, setShowShareModal] = useState(false);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  // Bumped by "Try again" to load the preview PDF once more.
+  const [reloadKey, setReloadKey] = useState(0);
+  const [retrying, setRetrying] = useState(false);
   const [copies, setCopies] = useState(1);
   const [paper, setPaper, requestPaper] = usePaperChoice();
+  /* Who made the sale (#1483): on screen only, while the company has sales persons on.
+     The same query as the paper choice above, so no second request. */
+  const { data: companyProfile } = useQuery({ queryKey: ['company', 'profile'], queryFn: fetchCompanyProfile, staleTime: 60_000 });
+  const salesPersonsOn = Boolean(companyProfile?.enable_sales_persons);
+  /* The same list the Invoice Feed uses, so a removed person reads `Imran (removed)` here too. */
+  const { data: salesPersons } = useQuery({
+    queryKey: salesPersonQueryKeys.list(true),
+    queryFn: () => fetchSalesPersons(true),
+    enabled: salesPersonsOn,
+  });
+  const salesPersonName = salesPersonsOn ? salesPersonLabel(invoice, removedSalesPersonIds(salesPersons)) : '';
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [loadingPdf, setLoadingPdf] = useState(true);
   const [pdfError, setPdfError] = useState('');
@@ -53,6 +72,11 @@ export default function InvoicePreview({ invoice, onClose, onError, onSuccess, o
   const [ewaySettings, setEwaySettings] = useState<EwayBillSettings | null>(null);
   const [copyFeedback, setCopyFeedback] = useState<'idle' | 'copied' | 'error'>('idle');
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const viewerRef = useRef<HTMLDivElement | null>(null);
+  const retryingRef = useRef(false);
+  // Set when "Try again" is pressed: if the PDF then loads, focus moves to Download (the
+  // button it was on is gone), so a keyboard user does not drop to the page.
+  const focusDownloadRef = useRef(false);
   const copyFeedbackTimer = useRef<number | null>(null);
   const copyAttempt = useRef(0);
   const invoiceLabel = invoice.invoice_number || `#${invoice.id}`;
@@ -108,13 +132,15 @@ export default function InvoicePreview({ invoice, onClose, onError, onSuccess, o
 
     const loadPdf = async () => {
       setLoadingPdf(true);
-      setPdfError('');
+      // A retry keeps the message and its button on screen, so focus stays on the button.
+      if (!retryingRef.current) setPdfError('');
       setPdfUrl(null);
       setPreviewFailed(false);
 
       try {
         const response = await api.get(`/invoices/${invoice.id}/pdf?copies=${copies}${requestPaper ? `&paper=${requestPaper}` : ''}`, {
           responseType: 'blob',
+          timeout: PDF_REQUEST_TIMEOUT_MS,
         });
         const nextUrl = window.URL.createObjectURL(response.data as Blob);
         objectUrlToRevoke = nextUrl;
@@ -123,14 +149,18 @@ export default function InvoicePreview({ invoice, onClose, onError, onSuccess, o
           window.URL.revokeObjectURL(nextUrl);
           return;
         }
+        setPdfError('');
         setPdfUrl(nextUrl);
       } catch (err) {
         if (!isMounted) return;
-        const message = getApiErrorMessage(err, 'Unable to load invoice PDF preview');
+        const message = await pdfDownloadErrorMessage(err);
+        if (!isMounted) return;
         setPdfError(message);
         onError?.(message);
       } finally {
         if (isMounted) {
+          retryingRef.current = false;
+          setRetrying(false);
           setLoadingPdf(false);
         }
       }
@@ -146,7 +176,20 @@ export default function InvoicePreview({ invoice, onClose, onError, onSuccess, o
         window.URL.revokeObjectURL(objectUrlToRevoke);
       }
     };
-  }, [invoice.id, copies, requestPaper]);
+  }, [invoice.id, copies, requestPaper, reloadKey]);
+
+  useEffect(() => {
+    if (!focusDownloadRef.current || !pdfUrl || loadingPdf) return;
+    focusDownloadRef.current = false;
+    viewerRef.current?.closest('.modal-panel')?.querySelector<HTMLButtonElement>('button[title="Download invoice PDF"]')?.focus();
+  }, [pdfUrl, loadingPdf]);
+
+  const handleRetry = () => {
+    retryingRef.current = true;
+    focusDownloadRef.current = true;
+    setRetrying(true);
+    setReloadKey((key) => key + 1);
+  };
 
   const { busy: downloading, download: handleDownloadPdf } = usePdfDownload({
     fileName: pdfFileNameFor('invoice', invoice.invoice_number || invoice.id),
@@ -155,6 +198,7 @@ export default function InvoicePreview({ invoice, onClose, onError, onSuccess, o
     fetchBlob: async () => {
       const response = await api.get(`/invoices/${invoice.id}/pdf?copies=${copies}${requestPaper ? `&paper=${requestPaper}` : ''}`, {
         responseType: 'blob',
+        timeout: PDF_REQUEST_TIMEOUT_MS,
       });
       return response.data as Blob;
     },
@@ -243,6 +287,7 @@ export default function InvoicePreview({ invoice, onClose, onError, onSuccess, o
                   {invoice.source_challan_date ? ` dated ${formatInvoiceDateLabel(invoice.source_challan_date)}` : null}
                 </>
               ) : null}
+              {salesPersonName ? ` · Sales person: ${salesPersonName}` : null}
               {(invoice.tds_amount ?? 0) > 0 ? (
                 <>
                   {' · '}
@@ -308,9 +353,15 @@ export default function InvoicePreview({ invoice, onClose, onError, onSuccess, o
 
         {missingBank ? <BankDetailsNotice /> : null}
 
-        <div className="invoice-pdf-viewer" aria-live="polite">
-          {loadingPdf ? <p className="muted-text">Loading PDF preview...</p> : null}
-          {!loadingPdf && pdfError ? <p className="error-text">{pdfError}</p> : null}
+        <div
+          ref={viewerRef}
+          className={`invoice-pdf-viewer${pdfError && (!loadingPdf || retrying) ? ' invoice-pdf-viewer--message' : ''}`}
+          aria-live="polite"
+        >
+          {loadingPdf && !retrying ? <p className="muted-text">Loading PDF preview...</p> : null}
+          {pdfError && (!loadingPdf || retrying) ? (
+            <PdfLoadFailed message={pdfError} retrying={retrying} onRetry={handleRetry} />
+          ) : null}
           {!loadingPdf && previewFailed && pdfUrl ? (
             <div style={{ display: 'grid', gap: '10px', justifyItems: 'center', textAlign: 'center', padding: '16px' }}>
               <p className="muted-text">PDF preview is unavailable in this browser.</p>
@@ -386,7 +437,7 @@ export default function InvoicePreview({ invoice, onClose, onError, onSuccess, o
           resourceId={invoice.id}
           label={`${documentNoun} ${invoiceLabel}`}
           messageLead={`${documentNoun} ${invoiceLabel}${invoice.company_name ? ` from ${invoice.company_name}` : ''} — ${formatCurrency(invoice.total_amount, invoice.company_currency_code || 'INR')}`}
-          phone={invoice.ledger_phone}
+          phone={invoice.ledger?.phone_number}
           onClose={() => setShowShareModal(false)}
         />
       )}

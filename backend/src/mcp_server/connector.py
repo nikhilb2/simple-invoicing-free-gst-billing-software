@@ -367,7 +367,8 @@ async def run_fetch(registry, principal: Principal, arguments: dict[str, Any]) -
         return _error("fetch requires an `id` such as \"invoice:123\".")
 
     kind, key = parse_identifier(identifier)
-    if not key:
+    # Record ids become part of a URL path, so they must be plain numbers.
+    if not key or (kind in FETCH_ROUTES and not (key.isascii() and key.isdigit())):
         return _error(
             f"Unrecognised id {identifier!r}. Ids look like \"invoice:123\", \"ledger:45\", "
             "\"product:9\", \"credit_note:7\", \"payment:12\" or \"serial:ABC123\"."

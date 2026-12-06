@@ -41,8 +41,9 @@ import {
 import { toIsoDate } from '../utils/dateRanges';
 import formatCurrency from '../utils/formatting';
 import { resolvePlaceOfSupply, type PlaceOfSupplyChoice } from '../utils/gstStates';
+import { withLedger } from '../utils/typedLedgerMatch';
 import { autoPickedPrice, priceAfterUnpick } from './invoices/typedItem';
-import type { DeliveryChallanPurpose } from '../types/api';
+import type { DeliveryChallanPurpose, Ledger } from '../types/api';
 
 export default function DeliveryChallanFormPage() {
   const navigate = useNavigate();
@@ -74,7 +75,12 @@ export default function DeliveryChallanFormPage() {
   });
 
   const products = useMemo(() => challanProducts(productsQuery.data ?? []), [productsQuery.data]);
-  const ledgers = ledgersQuery.data ?? [];
+  /* A customer found by search is not in the loaded 500: kept here so its GSTIN sets the place of supply (#1351). */
+  const [searchedLedgers, setSearchedLedgers] = useState<Ledger[]>([]);
+  const loadedLedgers = ledgersQuery.data;
+  const ledgers = useMemo(() => {
+    return searchedLedgers.reduce<Ledger[]>((list, found) => withLedger(list, found), loadedLedgers ?? []);
+  }, [loadedLedgers, searchedLedgers]);
   const company = companyQuery.data;
   const addresses = addressesQuery.data ?? [];
   const selectedLedger = ledgers.find((ledger) => String(ledger.id) === form.ledgerId);
@@ -222,7 +228,11 @@ export default function DeliveryChallanFormPage() {
                     id="challan-ledger"
                     ledgers={ledgers}
                     value={form.ledgerId}
-                    onChange={(ledgerId) => patch({ ledgerId, shippingSelection: '', newShippingLabel: '', newShippingAddress: '' })}
+                    onChange={(ledgerId, ledger) => {
+                      setSearchedLedgers((current) => withLedger(current, ledger));
+                      patch({ ledgerId, shippingSelection: '', newShippingLabel: '', newShippingAddress: '' });
+                    }}
+                    onUnpick={() => patch({ ledgerId: '' })}
                     required
                   />
                 </div>

@@ -28,13 +28,13 @@ Your role does not allow that page. See [Roles](../getting-started/team#roles). 
 ## Invoices
 
 **The total or tax split looks wrong.**
-Check the [Place of supply](../sales/invoices#how-gst-is-split). An unregistered customer defaults to your own state. Also check **Price already includes GST**, which your browser remembers from the last invoice.
+Check the [Place of supply](../sales/invoices#how-gst-is-split). A customer with no GSTIN starts at the place of supply of their last sales bill, with a note under the field, or at your own state if you haven't billed them before. Also check **Price already includes GST**, which your browser remembers from the last invoice.
 
 **"Only 0 of *your product* in stock, and this invoice needs 3".**
 You have less stock than the invoice needs. Click **Add stock for** *your product* below the message, which keeps the invoice filled in. Or record the purchase or [adjust the stock](../catalogue/products#adjust-stock).
 
 **An invoice shows as overdue the day after I made it.**
-It has no credit period, because it is **Due on the invoice date**. [Edit it](../sales/invoices#edit-pencil) and set the days under **Advanced options**.
+It has no credit period, because it is **Due on the invoice date**. [Edit it](../sales/invoices#edit-pencil) and set the days under **More options**.
 
 **I cannot find an invoice.**
 The [Invoice Feed](../sales/invoice-feed) only shows the active financial year and leaves out cancelled invoices. Under **Filters**, tick **Search all FY** and **Show cancelled**.

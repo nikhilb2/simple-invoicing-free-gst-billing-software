@@ -87,6 +87,7 @@ DIRECT_TABLES: tuple[str, ...] = (
     "production_transactions",
     "products",
     "quotations",
+    "sales_persons",
 )
 
 # table -> (foreign key column, parent table). The parent's own company_id

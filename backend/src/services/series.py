@@ -62,6 +62,90 @@ def gstr1_number_problem(
     return f"This format gives numbers like {sample}. GSTR-1 needs {GSTR1_DOCUMENT_NUMBER_RULE}."
 
 
+# Sales and purchase bills live in one table with one per-company unique number,
+# so a purchase that renders a sales number makes the sales counter skip it.
+_SHARED_NUMBER_TYPES = {"sales": "purchase", "purchase": "sales"}
+
+
+# Example purchase prefixes for the refusal message, first one not in use wins.
+_EXAMPLE_PURCHASE_PREFIXES = ("PUR", "PINV", "PB", "BILL")
+
+
+def _month_starts(fy: Optional[FinancialYear]) -> list[date]:
+    """The first day of every month in ``fy``, or in the current financial year without one."""
+    if fy is not None:
+        first, last = fy.start_date.replace(day=1), fy.end_date
+    else:
+        today = india_today()
+        start_year = today.year if today.month >= 4 else today.year - 1
+        first, last = date(start_year, 4, 1), date(start_year + 1, 3, 31)
+    months = []
+    while first <= last:
+        months.append(first)
+        first = date(first.year + first.month // 12, first.month % 12 + 1, 1)
+    return months
+
+
+def _number_templates(series: InvoiceSeries, fy: Optional[FinancialYear]) -> set[str]:
+    """Every shape this series' numbers take in ``fy``, with the counter left out.
+
+    Renders a sample number on the first day of each month of the series' own
+    financial year with a one-digit counter, so two formats that print the same
+    way (e.g. prefix INV plus year, or prefix INV-2027 without one in FY 2027-28,
+    or INV-05-2026 against MM-YYYY in May) compare equal. Padding is ignored on
+    purpose: a 3-digit and a 4-digit series still meet once the counter passes 999.
+    """
+    probe = InvoiceSeries(
+        prefix=series.prefix, suffix=series.suffix or "", include_year=series.include_year,
+        year_format=series.year_format, separator=series.separator, pad_digits=1,
+    )
+    return {_format_number(probe, 0, fy, month) for month in _month_starts(fy)}
+
+
+def shared_number_conflict(
+    db: Session, series: InvoiceSeries, fy: Optional[FinancialYear]
+) -> Optional[str]:
+    """Why this sales/purchase series would print the other type's numbers, or None.
+
+    Compares with the other type's series row of the same company and financial
+    year, across every month of ``fy`` (the year the series' numbers are labelled
+    with). Any number both could print is a clash, whatever the two bills' dates,
+    because invoice numbers are unique per company. Existing collisions are not
+    judged here; callers only ask when the format is being changed.
+    """
+    other_type = _SHARED_NUMBER_TYPES.get(series.voucher_type)
+    if other_type is None:
+        return None
+    query = db.query(InvoiceSeries).filter(
+        InvoiceSeries.company_id == series.company_id,
+        InvoiceSeries.voucher_type == other_type,
+        InvoiceSeries.id != series.id,
+    )
+    if series.financial_year_id is None:
+        query = query.filter(InvoiceSeries.financial_year_id.is_(None))
+    else:
+        query = query.filter(InvoiceSeries.financial_year_id == series.financial_year_id)
+    others = query.all()
+    mine = _number_templates(series, fy)
+    if not any(mine & _number_templates(other, fy) for other in others):
+        return None
+    in_use = {series.prefix, *(other.prefix for other in others)}
+    example = next((p for p in _EXAMPLE_PURCHASE_PREFIXES if p not in in_use), None)
+    if series.voucher_type == "purchase":
+        return (
+            "The purchase series can't print the same numbers as sales bills. "
+            "Sales bill numbers must run without gaps. "
+            + (f"Pick a different prefix, for example {example}." if example else "Pick a different prefix.")
+        )
+    return (
+        "The sales series can't print the same numbers as purchase bills. "
+        "Sales bill numbers must run without gaps. "
+        + (f"Change the purchase prefix first, for example to {example}, " if example
+           else "Change the purchase prefix first, ")
+        + "or pick a different sales prefix."
+    )
+
+
 # How close the counter gets to a number GSTR-1 refuses before settings says so.
 GSTR1_SERIES_WARN_WITHIN = 100
 

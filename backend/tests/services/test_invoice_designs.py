@@ -182,10 +182,15 @@ def test_a_zero_rated_line_shows_zero_rates():
 # Item rows: description, IMEI/SN, serials once
 # ---------------------------------------------------------------------------
 
-def test_serials_print_once_on_the_products_first_line():
+def test_a_product_on_two_lines_shares_its_serials_over_them_each_printed_once():
     items = [_item(1), _item(2), _item(1)]
-    assert serials_by_line(items, {1: ["A1", "A2"], 2: ["B1"]}) == [["A1", "A2"], ["B1"], []]
+    # Lines of quantity 1: the first takes one serial, the last takes the rest (#1369).
+    assert serials_by_line(items, {1: ["A1", "A2"], 2: ["B1"]}) == [["A1"], ["B1"], ["A2"]]
     assert serials_by_line(items, None) == [[], [], []]
+    # A line's own record is used when the records share nothing.
+    items[0].billed_serials = ["A2"]
+    items[2].billed_serials = ["A1"]
+    assert serials_by_line(items, {1: ["A1", "A2"], 2: ["B1"]}) == [["A2"], ["B1"], ["A1"]]
 
 
 def test_item_sub_lines_are_description_then_imei_numbers_each_unbreakable():
@@ -217,6 +222,19 @@ def test_new_designs_use_rule48_labels_and_today_keeps_its_own(design):
     today = _build_multi_copy_invoice_html(invoice, _products(), [], 3)
     assert "Original for recipient" not in today
     assert all(f">{label}<" in today for label in ("Original", "Duplicate", "Triplicate"))
+
+
+@pytest.mark.parametrize("design", [MODERN, CLASSIC])
+def test_a_term_typed_with_its_own_number_prints_one_number(design):
+    # The app numbers each saved term, so an owner who typed "1. Goods ..." saved "1. 1. Goods ...".
+    # The Standard layout prints one number; Modern and Classic read the terms through a second helper.
+    invoice = make_invoice(2)
+    invoice.company_terms_text = "1. 1. Goods once sold will not be taken back.\n2. 2) Payment is due in 15 days."
+    html = _build_invoice_html(invoice, _products(), _accounts(), design=design)
+    assert "Goods once sold will not be taken back." in html
+    assert "1. 1. Goods" not in html and "2. 2) Payment" not in html
+    assert "1. Goods once sold will not be taken back." in html
+    assert "2. Payment is due in 15 days." in html
 
 
 @pytest.mark.parametrize("design", [MODERN, CLASSIC])

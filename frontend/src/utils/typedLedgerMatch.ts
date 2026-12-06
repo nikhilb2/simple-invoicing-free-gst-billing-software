@@ -95,7 +95,9 @@ export function customerProblem<L extends MatchableLedger>(
  * - `none`: nothing typed, or the box already shows the picked label.
  * - `select`: exactly one ledger's name was typed (also over a picked ledger).
  * - `restore`: text was typed over a picked ledger and is not one name: the
- *   picked ledger's label goes back, as Escape and an outside click do.
+ *   picked ledger's label goes back, as Escape and an outside click do. Only
+ *   in a box without `onUnpick` (the Reports filter): with it, typing over the
+ *   pick has already dropped it (#1393).
  * - `leave`: nothing is picked and the text is not an exact name.
  */
 export type BlurAction<L extends MatchableLedger = MatchableLedger> =
@@ -114,6 +116,14 @@ export function blurAction<L extends MatchableLedger>(
   const match = matchTypedLedger(query, ledgers);
   if (match.kind === 'exact') return { kind: 'select', ledger: match.ledger };
   return selectedLabel !== null ? { kind: 'restore' } : { kind: 'leave', text: query };
+}
+
+/**
+ * A pick the box held until a press ended (#1373) still applies: the text in the
+ * box is what it was at the blur, and no ledger was picked (or cleared) since.
+ */
+export function deferredPickStillDue(atBlur: { query: string; value: string }, now: { query: string; value: string }): boolean {
+  return now.query === atBlur.query && now.value === atBlur.value;
 }
 
 /**
@@ -159,14 +169,39 @@ export function keepPickedLedger<L extends MatchableLedger>(loaded: readonly L[]
 }
 
 /**
- * The text typed over a picked customer that Create invoice must not save past
- * (#1252). The box's blur puts the picked label back and clears the page's text
- * before the click reaches the form, so the page notes the text when the
- * pointer goes down on the button (that runs before the blur) and reads it
- * here. The live text wins; the note is the fallback. Empty when nobody is
- * picked (the unpicked path has its own rules) or nothing was typed.
+ * The list with `ledger` in it: the same list when it is already there (by id), else the list
+ * and the ledger at the end. For a customer the page holds but did not load (it loads only
+ * the first 500), so its GSTIN still sets the place of supply (#1351).
  */
-export function typedOverPicked(pickedId: string, liveText: string, notedText: string): string {
-  if (!pickedId) return '';
-  return liveText.trim() || notedText.trim();
+export function withLedger<L extends { id: number }>(list: readonly L[], ledger: L | null | undefined): L[] {
+  if (!ledger || list.some((entry) => entry.id === ledger.id)) return list as L[];
+  return [...list, ledger];
+}
+
+/**
+ * The id of the opened quotation's customer to fetch by itself (#1486): the composer's page of
+ * ledgers is loaded and holds no ledger with the picked id (the book has more than a page).
+ * Null when nothing needs fetching, so a customer inside the page costs no request.
+ */
+export function savedLedgerToFetch(loaded: boolean, ledgers: readonly { id: number }[], pickedId: string): number | null {
+  if (!loaded || !pickedId) return null;
+  const id = Number(pickedId);
+  if (!Number.isInteger(id) || id <= 0) return null;
+  return ledgers.some((ledger) => ledger.id === id) ? null : id;
+}
+
+function normalised(text: string): string {
+  return text.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+/**
+ * Whether the text in the box of a picked ledger is no longer that ledger
+ * (#1393): it is neither the ledger's name nor the box's own label
+ * `Name (GSTIN)`, case and extra spaces ignored. Empty text counts as typed
+ * over. Same rule as the item box (`isTypedOver`, #1374).
+ */
+export function isTypedOverLedger(text: string, ledger: { name: string; gst?: string | null }): boolean {
+  const typed = normalised(text);
+  if (typed === normalised(ledger.name)) return false;
+  return !ledger.gst || typed !== normalised(`${ledger.name} (${ledger.gst})`);
 }
