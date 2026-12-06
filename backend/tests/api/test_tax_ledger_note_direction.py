@@ -1,29 +1,9 @@
 """A purchase-side note is a debit note, and the tax ledger shows its direction."""
 
 import csv
-import sys
-import types
 from datetime import date, datetime
 from io import StringIO
 from types import SimpleNamespace
-
-
-def _allow_missing_weasyprint() -> None:
-    try:
-        import weasyprint  # noqa: F401
-    except (ImportError, OSError):
-        for name in [key for key in sys.modules if key == "weasyprint" or key.startswith("weasyprint.")]:
-            del sys.modules[name]
-        weasyprint = types.ModuleType("weasyprint")
-        weasyprint.__path__ = []
-        urls = types.ModuleType("weasyprint.urls")
-        urls.default_url_fetcher = lambda *args, **kwargs: None
-        weasyprint.urls = urls
-        sys.modules["weasyprint"] = weasyprint
-        sys.modules["weasyprint.urls"] = urls
-
-
-_allow_missing_weasyprint()
 
 from src.api.routes.ledgers import (
     _build_full_tax_ledger,

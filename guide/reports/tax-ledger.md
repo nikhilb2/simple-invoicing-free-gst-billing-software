@@ -40,4 +40,4 @@ It does not include credit carried in from earlier periods, reverse charge or yo
 
 ## Export
 
-**Export PDF** and **Export CSV** download the entries using your current filters.
+**Export PDF** and **Export CSV** download the entries using your current filters. The CSV ends with a **Direction** column (`Debit` or `Credit`), and the PDF shows Type and Direction columns, so a column total matches the net. A note against a sale is a Credit Note; a note against a purchase is a Debit Note.

@@ -1992,7 +1992,7 @@ _A5_PLAIN_REPORT_CSS = """
     th, td { padding: 3px 2px; font-size: 7px; }
     td { white-space: nowrap; }
 """
-# The party name wraps; the nine columns do not fit on A5 otherwise.
+# The party name wraps; the eleven columns do not fit on A5 otherwise.
 _A5_TAX_LEDGER_CSS = """
     .party { white-space: normal; }
 """
