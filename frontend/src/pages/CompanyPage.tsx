@@ -47,35 +47,33 @@ const VOUCHER_LABELS: Record<string, string> = {
   delivery_challan: 'Delivery Challan',
 };
 
-const MAX_LOGO_SIZE_BYTES = 100 * 1024; // 100 KB
+import { LOGO_HELP_TEXT, logoFileProblem } from './companyLogoRules';
 
 // ---------------------------------------------------------------------------
 // LogoUploadCard
 // ---------------------------------------------------------------------------
 
-function LogoUploadCard({
+export function LogoUploadCard({
   logoUrl,
   onLogoChanged,
+  initialError = '',
 }: {
   logoUrl: string | null;
   onLogoChanged: () => void;
+  initialError?: string;
 }) {
   const [uploading, setUploading] = useState(false);
   const [removing, setRemoving] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(initialError);
 
   async function handleFileSelected(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (file.size > MAX_LOGO_SIZE_BYTES) {
-      setError('File size must be under 512 KB.');
-      return;
-    }
-
-    const allowedTypes = ['image/png', 'image/jpeg', 'image/jpg'];
-    if (!allowedTypes.includes(file.type)) {
-      setError('Only PNG, JPG, and JPEG formats are supported.');
+    const problem = logoFileProblem(file);
+    if (problem) {
+      setError(problem);
+      e.target.value = '';
       return;
     }
 
@@ -116,10 +114,8 @@ function LogoUploadCard({
         </div>
       </div>
       <p style={{ fontSize: '0.875rem', opacity: 0.7, marginBottom: '12px' }}>
-        Upload your company logo (PNG, JPG, JPEG, max 100 KB). It will appear on all generated PDFs.
+        Upload your company logo. It will appear on all generated PDFs.
       </p>
-
-      {error && <p style={{ color: 'var(--color-danger)', fontSize: '0.875rem', marginBottom: '8px' }}>{error}</p>}
 
       <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
         {logoUrl ? (
@@ -149,6 +145,15 @@ function LogoUploadCard({
           </button>
         )}
       </div>
+
+      {error && (
+        <p className="field-error field-error--block" role="alert" style={{ fontSize: '0.875rem', marginTop: '10px', marginBottom: 0 }}>
+          {error}
+        </p>
+      )}
+      <p className="field-hint" style={{ fontSize: '0.875rem', marginTop: '8px', marginBottom: 0 }}>
+        {LOGO_HELP_TEXT}
+      </p>
     </div>
   );
 }
@@ -1339,6 +1344,7 @@ export default function CompanyPage() {
         <InvoiceDesignPreview
           choice={designChoice}
           onClose={() => setDesignPreviewOpen(false)}
+          onSuccess={setSuccess}
           onError={setError}
         />
       ) : null}

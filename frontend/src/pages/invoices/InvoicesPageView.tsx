@@ -20,14 +20,14 @@ import { computeInvoiceTotals, computeLineTotal, gstHeads, priceColumnLabel, pri
 import { tcsLabel } from '../../utils/tcs';
 import { toIsoDate } from '../../utils/dateRanges';
 import { isInterstateSupply } from '../../utils/invoiceTax';
-import { isInterstatePlaceOfSupply, resolvePlaceOfSupply, stalePlaceOfSupplyWarning, type PlaceOfSupplyChoice } from '../../utils/gstStates';
+import { LAST_BILL_PLACE_OF_SUPPLY_HINT, conversionTaxSplitNotice, isInterstatePlaceOfSupply, showsServerTaxSplitWarning, lastPlaceOfSupplyLookups, looksUpLastPlaceOfSupply, resolvePlaceOfSupply, showsLastBillHint, stalePlaceOfSupplyWarning, type PlaceOfSupplyChoice } from '../../utils/gstStates';
 import PlaceOfSupplyField from '../../components/PlaceOfSupplyField';
 import { createDueDateFormState, formatInvoiceDateLabel, resolveDueDate, type DueDateMode } from '../../utils/invoiceDueDate.ts';
 import { readInvoiceComposerPrefs, updateInvoiceComposerPrefs } from '../../utils/invoiceComposerPrefs.ts';
 import { useFY } from '../../context/FYContext';
 import FYDateWarning from '../../components/FYDateWarning';
 import { useShortcuts } from '../../context/ShortcutsContext';
-import { fetchBillsDueToRepeat, fetchInvoiceById, fetchInvoiceComposerData, fetchLedgerAddresses, fetchTcsSections } from '../../features/invoices/api';
+import { fetchBillsDueToRepeat, fetchInvoiceById, fetchInvoiceComposerData, fetchLastSalesBill, fetchLedgerAddresses, fetchTcsSections } from '../../features/invoices/api';
 import RepeatControl from './components/RepeatControl';
 import {
   DUE_CARD_ID,
@@ -253,6 +253,19 @@ export default function InvoicesPage() {
   const [placeOfSupplyChoice, setPlaceOfSupplyChoice] = useState<PlaceOfSupplyChoice | null>(null);
   // What the invoice being edited or duplicated was saved with.
   const [savedPlaceOfSupply, setSavedPlaceOfSupply] = useState<PlaceOfSupplyChoice | null>(null);
+  /* The place of supply taken from the customer's last sales bill (#1463), for a
+     customer with no GSTIN. It is set as placeOfSupplyChoice too; this copy says
+     where it came from, so the hint shows until the user picks a state. */
+  const [lastBillPlace, setLastBillPlace] = useState<PlaceOfSupplyChoice | null>(null);
+  /* The same place as the lookup found it, which a hand pick leaves: a converted
+     quotation's notice that its tax heads changed stays until the bill is saved,
+     or until the place of supply is set back to the shop's own state. */
+  const [lastBillFound, setLastBillFound] = useState<PlaceOfSupplyChoice | null>(null);
+  const lastPlaceLookupsRef = useRef(lastPlaceOfSupplyLookups());
+  const placeOfSupplyChoiceRef = useRef(placeOfSupplyChoice);
+  useEffect(() => {
+    placeOfSupplyChoiceRef.current = placeOfSupplyChoice;
+  }, [placeOfSupplyChoice]);
   const [dueDateMode, setDueDateMode] = useState<DueDateMode>(initialPrefs.dueDateMode);
   const [dueDate, setDueDate] = useState('');
   const [dueDateDays, setDueDateDays] = useState(initialPrefs.dueDateDays);
@@ -615,6 +628,35 @@ export default function InvoicesPage() {
     placeOfSupply,
     selectedLedger?.gst,
   );
+  const lastPlaceLookupWanted = looksUpLastPlaceOfSupply({
+    voucherType,
+    editing: editingInvoiceId !== null || editingQuotation !== null,
+    companyGst: company?.gst,
+    ledgerId: selectedLedgerId,
+    ledgerGst: selectedLedger ? (selectedLedger.gst ?? null) : undefined,
+    choice: placeOfSupplyChoice,
+  });
+  /* A customer with no GSTIN starts at the place of supply of their last sales
+     bill (#1463). A change of customer, or anything that sets the place of
+     supply first, cancels a lookup still running; a failed one changes nothing. */
+  useEffect(() => {
+    const lookups = lastPlaceLookupsRef.current;
+    if (!lastPlaceLookupWanted) return undefined;
+    void lookups.run({
+      ledgerId: selectedLedgerId,
+      companyGst: company?.gst,
+      fetchBills: fetchLastSalesBill,
+      currentChoice: () => placeOfSupplyChoiceRef.current,
+      apply: (choice) => {
+        /* Against the state as queued, not the ref: an edit, duplicate or challan
+           loader may have set a place of supply that no effect has copied yet. */
+        setPlaceOfSupplyChoice((cur) => (cur && cur.ledgerId === choice.ledgerId ? cur : choice));
+        setLastBillPlace(choice);
+        setLastBillFound(choice);
+      },
+    });
+    return () => lookups.cancel();
+  }, [lastPlaceLookupWanted, selectedLedgerId, company?.gst]);
   const composerInterstateSupply = voucherType === 'sales' && placeOfSupply
     ? isInterstatePlaceOfSupply(placeOfSupply, company?.gst)
     : isInterstateSupply(company?.gst, selectedLedger?.gst);
@@ -1486,6 +1528,9 @@ export default function InvoicesPage() {
     setInvoiceDate(toIsoDate(new Date()));
     setPlaceOfSupplyChoice(null);
     setSavedPlaceOfSupply(null);
+    setLastBillPlace(null);
+    setLastBillFound(null);
+    lastPlaceLookupsRef.current.cancel();
     setDueDateMode(prefs.dueDateMode);
     setDueDate('');
     setDueDateDays(prefs.dueDateDays);
@@ -2300,6 +2345,16 @@ export default function InvoicesPage() {
   });
   const documentName = composerDocumentName(voucherType);
   const conversionLedgerChanged = conversion !== null && Number(selectedLedgerId) !== conversion.invoice.ledger_id;
+  const conversionSplitNotice = conversion
+    ? conversionTaxSplitNotice({
+      quotationInterstate: conversion.quotation_interstate_supply ?? false,
+      lastBill: lastBillFound,
+      ledgerId: selectedLedgerId,
+      ledgerGst: selectedLedger?.gst,
+      placeOfSupply,
+      companyGst: company?.gst,
+    })
+    : null;
   const conversionShortfalls = conversion
     ? conversionLineShortfalls(conversion.invoice.items, items.map((item) => ({ productId: Number(item.productId), quantity: lineQuantity(item) })))
     : [];
@@ -2427,6 +2482,9 @@ export default function InvoicesPage() {
               <p className="muted-text">
                 Review it, scan any serials and save. This takes stock out, uses the next invoice number and closes the {conversion.document_type === 'proforma' ? 'proforma' : 'quotation'}.
               </p>
+              {conversionSplitNotice ? (
+                <p className="muted-text conversion-tax-split-notice" data-testid="quotation-conversion-tax-split">{conversionSplitNotice}</p>
+              ) : null}
               {conversionOutOfDate ? (
                 <div data-testid="quotation-conversion-out-of-date">
                   <p className="field-warning" data-warning="quotation_changed">
@@ -2438,7 +2496,7 @@ export default function InvoicesPage() {
                 </div>
               ) : null}
               {/* A discount lowered to the subtotal is said in the copy note under the totals (#1154). */}
-              {conversion.warnings.filter((warning) => warning.code !== 'discount_capped').map((warning) => (
+              {conversion.warnings.filter((warning) => warning.code !== 'discount_capped' && showsServerTaxSplitWarning(warning.code, composerInterstateSupply, conversion.quotation_interstate_supply)).map((warning) => (
                 <p key={`${warning.code}-${warning.message}`} className="field-warning" data-warning={warning.code}>
                   ⚠️ {warning.message}
                 </p>
@@ -2581,11 +2639,16 @@ export default function InvoicesPage() {
                   id="invoice-place-of-supply"
                   value={placeOfSupply}
                   onChange={(code) => {
+                    // A state picked by hand: no lookup still running may replace it, and the hint goes.
+                    lastPlaceLookupsRef.current.cancel();
+                    placeOfSupplyChoiceRef.current = { ledgerId: selectedLedgerId, code };
+                    setLastBillPlace(null);
                     setPlaceOfSupplyChoice({ ledgerId: selectedLedgerId, code });
                     // The field stays while it is in use, even when set back to the default.
                     setPlaceOfSupplyChangeFor(selectedLedgerId);
                   }}
                   warning={placeOfSupplyWarning}
+                  hint={showsLastBillHint(lastBillPlace, placeOfSupplyChoice, selectedLedgerId) ? LAST_BILL_PLACE_OF_SUPPLY_HINT : null}
                 />
               ) : null}
 

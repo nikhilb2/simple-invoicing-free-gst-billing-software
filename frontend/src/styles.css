@@ -3558,6 +3558,10 @@ a.invoice-row {
   border: 1px solid rgb(var(--rgb-info) / 0.08);
 }
 
+.summary-box .conversion-tax-split-notice {
+  margin-top: 0.5rem;
+}
+
 .summary-box__value {
   margin: 10px 0 0;
   font-size: 2rem;

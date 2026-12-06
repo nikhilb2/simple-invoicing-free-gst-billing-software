@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { StaticRouter } from 'react-router-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import Gstr1FilingPage, { Gstr1ValidationIssues } from './Gstr1FilingPage';
+import Gstr1FilingPage, { CompanyGstinCallout, Gstr1ValidationIssues } from './Gstr1FilingPage';
 import type { Gstr1ValidationError } from '../types/api';
 
 vi.mock('../context/FYContext', () => ({
@@ -35,7 +35,7 @@ describe('Gstr1FilingPage', () => {
     const missingGstin: Gstr1ValidationError = {
       invoice_number: '',
       field: 'Company GSTIN',
-      message: 'Company GSTIN is required to generate GSTR-1 export. Please set your company GSTIN in Settings.',
+      message: 'Your company GSTIN is missing. GSTR-1 needs it to work out your state.',
       severity: 'error',
     };
     const invoiceIssue: Gstr1ValidationError = {
@@ -73,6 +73,36 @@ describe('Gstr1FilingPage', () => {
       const html = render([invoiceIssue]);
       expect(html).toContain('<table');
       expect(html).not.toContain('form-error');
+    });
+  });
+
+  describe('company GSTIN callout for the exports', () => {
+    it('shows the message with a link to company settings, as Validate does', () => {
+      const html = renderToStaticMarkup(
+        <StaticRouter location="/gstr1">
+          <CompanyGstinCallout message="Your company GSTIN 'ABC' is not valid. A GSTIN has 15 characters." />
+        </StaticRouter>,
+      );
+      expect(html).toBe(
+        '<div class="form-error" role="alert">'
+        + '<div>Your company GSTIN &#x27;ABC&#x27; is not valid. A GSTIN has 15 characters.</div>'
+        + '<a class="link-button link-button--tap" href="/settings/company?focus=gstin">Open company settings →</a>'
+        + '</div>',
+      );
+    });
+
+    it('is not on the page until an export is refused', () => {
+      const client = new QueryClient();
+      try {
+        const html = renderToStaticMarkup(
+          <QueryClientProvider client={client}>
+            <StaticRouter location="/gstr1"><Gstr1FilingPage /></StaticRouter>
+          </QueryClientProvider>,
+        );
+        expect(html).not.toContain('Open company settings');
+      } finally {
+        client.clear();
+      }
     });
   });
 });

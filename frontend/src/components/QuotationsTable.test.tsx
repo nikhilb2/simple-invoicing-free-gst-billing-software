@@ -22,6 +22,7 @@ function quotation(overrides: Partial<Quotation> = {}): Quotation {
     ledger_address: null,
     ledger_gst: null,
     ledger_phone: null,
+    ledger: null,
     company_name: 'Mofna Traders',
     company_gst: null,
     company_currency_code: 'INR',

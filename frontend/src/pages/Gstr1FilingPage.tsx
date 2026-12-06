@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import api, { getApiErrorMessage, getBlobErrorMessage } from '../api/client';
+import api, { getApiErrorDetails, getApiErrorMessage } from '../api/client';
 import StatusToasts from '../components/StatusToasts';
 import PaperSizePicker from '../components/PaperSizePicker';
 import { usePaperChoice } from '../hooks/usePaperChoice';
@@ -12,6 +12,7 @@ import type { CompanyProfile, Gstr1Summary, Gstr1ValidationError, Gstr1Validatio
 import formatCurrency from '../utils/formatting';
 import { defaultFilingPeriod } from '../utils/dateRanges';
 import { zeroRateSalesNote } from '../utils/gstr1Notes';
+import { downloadErrorDisplay } from '../utils/gstr1Errors';
 import { worksheetPresets } from '../features/gstr3b/period';
 import { COMPANY_GSTIN_PATH } from '../utils/companySetup';
 
@@ -36,6 +37,8 @@ export default function Gstr1FilingPage() {
   const [loading, setLoading] = useState(false);
   const [downloading, setDownloading] = useState<'json' | 'csv' | 'pdf' | null>(null);
   const [error, setError] = useState('');
+  // An export refused for the company GSTIN: shown with a link to fix it, not as a toast.
+  const [companyGstinError, setCompanyGstinError] = useState('');
   const [paper, setPaper, requestPaper] = usePaperChoice(true);
   const [success, setSuccess] = useState('');
   const requestId = useRef(0);
@@ -51,6 +54,7 @@ export default function Gstr1FilingPage() {
     setLoading(false);
     setDownloading(null);
     setError('');
+    setCompanyGstinError('');
     setSuccess('');
   }, []);
 
@@ -85,6 +89,7 @@ export default function Gstr1FilingPage() {
     try {
       setLoading(true);
       setError('');
+      setCompanyGstinError('');
       setSuccess('');
       setValidation(null);
       setSummary(null);
@@ -125,6 +130,7 @@ export default function Gstr1FilingPage() {
     try {
       setLoading(true);
       setError('');
+      setCompanyGstinError('');
       setSuccess('');
       const response = await api.get<Gstr1Summary>(
         '/ledgers/tax-ledger/gstr1/summary',
@@ -146,6 +152,7 @@ export default function Gstr1FilingPage() {
     try {
       setDownloading(format);
       setError('');
+      setCompanyGstinError('');
       const response = await api.get(`/ledgers/tax-ledger/gstr1/export-${format}`, {
         params: { from_date: period.fromDate, to_date: period.toDate, paper: format === 'pdf' ? requestPaper : undefined },
         responseType: 'blob',
@@ -158,8 +165,12 @@ export default function Gstr1FilingPage() {
       link.click();
       window.URL.revokeObjectURL(url);
     } catch (err) {
-      const message = await getBlobErrorMessage(err, `Unable to download GSTR-1 ${format.toUpperCase()}`);
-      if (id === requestId.current) setError(message);
+      const details = await getApiErrorDetails(err, `Unable to download GSTR-1 ${format.toUpperCase()}`);
+      if (id === requestId.current) {
+        const shown = downloadErrorDisplay(details);
+        setCompanyGstinError(shown.companyGstin);
+        setError(shown.toast);
+      }
     } finally {
       if (id === requestId.current) setDownloading(null);
     }
@@ -300,6 +311,8 @@ export default function Gstr1FilingPage() {
         </div>
       </ScopeBar>
 
+      {companyGstinError ? <CompanyGstinCallout message={companyGstinError} /> : null}
+
       {step === 'select-period' ? (
         <section className="content-grid content-grid--single">
           <article className="panel stack">
@@ -363,6 +376,18 @@ export default function Gstr1FilingPage() {
    Validation results
    ──────────────────────────────────────────────────────────────────────── */
 
+/** A company GSTIN problem, with the way to fix it: the same for Validate and for the exports. */
+export function CompanyGstinCallout({ message }: { message: string }) {
+  return (
+    <div className="form-error" role="alert">
+      <div>{message}</div>
+      <Link to={COMPANY_GSTIN_PATH} className="link-button link-button--tap">
+        Open company settings →
+      </Link>
+    </div>
+  );
+}
+
 /** The issues a validation pass found. A missing or invalid company GSTIN is
  *  about no one invoice, and the user fixes it in company settings, so it
  *  shows above the table with a link there (#1103) instead of as a table row
@@ -373,14 +398,7 @@ export function Gstr1ValidationIssues({ errors }: { errors: Gstr1ValidationError
 
   return (
     <>
-      {companyIssue ? (
-        <div className="form-error" role="alert">
-          <div>{companyIssue.message}</div>
-          <Link to={COMPANY_GSTIN_PATH} className="link-button link-button--tap">
-            Open company settings →
-          </Link>
-        </div>
-      ) : null}
+      {companyIssue ? <CompanyGstinCallout message={companyIssue.message} /> : null}
       {invoiceIssues.length > 0 ? (
         <div className="table-wrap" style={{ maxHeight: 480, overflow: 'auto' }}>
           <table className="invoice-feed-table">

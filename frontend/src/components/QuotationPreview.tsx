@@ -223,7 +223,9 @@ export default function QuotationPreview({ quotation, menuActions = [], meta, on
           resourceId={quotation.id}
           label={title}
           messageLead={`${title}${quotation.company_name ? ` from ${quotation.company_name}` : ''}`}
-          phone={quotation.ledger_phone}
+          // The customer's phone as saved now, not the copy the quotation was made with:
+          // a changed number must not get the quote (#1474). No fallback to ledger_phone.
+          phone={quotation.ledger?.phone_number}
           onClose={() => setShowShareModal(false)}
         />
       ) : null}

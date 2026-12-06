@@ -270,6 +270,8 @@ export type ApiErrorDetails = {
   message: string;
   /** The same problems by field, when the API named the fields. */
   fieldErrors: ApiFieldError[];
+  /** The machine code of a `detail: {code, message}` error, so a caller can act on it without matching text. */
+  code?: string;
 };
 
 // Pydantic's wording for the mistakes a form can make. Anything else keeps its own text.
@@ -340,7 +342,7 @@ function readDetail(detail: unknown): ApiErrorDetails | null {
     return fieldErrors.length ? { message: fieldErrors.map((e) => e.message).join(' '), fieldErrors } : null;
   }
   if (detail && typeof detail === 'object') {
-    const { message, errors } = detail as { message?: unknown; errors?: unknown };
+    const { message, errors, code } = detail as { message?: unknown; errors?: unknown; code?: unknown };
     // {message, errors: [{field, message}]}: the list is the useful part.
     const fieldErrors = Array.isArray(errors)
       ? errors.filter((e): e is ApiFieldError => typeof e?.field === 'string' && typeof e?.message === 'string')
@@ -348,9 +350,10 @@ function readDetail(detail: unknown): ApiErrorDetails | null {
     if (fieldErrors.length) {
       return { message: fieldErrors.map((e) => e.message).join(' '), fieldErrors };
     }
-    // Coded errors carry {code, message}; show the message.
+    // Coded errors carry {code, message}; show the message, and keep the code for
+    // callers that act on it. With responseType: 'blob', getApiErrorCode cannot see it.
     if (typeof message === 'string' && message) {
-      return { message, fieldErrors: [] };
+      return typeof code === 'string' ? { message, fieldErrors: [], code } : { message, fieldErrors: [] };
     }
   }
   return null;

@@ -21,6 +21,7 @@ import {
   revealFieldError,
   shownFieldErrors,
   startsWithNoStock,
+  stockTypedProblem,
   type ProductFieldKey,
 } from '../../catalogue/productFormRules';
 
@@ -131,6 +132,7 @@ export default function ProductQuickCreateModal({ countsStockByDefault, showSeri
       submitGuard.release();
       setSaveFailed(false);
       setHsnRefused(false);
+      setOpeningStockBadInput(false);
       setProductForm((form) => productFormOnOpen(form, countsStockByDefault, showSerialAndDecimalOptions));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -138,13 +140,21 @@ export default function ProductQuickCreateModal({ countsStockByDefault, showSeri
 
   /* Stock is only counted here for a plain tracked product: serials are received
      on a purchase entry, and an untracked product has no stock to open with. */
+  const [openingStockBadInput, setOpeningStockBadInput] = useState(false);
   const asksOpeningStock = productForm.maintain_inventory && !productForm.track_serials;
-  const openingQuantity = asksOpeningStock ? Number(productForm.initial_quantity || 0) : 0;
+  const stockTypedErr = asksOpeningStock
+    ? stockTypedProblem(productForm.initial_quantity, openingStockBadInput)
+    : '';
+  const openingQuantity = asksOpeningStock && !stockTypedErr ? Number(productForm.initial_quantity || 0) : 0;
   /* Opening stock starts empty, not 0, and must be answered while stock is
      tracked: a prefilled 0 got saved unnoticed, and the first invoice then
      failed on stock. 0 stays allowed, with the warning. */
   const openingStockAnswered = productForm.initial_quantity.trim() !== '';
-  const noOpeningStock = openingStockAnswered && !productForm.track_serials && startsWithNoStock(productForm.maintain_inventory, openingQuantity);
+  const noOpeningStock =
+    openingStockAnswered &&
+    !stockTypedErr &&
+    !productForm.track_serials &&
+    startsWithNoStock(productForm.maintain_inventory, openingQuantity);
   // The fields a save was refused for, and the id to bring into view after that render.
   const [flagged, setFlagged] = useState<ProductFieldKey[]>([]);
   const [reveal, setReveal] = useState<{ id: string } | null>(null);
@@ -156,7 +166,7 @@ export default function ProductQuickCreateModal({ countsStockByDefault, showSeri
     price: productForm.price,
     gstRate: productForm.gst_rate,
     priceNoun: 'unit price',
-    stockMissing: asksOpeningStock && !openingStockAnswered,
+    stockMissing: asksOpeningStock && !openingStockAnswered && !stockTypedErr,
   });
   const fieldErrors = shownFieldErrors(flagged, fieldProblems);
   const FIELD_IDS: Record<ProductFieldKey, string> = {
@@ -165,8 +175,10 @@ export default function ProductQuickCreateModal({ countsStockByDefault, showSeri
     gst: 'modal-product-gst-rate',
     stock: 'modal-product-opening-stock',
   };
-  const errorProps = (key: ProductFieldKey) =>
-    fieldErrors[key] ? { 'aria-invalid': true as const, 'aria-describedby': `${FIELD_IDS[key]}-error` } : {};
+  const errorProps = (key: ProductFieldKey) => {
+    const active = key === 'stock' ? Boolean(stockTypedErr || fieldErrors.stock) : Boolean(fieldErrors[key]);
+    return active ? { 'aria-invalid': true as const, 'aria-describedby': `${FIELD_IDS[key]}-error` } : {};
+  };
   const fieldError = (key: ProductFieldKey) =>
     fieldErrors[key] ? (
       <p className="field-error field-error--block" id={`${FIELD_IDS[key]}-error`} role="alert">
@@ -204,6 +216,12 @@ export default function ProductQuickCreateModal({ countsStockByDefault, showSeri
       return;
     }
     setFlagged([]);
+
+    if (stockTypedErr) {
+      setFeedbackError('');
+      setReveal({ id: FIELD_IDS.stock });
+      return;
+    }
 
     if (hsnProblem(hsnCode)) {
       // Said under the HSN field, not as a pop-up the owner has to match to a field.
@@ -404,15 +422,26 @@ export default function ProductQuickCreateModal({ countsStockByDefault, showSeri
                 min="0"
                 step={productForm.allow_decimal ? '0.001' : '1'}
                 value={productForm.initial_quantity}
-                onChange={(event) => setProductForm((current) => ({ ...current, initial_quantity: event.target.value }))}
+                onChange={(event) => {
+                  setOpeningStockBadInput(event.target.validity.badInput);
+                  setProductForm((current) => ({ ...current, initial_quantity: event.target.value }));
+                }}
                 placeholder="How many you have now"
                 required
                 {...errorProps('stock')}
               />
-              {fieldError('stock')}
-              {noOpeningStock
-                ? <small className="field-warning" role="status">{NO_STOCK_WARNING}</small>
-                : <small className="field-hint">An invoice can only sell what is in stock.</small>}
+              {stockTypedErr ? (
+                <p className="field-error field-error--block" id={`${FIELD_IDS.stock}-error`} role="alert">
+                  {stockTypedErr}
+                </p>
+              ) : (
+                <>
+                  {fieldError('stock')}
+                  {noOpeningStock
+                    ? <small className="field-warning" role="status">{NO_STOCK_WARNING}</small>
+                    : <small className="field-hint">An invoice can only sell what is in stock.</small>}
+                </>
+              )}
             </div>
           ) : null}
           <div className="field">

@@ -17,6 +17,7 @@ import {
   CURRENT_STOCK_ZERO_WARNING,
   asksCurrentStock,
   currentStockProblem,
+  stockTypedProblem,
   STOCK_NOT_COUNTED_NOTE,
   hsnProblem,
   errorAfterHsnEdit,
@@ -213,6 +214,8 @@ export default function ProductFormModal({
   // quantity field must survive a retry after the product itself saved.
   const [countedAtOpen] = useState(() => row?.maintain_inventory ?? true);
   const [stockNow, setStockNow] = useState('');
+  const [stockNowBadInput, setStockNowBadInput] = useState(false);
+  const [initialQtyBadInput, setInitialQtyBadInput] = useState(false);
   // What the last product update sent, and what it answered: a retry skips the
   // product calls only when nothing changed since.
   const savedRef = useRef<SavedProduct | null>(null);
@@ -243,7 +246,14 @@ export default function ProductFormModal({
   function update<K extends keyof FormState>(key: K, value: FormState[K]) {
     setForm((current) => ({ ...current, [key]: value }));
     // Unticking drops the number typed for the stock question.
-    if (key === 'maintain_inventory' && value === false) setStockNow('');
+    if (key === 'maintain_inventory' && value === false) {
+      setStockNow('');
+      setStockNowBadInput(false);
+      setInitialQtyBadInput(false);
+    }
+    if (key === 'track_serials' && value === true) {
+      setInitialQtyBadInput(false);
+    }
   }
 
   /** Serial tracking rules out fractional units and cannot run without stock. */
@@ -259,12 +269,17 @@ export default function ProductFormModal({
 
   /* A product that does not count stock opens with none: the API refuses a
      quantity for it, so one typed before unticking is dropped. */
+  const asksInitialStock = !isEdit && form.maintain_inventory && !form.track_serials;
+  const initialQtyProblem = asksInitialStock
+    ? stockTypedProblem(form.initial_quantity, initialQtyBadInput)
+    : '';
+
   const openingQuantity = !form.maintain_inventory
     ? 0
     : form.track_serials
       ? form.serial_numbers.length
       : Number(form.initial_quantity || 0);
-  const noOpeningStock = !isEdit && startsWithNoStock(form.maintain_inventory, openingQuantity);
+  const noOpeningStock = !isEdit && !initialQtyProblem && startsWithNoStock(form.maintain_inventory, openingQuantity);
 
   const shows = (field: AdvancedField) => isAdvancedFieldVisible(field, nextPinned, prefs);
   const hiddenAdvanced = ADVANCED_FIELDS.filter((field) => !shows(field));
@@ -280,7 +295,8 @@ export default function ProductFormModal({
 
   const asksStock = isEdit && asksCurrentStock(countedAtOpen, form.maintain_inventory, form.track_serials);
   const stockNowProblem = asksStock
-    ? currentStockProblem(stockNow, { allowDecimal: form.allow_decimal, name: row?.name, unit: resolvedUnit || 'Pieces' })
+    ? stockTypedProblem(stockNow, stockNowBadInput) ||
+      currentStockProblem(stockNow, { allowDecimal: form.allow_decimal, name: row?.name, unit: resolvedUnit || 'Pieces' })
     : '';
   const startingStock = asksStock && !stockNowProblem ? Number(stockNow || 0) : 0;
 
@@ -362,6 +378,12 @@ export default function ProductFormModal({
       return;
     }
     setFlagged([]);
+
+    if (initialQtyProblem) {
+      setError('');
+      setReveal({ id: 'product-initial-qty' });
+      return;
+    }
 
     if (stockNowProblem) {
       setError('');
@@ -631,11 +653,22 @@ export default function ProductFormModal({
                     step={form.allow_decimal ? '0.001' : '1'}
                     min="0"
                     value={form.initial_quantity}
-                    onChange={(e) => update('initial_quantity', e.target.value)}
+                    onChange={(e) => {
+                      setInitialQtyBadInput(e.target.validity.badInput);
+                      update('initial_quantity', e.target.value);
+                    }}
+                    aria-describedby={initialQtyProblem ? 'product-initial-qty-error' : 'product-initial-qty-hint'}
+                    {...(initialQtyProblem ? { 'aria-invalid': true as const } : {})}
                   />
-                  <p className="field-hint">
-                    After this, stock only moves through an audited adjustment.
-                  </p>
+                  {initialQtyProblem ? (
+                    <p className="field-error field-error--block" id="product-initial-qty-error" role="alert">
+                      {initialQtyProblem}
+                    </p>
+                  ) : (
+                    <p className="field-hint" id="product-initial-qty-hint">
+                      After this, stock only moves through an audited adjustment.
+                    </p>
+                  )}
                 </label>
               )}
               {noOpeningStock ? (
@@ -763,7 +796,10 @@ export default function ProductFormModal({
                             step={form.allow_decimal ? '0.001' : '1'}
                             placeholder="0"
                             value={stockNow}
-                            onChange={(e) => setStockNow(e.target.value)}
+                            onChange={(e) => {
+                              setStockNowBadInput(e.target.validity.badInput);
+                              setStockNow(e.target.value);
+                            }}
                             aria-describedby={`product-current-stock-unit ${
                               stockNowProblem ? 'product-current-stock-error' : 'product-current-stock-note'
                             }`}
