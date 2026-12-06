@@ -29,7 +29,7 @@ def test_invoice_total_overflow_rolls_back_and_maximum_still_saves(tenant, app_d
 
     def reject(response):
         assert response.status_code == 400, response.text
-        assert "100,000,000" in response.json()["detail"]
+        assert "₹10,00,00,000" in response.json()["detail"]
 
     reject(client.post("/api/invoices/", json=oversized))
     assert _stock(app_db, tenant["product"]) == stock_before

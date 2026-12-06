@@ -1217,7 +1217,7 @@ export default function InvoicesPage() {
     return lineFieldProblem(item, field) ?? checkProblem(field);
   }
 
-  const hasLineAmountMax = items.some((item) => lineAmountMaxProblem(item) !== null);
+  const hasLineAmountMax = items.some((item) => !isTrackedLine(item) && lineAmountMaxProblem(item) !== null);
   const billTotalTooLarge = hasTotalsBlock && billTotalProblem(projectedTotalAmount, hasLineAmountMax) !== null;
   useEffect(() => {
     if (billTotalBlocked && !billTotalTooLarge) setBillTotalBlocked(false);

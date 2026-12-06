@@ -459,3 +459,11 @@ describe('the quotation edit keeps the quoted rate', () => {
     expect(page).not.toMatch(/formItemToQuotationLine[^\n]*gst_rate/);
   });
 });
+
+/* #1518 review: serial-tracked lines have no quantity field error, so hasLineAmountMax
+   must ignore tracked lines and let billTotalTooLarge surface the bill-total message. */
+describe('bill-total limit check excludes serial-tracked lines', () => {
+  it('counts only non-tracked lines in hasLineAmountMax', () => {
+    expect(page).toContain('const hasLineAmountMax = items.some((item) => !isTrackedLine(item) && lineAmountMaxProblem(item) !== null);');
+  });
+});
