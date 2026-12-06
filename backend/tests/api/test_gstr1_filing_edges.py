@@ -103,14 +103,35 @@ def test_company_gstin_blocks_validation_with_the_export_error(client, seller, d
     error = company_errors[0]
     assert error["severity"] == "error"
     assert error["invoice_number"] == ""
-    assert "Settings" in error["message"]
+    # The app links to company settings, so the text no longer says "in Settings".
+    assert "Settings" not in error["message"]
+    assert error["message"].startswith(("Your company GSTIN", "We can't tell your state"))
     assert result["total_invoices"] == int(with_sale)
     assert result["valid_invoices"] == int(with_sale)
     assert result["invalid_invoices"] == 0
 
-    response = client.get("/api/ledgers/tax-ledger/gstr1/export-json", params=_period())
-    assert response.status_code == 400
-    assert error["message"] in response.json()["detail"]
+    # Both exports refuse with the same words and a code the app reads instead of
+    # the text, and without the "GSTR-1 validation failed:" prefix.
+    for export in ("export-json", "export-csv"):
+        response = client.get(f"/api/ledgers/tax-ledger/gstr1/{export}", params=_period())
+        assert response.status_code == 400, export
+        assert response.json()["detail"] == {"code": "company_gstin", "message": error["message"]}, export
+
+
+@pytest.mark.parametrize(
+    "gstin, message",
+    [
+        ("", "Your company GSTIN is missing. GSTR-1 needs it to work out your state."),
+        ("INVALID", "Your company GSTIN 'INVALID' is not valid. A GSTIN has 15 characters."),
+        ("00AAAAA1234F1Z5", "We can't tell your state from your company GSTIN. Check its first two digits."),
+    ],
+    ids=["missing", "invalid", "no-state"],
+)
+def test_company_gstin_messages_say_what_is_wrong(client, seller, db_session, gstin, message):
+    seller.gst = gstin
+    db_session.commit()
+
+    assert [e["message"] for e in _by_field(_validate(client), "Company GSTIN")] == [message]
 
 
 def test_valid_company_gstin_allows_validation_and_export(client, seller):

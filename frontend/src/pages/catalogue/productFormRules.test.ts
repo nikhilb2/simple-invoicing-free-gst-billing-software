@@ -12,6 +12,8 @@ import {
   productFieldProblems,
   shownFieldErrors,
   startsWithNoStock,
+  STOCK_NUMBER_REQUIRED,
+  stockTypedProblem,
 } from './productFormRules';
 
 describe('GST slabs', () => {
@@ -131,5 +133,22 @@ describe('HSN/SAC refusal in the quick-add sheet (issue 1440)', () => {
     );
     expect(hsnSavedNote('9999', null)).toBe('');
     expect(hsnSavedNote('9999', undefined)).toBe('');
+  });
+});
+
+describe('unparseable stock box input (issue 1504)', () => {
+  test('flags badInput from type=number boxes (1e, -, ., e5) with Enter a number, like 25.', () => {
+    expect(stockTypedProblem('', true)).toBe(STOCK_NUMBER_REQUIRED);
+    expect(STOCK_NUMBER_REQUIRED).toBe('Enter a number, like 25.');
+    expect(stockTypedProblem('1e', false)).toBe(STOCK_NUMBER_REQUIRED);
+    expect(stockTypedProblem('e5', false)).toBe(STOCK_NUMBER_REQUIRED);
+  });
+
+  test('allows empty boxes, zero, integers, and valid scientific notation like 1e2', () => {
+    expect(stockTypedProblem('', false)).toBe('');
+    expect(stockTypedProblem('   ', false)).toBe('');
+    expect(stockTypedProblem('0', false)).toBe('');
+    expect(stockTypedProblem('25', false)).toBe('');
+    expect(stockTypedProblem('1e2', false)).toBe('');
   });
 });

@@ -92,7 +92,21 @@ export function asksCurrentStock(countedAtOpen: boolean, maintainInventory: bool
 }
 
 export const CURRENT_STOCK_NEGATIVE = 'Enter 0 or more.';
+export const STOCK_NUMBER_REQUIRED = 'Enter a number, like 25.';
 export const CURRENT_STOCK_HELPER = "We'll start counting from this number. Sales will reduce it.";
+
+/**
+ * Reports an unparseable value in a numeric stock box (e.g. `1e`, `-`, `.`,
+ * `e5`, where the browser keeps the characters on screen, yields `""` as
+ * `value`, and sets `validity.badInput = true`). Empty boxes and valid numbers
+ * (including `1e2` = 100) return `''`.
+ */
+export function stockTypedProblem(value: string, badInput = false): string {
+  if (badInput) return STOCK_NUMBER_REQUIRED;
+  const text = value.trim();
+  if (text !== '' && !Number.isFinite(Number(text))) return STOCK_NUMBER_REQUIRED;
+  return '';
+}
 export const CURRENT_STOCK_ZERO_WARNING = 'With 0 in stock, bills for this item will be refused until you add stock.';
 export const CURRENT_STOCK_NOTE = 'Opening stock when counting was turned on';
 export const CURRENT_STOCK_FAILED = 'Stock counting is on, but we could not save the quantity. Try Save again.';

@@ -110,6 +110,14 @@ export async function fetchInvoicePage(filters: InvoiceFilters): Promise<Paginat
   return res.data;
 }
 
+/** A customer's newest sales bill that is not cancelled (#1463): the list endpoint leaves cancelled ones out and sorts newest first. */
+export async function fetchLastSalesBill(ledgerId: string): Promise<Invoice[]> {
+  const res = await api.get<PaginatedInvoices>('/invoices/', {
+    params: { voucher_type: 'sales', ledger_id: ledgerId, page: 1, page_size: 1 },
+  });
+  return res.data.items;
+}
+
 export async function fetchDueInvoicePage(filters: DueInvoiceFilters): Promise<PaginatedInvoices> {
   const params: Record<string, string | number> = {
     page: filters.page,

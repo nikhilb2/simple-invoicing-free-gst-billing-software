@@ -18,10 +18,23 @@ from src.db.tenant_context import set_tenant_context
 from src.models.inventory import Inventory
 from src.models.marketplace import MarketplaceConnection, MarketplaceListing
 from src.models.product import Product
+from src.schemas.marketplace import check_order_quantity_range
 from src.services.marketplace.client import MarketplaceError, client_for_connection
 from src.services.company_access import company_scope
 
 logger = logging.getLogger(__name__)
+
+
+class ListingQuantityRangeError(ValueError):
+    """A change would leave the listing's minimum order above its maximum.
+
+    field is the side the request sent, so the error points at the input the
+    user just changed.
+    """
+
+    def __init__(self, message: str, field: str):
+        super().__init__(message)
+        self.field = field
 
 
 def local_quantity(db: Session, company_id: int, product_id: int) -> Decimal:
@@ -137,6 +150,23 @@ def update_listing(
     payload,
     client,
 ) -> MarketplaceListing:
+    # The schema only sees what this request sent; a new minimum must still sit
+    # at or below the stored maximum, and the other way round. Checked before
+    # anything on the listing changes, and only when the request sends one of
+    # them: rows saved with min above max before this check existed must still
+    # take a pause or a rename.
+    sent_min = payload.min_order_quantity is not None
+    sent_max = payload.max_order_quantity is not None
+    if sent_min or sent_max:
+        try:
+            check_order_quantity_range(
+                payload.min_order_quantity if sent_min else listing.min_order_quantity,
+                payload.max_order_quantity if sent_max else listing.max_order_quantity,
+            )
+        except ValueError as exc:
+            field = "min_order_quantity" if sent_min and not sent_max else "max_order_quantity"
+            raise ListingQuantityRangeError(str(exc), field) from exc
+
     changes: dict = {}
     if payload.title is not None:
         listing.title = payload.title[:255]

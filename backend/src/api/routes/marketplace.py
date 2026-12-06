@@ -454,6 +454,17 @@ def patch_listing(
         listings_service.update_listing(
             db, connection, listing, payload, client_for_connection(connection)
         )
+    except listings_service.ListingQuantityRangeError as exc:
+        # Shaped like FastAPI's own validation errors, so the frontend reads
+        # it the same way as a 422 the schema raised.
+        raise HTTPException(
+            status_code=422,
+            detail=[{
+                "type": "value_error",
+                "loc": ["body", exc.field],
+                "msg": str(exc),
+            }],
+        ) from exc
     except MarketplaceError as exc:
         raise _http(exc) from exc
     db.refresh(listing)

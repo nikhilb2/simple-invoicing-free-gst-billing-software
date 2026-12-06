@@ -92,13 +92,21 @@ export default function Tabs<T extends string>({
 
 export function TabPanel({
   id,
+  className,
   children,
 }: {
   id: string;
+  className?: string;
   children: React.ReactNode;
 }) {
   return (
-    <div className="tab-panel" role="tabpanel" id={tabPanelId(id)} aria-labelledby={tabId(id)} tabIndex={0}>
+    <div
+      className={className ? `tab-panel ${className}` : 'tab-panel'}
+      role="tabpanel"
+      id={tabPanelId(id)}
+      aria-labelledby={tabId(id)}
+      tabIndex={0}
+    >
       {children}
     </div>
   );

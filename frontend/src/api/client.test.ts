@@ -294,6 +294,20 @@ describe('reading API errors', () => {
       });
     });
 
+    it('keeps the code of a coded error read out of a blob', async () => {
+      const error = failure(400, asBlob({ detail: { code: 'company_gstin', message: 'Your company GSTIN is missing.' } }));
+      await expect(getApiErrorDetails(error, 'x')).resolves.toEqual({
+        message: 'Your company GSTIN is missing.',
+        fieldErrors: [],
+        code: 'company_gstin',
+      });
+    });
+
+    it('has no code for a plain string detail', async () => {
+      const details = await getApiErrorDetails(failure(400, asBlob({ detail: 'Pick a date range' })), 'x');
+      expect(details).not.toHaveProperty('code');
+    });
+
     it('falls back when a blob is not JSON', async () => {
       const error = failure(502, new Blob(['<html>Bad gateway</html>']));
       await expect(getApiErrorDetails(error, 'Failed to generate')).resolves.toEqual({

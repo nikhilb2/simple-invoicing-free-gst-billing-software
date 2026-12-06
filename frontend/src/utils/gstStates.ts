@@ -109,3 +109,169 @@ export function stalePlaceOfSupplyWarning(
     + `is now in ${buyerState} – ${name(buyerState)}. It won't change on its own, so check it before saving.`
   );
 }
+
+/** The hint under the place of supply while it is still the one taken from the customer's last bill (#1463). */
+export const LAST_BILL_PLACE_OF_SUPPLY_HINT = 'Same as your last bill for this customer. Change it if this one is going to another state.';
+
+/**
+ * Whether a new sale should look up the customer's last bill for its place of
+ * supply (#1463). Only a customer with no GSTIN, since a GSTIN already names
+ * the state; only a new sale by a seller with a GSTIN; and only while nothing
+ * has set the place of supply for this customer yet (a hand pick, or a copy,
+ * repeat or conversion that carries its own).
+ */
+export function looksUpLastPlaceOfSupply({
+  voucherType,
+  editing,
+  companyGst,
+  ledgerId,
+  ledgerGst,
+  choice,
+}: {
+  voucherType: string;
+  /** A saved invoice or quotation is open for editing. */
+  editing: boolean;
+  companyGst?: string | null;
+  ledgerId: string;
+  /** Undefined while the customer is not in the loaded list, so their GSTIN is not known. */
+  ledgerGst: string | null | undefined;
+  choice: PlaceOfSupplyChoice | null;
+}): boolean {
+  if (voucherType !== 'sales' || editing || !stateCode(companyGst) || !ledgerId) return false;
+  if (ledgerGst === undefined || ledgerGst?.trim()) return false;
+  return !(choice && choice.ledgerId === ledgerId);
+}
+
+export type LastSaleBill = {
+  ledger_id: number | null;
+  voucher_type: string;
+  status?: string;
+  place_of_supply?: string | null;
+};
+
+/**
+ * The place of supply to start a new sale at: that of the customer's newest
+ * sales bill (bills come newest first) that is not cancelled and has one. Empty
+ * when there is none, or when it is the seller's own state, which is the
+ * default anyway.
+ */
+export function lastBillPlaceOfSupply(bills: LastSaleBill[], ledgerId: string, companyGst?: string | null): string {
+  const last = bills.find((bill) => (
+    String(bill.ledger_id) === ledgerId
+    && bill.voucher_type === 'sales'
+    && bill.status !== 'cancelled'
+    && Boolean(bill.place_of_supply)
+  ));
+  const code = last?.place_of_supply ?? '';
+  if (!STATE_CODES.has(code) || code === stateCode(companyGst)) return '';
+  return code;
+}
+
+/**
+ * Lookups of customers' last place of supply. Only the newest one may answer:
+ * picking another customer or a state by hand cancels any still running, so a
+ * slow answer never overwrites what the user chose or lands on another
+ * customer. A failed lookup changes nothing.
+ */
+export function lastPlaceOfSupplyLookups() {
+  let current = 0;
+  return {
+    cancel() {
+      current += 1;
+    },
+    async run({
+      ledgerId,
+      companyGst,
+      fetchBills,
+      currentChoice,
+      apply,
+    }: {
+      ledgerId: string;
+      companyGst?: string | null;
+      fetchBills: (ledgerId: string) => Promise<LastSaleBill[]>;
+      /** The place of supply chosen at the moment the answer comes. */
+      currentChoice: () => PlaceOfSupplyChoice | null;
+      apply: (choice: PlaceOfSupplyChoice) => void;
+    }): Promise<void> {
+      current += 1;
+      const token = current;
+      let code: string;
+      try {
+        code = lastBillPlaceOfSupply(await fetchBills(ledgerId), ledgerId, companyGst);
+      } catch {
+        return;
+      }
+      if (token !== current || !code) return;
+      const choice = currentChoice();
+      if (choice && choice.ledgerId === ledgerId) return;
+      apply({ ledgerId, code });
+    },
+  };
+}
+
+/** The hint shows while the place of supply is still the one taken from the last bill. */
+export function showsLastBillHint(
+  prefill: PlaceOfSupplyChoice | null,
+  choice: PlaceOfSupplyChoice | null,
+  ledgerId: string,
+): boolean {
+  return Boolean(
+    prefill && choice && ledgerId
+    && prefill.ledgerId === ledgerId && choice.ledgerId === ledgerId && choice.code === prefill.code,
+  );
+}
+
+/**
+ * The notice in the "Creating a tax invoice from QT-…" box (#1463). A quotation or
+ * proforma keeps no place of supply, so for a customer with no GSTIN its tax was
+ * CGST + SGST, the shop's own state. When the bill starts at the state of the
+ * customer's last bill instead, its tax heads change, and this says so before
+ * saving. Empty when the heads are the same as the quotation's, when the place of
+ * supply is the shop's own state (or was set back to it), and for a customer with
+ * a GSTIN or with no earlier bill in another state.
+ */
+export function conversionTaxSplitNotice({
+  quotationInterstate,
+  lastBill,
+  ledgerId,
+  ledgerGst,
+  placeOfSupply,
+  companyGst,
+}: {
+  /** Whether the quotation's tax was IGST. */
+  quotationInterstate: boolean;
+  /** Where the customer's last bill went, as the lookup found it. A hand pick leaves it. */
+  lastBill: PlaceOfSupplyChoice | null;
+  ledgerId: string;
+  ledgerGst: string | null | undefined;
+  /** The bill's place of supply as it now stands. */
+  placeOfSupply: string;
+  companyGst?: string | null;
+}): string | null {
+  if (!lastBill || !ledgerId || lastBill.ledgerId !== ledgerId || ledgerGst?.trim()) return null;
+  const companyState = stateCode(companyGst);
+  if (!companyState || !placeOfSupply || placeOfSupply === companyState) return null;
+  const interstate = isInterstatePlaceOfSupply(placeOfSupply, companyGst);
+  if (interstate === quotationInterstate) return null;
+  const heads = (igst: boolean) => (igst ? 'IGST' : 'CGST + SGST');
+  const lastState = GST_STATES.find((state) => state.code === lastBill.code)?.name ?? lastBill.code;
+  return (
+    `Tax will now be ${heads(interstate)} instead of ${heads(quotationInterstate)}, because your last bill `
+    + `for this customer went to ${lastState}. The tax heads change; the total tax stays the same.`
+  );
+}
+
+/**
+ * Whether the server's "tax split changed" warning on a quotation conversion should
+ * show. It compares the quotation with the customer's saved GSTIN, but the bill can
+ * end up with the quotation's own tax heads (the last bill's place of supply, or a
+ * hand pick, cancels the change), and then the warning would contradict the bill.
+ */
+export function showsServerTaxSplitWarning(
+  code: string,
+  billInterstate: boolean,
+  quotationInterstate: boolean | null | undefined,
+): boolean {
+  if (code !== 'tax_split_changed') return true;
+  return billInterstate !== (quotationInterstate ?? false);
+}

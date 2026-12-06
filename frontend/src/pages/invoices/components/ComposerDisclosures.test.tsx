@@ -115,6 +115,39 @@ describe('composer layout, issue 1214', () => {
     expect(at('<PlaceOfSupplyLine')).toBeLessThan(at('<PlaceOfSupplyField'));
   });
 
+  it("starts a customer with no GSTIN at their last bill's place of supply, with the hint, issue 1463", () => {
+    expect(source).toContain('fetchBills: fetchLastSalesBill');
+    expect(source).toContain('hint={showsLastBillHint(lastBillPlace, placeOfSupplyChoice, selectedLedgerId) ? LAST_BILL_PLACE_OF_SUPPLY_HINT : null}');
+    // A hand pick cancels any lookup still running and drops the hint before it sets the state.
+    const handPick = source.slice(at('<PlaceOfSupplyField'), at('hint={showsLastBillHint'));
+    expect(handPick.indexOf('lastPlaceLookupsRef.current.cancel();')).toBeGreaterThan(-1);
+    expect(handPick.indexOf('setLastBillPlace(null);')).toBeGreaterThan(-1);
+    expect(handPick.indexOf('lastPlaceLookupsRef.current.cancel();')).toBeLessThan(handPick.indexOf('setPlaceOfSupplyChoice({ ledgerId: selectedLedgerId, code })'));
+    // The prefill is a choice, never what a saved bill was saved with.
+    expect(source).not.toMatch(/setSavedPlaceOfSupply\(choice\)/);
+  });
+
+  it('says in the quotation conversion box when the last bill changes the tax heads, review of 1480', () => {
+    const box = source.slice(at('data-testid="quotation-conversion-banner"'), at('{conversionOutOfDate ? ('));
+    // The second paragraph: after "Review it, …", before any warning.
+    expect(box.indexOf('Review it, scan any serials and save.')).toBeGreaterThan(-1);
+    expect(box.indexOf('<p className="muted-text conversion-tax-split-notice" data-testid="quotation-conversion-tax-split">{conversionSplitNotice}</p>'))
+      .toBeGreaterThan(box.indexOf('Review it, scan any serials and save.'));
+    expect(source).toContain('quotationInterstate: conversion.quotation_interstate_supply ?? false');
+    // The server's own tax_split_changed warning is hidden when the bill's heads equal the quotation's.
+    expect(source).toContain('showsServerTaxSplitWarning(warning.code, composerInterstateSupply, conversion.quotation_interstate_supply)');
+    expect(source).toContain('lastBill: lastBillFound,');
+    // A hand pick drops the hint but not the notice; a reset (after saving, or a cancel) drops both.
+    const handPick = source.slice(at('<PlaceOfSupplyField'), at('hint={showsLastBillHint'));
+    expect(handPick).not.toContain('setLastBillFound(null)');
+    expect(source).toMatch(/setLastBillPlace\(null\);\n\s*setLastBillFound\(null\);/);
+  });
+
+  it("applies the last bill's place of supply against the queued state, so a loader's pick is kept", () => {
+    expect(source).toContain('setPlaceOfSupplyChoice((cur) => (cur && cur.ledgerId === choice.ledgerId ? cur : choice));');
+    expect(source).not.toContain('setPlaceOfSupplyChoice(choice);');
+  });
+
   it('says "Prices include GST" in the Items header only while it is on', () => {
     expect(source).toMatch(/\{taxInclusive \? \(\s*<PricesIncludeGstNote/);
   });

@@ -599,7 +599,10 @@ export type Quotation = {
   ledger_name: string | null;
   ledger_address: string | null;
   ledger_gst: string | null;
+  /** The phone as it was when the document was saved: what the PDF prints. */
   ledger_phone: string | null;
+  /** The customer as saved today. Share uses its phone, not ledger_phone (#1474). */
+  ledger: Ledger | null;
   company_name: string | null;
   company_gst: string | null;
   company_currency_code: string | null;
@@ -692,6 +695,8 @@ export type QuotationConversionDraft = {
   quotation_total_amount?: number;
   /** The quotation's own bill discount; the invoice's is lower when it was above the subtotal. */
   quotation_discount_value?: number | null;
+  /** The quotation's tax was IGST rather than CGST + SGST, from the GSTINs it was written with (#1463). */
+  quotation_interstate_supply?: boolean;
 };
 
 export type DeliveryChallanStatus = 'open' | 'invoiced' | 'cancelled';

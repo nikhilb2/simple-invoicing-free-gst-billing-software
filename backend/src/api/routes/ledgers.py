@@ -2652,14 +2652,25 @@ def _zero_rate_sales(sales: list[Invoice]) -> tuple[int, float]:
 
 
 def _company_gstin_error(company_gstin: str | None) -> str | None:
-    """The company-level prerequisite shared by validation and JSON export."""
+    """The company-level prerequisite shared by validation and the JSON and CSV exports.
+
+    The app shows these with an "Open company settings" link (#1103), so they say
+    what is wrong, not where to fix it.
+    """
     if not company_gstin or not company_gstin.strip():
-        return "Company GSTIN is required to generate GSTR-1 export. Please set your company GSTIN in Settings."
+        return "Your company GSTIN is missing. GSTR-1 needs it to work out your state."
     if not GSTIN_REGEX.fullmatch(company_gstin.strip().upper()):
-        return f"Company GSTIN '{company_gstin}' is invalid. Please set a valid 15-character GSTIN in Settings."
+        return f"Your company GSTIN '{company_gstin}' is not valid. A GSTIN has 15 characters."
     if _derive_place_of_supply(company_gstin) == "00":
-        return "Cannot determine Place of Supply from company GSTIN. Please set a valid company GSTIN in Settings."
+        return "We can't tell your state from your company GSTIN. Check its first two digits."
     return None
+
+
+def _raise_for_company_gstin(company_gstin: str | None) -> None:
+    """Refuse an export the company GSTIN can't support, with a code the app reads, not text."""
+    company_error = _company_gstin_error(company_gstin)
+    if company_error:
+        raise HTTPException(status_code=400, detail={"code": "company_gstin", "message": company_error})
 
 
 def _validate_gstr1_export(
@@ -3121,9 +3132,11 @@ def gstr1_export_json(
     if period_error:
         raise HTTPException(status_code=400, detail=period_error)
 
+    company_gstin = (active_company.gst or "").strip().upper() if active_company else ""
+    _raise_for_company_gstin(company_gstin)
+
     invoices = _gstr1_invoice_query(db, from_date, to_date, company_id)
     credit_notes = _gstr1_credit_notes(db, from_date, to_date, company_id, include_expired=True)
-    company_gstin = (active_company.gst or "").strip().upper() if active_company else ""
 
     # Validate before export
     invoices_by_id = _note_invoices(db, credit_notes, company_id)
@@ -3369,16 +3382,10 @@ def gstr1_export_csv(
     if from_date > to_date:
         raise HTTPException(status_code=400, detail="from_date must be before or equal to to_date")
 
-    invoices = _gstr1_invoice_query(db, from_date, to_date, company_id)
     company_gstin = (active_company.gst or "").strip().upper() if active_company else ""
+    _raise_for_company_gstin(company_gstin)
 
-    # Validate company GSTIN
-    if not company_gstin:
-        raise HTTPException(
-            status_code=400,
-            detail="Company GSTIN is required to generate GSTR-1 CSV. Please set your company GSTIN in Settings.",
-        )
-
+    invoices = _gstr1_invoice_query(db, from_date, to_date, company_id)
     company_pos = _derive_place_of_supply(company_gstin)
 
     csv_buffer = StringIO(newline="")

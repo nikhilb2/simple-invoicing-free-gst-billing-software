@@ -11,9 +11,29 @@ breaks that parser and silently rounds tax.
 
 from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, field_serializer
+from pydantic import BaseModel, Field, field_serializer, model_validator
+
+# The columns are NUMERIC(12, 2) for money and NUMERIC(12, 3) for quantities.
+# le= caps a value at the largest the column holds, so an oversized one is a 422
+# naming the field, not a database overflow and a 500. decimal_places= refuses
+# precision the column would round away: 0.001 passes gt=0 but would be stored
+# as 0.00 while the marketplace is sent "0.001". Trailing zeros do not count,
+# so 125.0 and "1.500" still pass.
+MAX_MONEY = Decimal("9999999999.99")
+MAX_QUANTITY = Decimal("999999999.999")
+
+Price = Annotated[Decimal, Field(gt=0, le=MAX_MONEY, decimal_places=2)]
+MoneyLimit = Annotated[Decimal, Field(ge=0, le=MAX_MONEY, decimal_places=2)]
+OrderQuantity = Annotated[Decimal, Field(gt=0, le=MAX_QUANTITY, decimal_places=3)]
+StockQuantity = Annotated[Decimal, Field(ge=0, le=MAX_QUANTITY, decimal_places=3)]
+
+
+def check_order_quantity_range(min_qty: Decimal | None, max_qty: Decimal | None) -> None:
+    """A listing whose minimum order is above its maximum can never be bought."""
+    if min_qty is not None and max_qty is not None and min_qty > max_qty:
+        raise ValueError("max_order_quantity must not be less than min_order_quantity")
 
 
 def _money_str(value) -> str | None:
@@ -67,7 +87,7 @@ class ConnectionRegisterIn(BaseModel):
 
 class ConnectionUpdateIn(BaseModel):
     auto_accept: bool | None = None
-    auto_accept_max_amount: Decimal | None = None
+    auto_accept_max_amount: MoneyLimit | None = None
     auto_post: bool | None = None
     display_name: str | None = None
 
@@ -108,21 +128,33 @@ class ListingCreateIn(BaseModel):
     product_id: int
     title: str | None = None
     description: str | None = None
-    asking_price: Decimal
-    min_order_quantity: Decimal | None = None
-    max_order_quantity: Decimal | None = None
-    available_quantity: Decimal | None = None
+    asking_price: Price
+    min_order_quantity: OrderQuantity | None = None
+    max_order_quantity: OrderQuantity | None = None
+    available_quantity: StockQuantity | None = None
     listing_type: Literal["buy_now"] = "buy_now"
+
+    @model_validator(mode="after")
+    def _min_not_above_max(self):
+        check_order_quantity_range(self.min_order_quantity, self.max_order_quantity)
+        return self
 
 
 class ListingUpdateIn(BaseModel):
     title: str | None = None
     description: str | None = None
-    asking_price: Decimal | None = None
-    min_order_quantity: Decimal | None = None
-    max_order_quantity: Decimal | None = None
-    available_quantity: Decimal | None = None
+    asking_price: Price | None = None
+    min_order_quantity: OrderQuantity | None = None
+    max_order_quantity: OrderQuantity | None = None
+    available_quantity: StockQuantity | None = None
     status: Literal["active", "paused"] | None = None
+
+    @model_validator(mode="after")
+    def _min_not_above_max(self):
+        # Only catches both sent at once; a change to one side is checked
+        # against the stored other side in listings.update_listing.
+        check_order_quantity_range(self.min_order_quantity, self.max_order_quantity)
+        return self
 
 
 class ListingOut(BaseModel):
@@ -207,7 +239,7 @@ class BrowseResultOut(BaseModel):
 
 class OrderCreateIn(BaseModel):
     listing_id: str
-    quantity: Decimal
+    quantity: OrderQuantity
     buyer_note: str | None = None
     delivery_address: str | None = None
 

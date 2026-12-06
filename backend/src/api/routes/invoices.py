@@ -224,6 +224,7 @@ def _apply_invoice_filters(
     voucher_type: str | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
+    ledger_id: int | None = None,
 ):
     """Apply the Invoice Feed filters to a base query. Shared by the list and CSV export endpoints."""
     if not show_cancelled:
@@ -232,6 +233,10 @@ def _apply_invoice_filters(
         query = query.filter(Invoice.financial_year_id == financial_year_id)
     if voucher_type is not None:
         query = query.filter(Invoice.voucher_type == voucher_type)
+    if ledger_id is not None:
+        # The base query is already scoped to the active company, so a ledger of
+        # another company simply matches nothing.
+        query = query.filter(Invoice.ledger_id == ledger_id)
     if date_from is not None:
         query = query.filter(func.date(Invoice.invoice_date) >= date_from)
     if date_to is not None:
@@ -316,6 +321,9 @@ def list_invoices(
     voucher_type: str | None = Query(None),
     date_from: date | None = Query(None),
     date_to: date | None = Query(None),
+    # One customer's or supplier's bills, newest first. The composer reads a
+    # customer's last sale for its place of supply (#1463).
+    ledger_id: int | None = Query(None),
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
@@ -333,6 +341,7 @@ def list_invoices(
         voucher_type=voucher_type,
         date_from=date_from,
         date_to=date_to,
+        ledger_id=ledger_id,
       )
 
       summary_row = base.with_entities(
