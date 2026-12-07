@@ -107,24 +107,20 @@ def _build_item_discount_html(item: InvoiceItem, currency: str | None, *, tax_in
 
 
 def _line_discount_gross(item: InvoiceItem) -> Decimal:
-    """A line's discount with GST in it, reconciled to the line's printed amount.
+    """A line's discount with GST in it, rebuilt the way totals are calculated.
 
-    The stored taxable value is net of the discount, so the discount is what is
-    left of the typed line price after the line total. On an intrastate
-    tax-inclusive line the stored taxable value can move by a paisa to keep
-    CGST and SGST equal, so the line total is the figure that cannot drift.
-    A before-GST bill discount makes the line total net of that share too, so
-    its share is added back to the taxable value before GST is applied.
+    The typed line price is divided by 1 + GST, the line's own discount is taken
+    off that ex-GST value, and GST is added back. The stored taxable value is not
+    used: an intrastate tax-inclusive split can move it by a paisa, and a
+    before-GST bill discount moves it further.
     """
     quantity = Decimal(str(item.quantity or 0))
     rate = Decimal(str(item.gst_rate or 0)) / Decimal("100")
     before = _money(Decimal(str(item.unit_price or 0)) * quantity)
-    bill_share = Decimal(str(getattr(item, "bill_discount_amount", 0) or 0))
-    if bill_share > 0:
-        taxable = Decimal(str(item.taxable_amount or 0)) + bill_share
-        after = _money(taxable * (1 + rate))
-    else:
-        after = _money(Decimal(str(item.line_total or 0)))
+    before_tax = _money(before / (1 + rate))
+    after = _money(
+        (before_tax - item_discount_amount(item, tax_inclusive=True)) * (1 + rate)
+    )
     return _money(max(Decimal("0"), before - after))
 
 

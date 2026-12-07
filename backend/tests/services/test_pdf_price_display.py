@@ -8,6 +8,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from src.models.invoice import Invoice, InvoiceItem
+from src.services.document_totals import share_bill_discount
 from src.services.gst_tax_service import assign_item_tax_split
 from src.services.pdf_templates.builders import (
     _pdf_unit_price,
@@ -245,6 +246,28 @@ def test_intrastate_inclusive_discount_uses_the_kept_line_total():
     html = render_invoice(item, tax_inclusive=True)
     assert "₹100.00" in html
     assert "₹270.01</td>" in html
+
+
+def test_intrastate_inclusive_discount_with_a_before_gst_bill_discount():
+    item = make_item(
+        unit_price="100.00",
+        quantity="3",
+        gst_rate="18.00",
+        taxable_amount="228.82",
+        tax_amount="41.19",
+        line_total="270.01",
+        discount_type="percentage",
+        discount_value="10.00",
+    )
+    assign_item_tax_split([item], interstate_supply=False, tax_inclusive=True)
+    share_bill_discount([item], "percentage", 10, interstate_supply=False)
+
+    assert item.bill_discount_amount == 22.88
+    assert line_discount_label(item, "INR", tax_inclusive=True) == "Disc: 10% (-₹29.99)"
+
+    html = render_invoice(item, tax_inclusive=True)
+    assert "₹100.00" in html
+    assert "₹243.03</td>" in html
 
 
 def test_exclusive_line_keeps_the_before_tax_discount():
