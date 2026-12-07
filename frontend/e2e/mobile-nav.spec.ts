@@ -143,8 +143,15 @@ test.describe('Mobile nav drawer', () => {
 
   test('Tab from Overview moves down the menu', async ({ authedPage: page }) => {
     await page.click('.sidebar-toggle');
+    const nav = page.locator('.sidebar__nav');
+    // Wait for the drawer to put focus on Overview before pressing Tab, or the
+    // key can land before the focus move and start from the toggle instead.
+    await expect(nav.getByRole('link', { name: 'Overview' })).toBeFocused();
     await page.keyboard.press('Tab');
-    await expect(page.locator('.sidebar__nav a').nth(1)).toBeFocused();
+    // The row under Overview is the Sales section header, a <button>, not a
+    // link: counting only `a` elements skipped it and pointed at Invoice
+    // composer, one row further down.
+    await expect(nav.getByRole('button', { name: 'Sales', exact: true })).toBeFocused();
   });
 
   test('Escape closes the drawer and returns focus to the toggle', async ({
