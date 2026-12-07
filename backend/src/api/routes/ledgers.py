@@ -2757,6 +2757,23 @@ def _raise_for_company_gstin(company_gstin: str | None) -> None:
         raise HTTPException(status_code=400, detail={"code": "company_gstin", "message": company_error})
 
 
+def _gstr1_product_names(db: Session, invoices: list[Invoice]) -> dict[int, str]:
+    """Look up product names once for invoice-item messages in a GSTR-1 period."""
+    product_ids = {
+        item.product_id
+        for inv in invoices
+        if inv.voucher_type == "sales"
+        for item in inv.items
+        if item.product_id is not None
+    }
+    if not product_ids:
+        return {}
+    return {
+        product_id: (name or "").strip()
+        for product_id, name in db.query(Product.id, Product.name).filter(Product.id.in_(product_ids)).all()
+    }
+
+
 def _validate_gstr1_export(
     db: Session,
     company_gstin: str | None,
@@ -2774,6 +2791,8 @@ def _validate_gstr1_export(
     if company_error:
         errors.append(company_error)
     company_pos = _derive_place_of_supply(company_gstin)
+    product_names = _gstr1_product_names(db, invoices)
+    missing_hsn_by_product: dict[int, tuple[str, list[str]]] = {}
 
     # Check each invoice
     seen_numbers: set[str] = set()
@@ -2805,23 +2824,48 @@ def _validate_gstr1_export(
         # Check for HSN codes. A malformed code is as fatal as a missing one —
         # the portal drops the whole HSN summary over a single bad row.
         missing_hsn = [item for item in inv.items if not item.hsn_sac or not item.hsn_sac.strip()]
-        if missing_hsn:
-            item_ids = ", ".join(str(item.id) for item in missing_hsn)
-            errors.append(f"Invoice {inv_num}: Missing HSN/SAC code for item(s) #{item_ids}.")
+        for item in missing_hsn:
+            product_id = item.product_id if item.product_id is not None else -item.id
+            product_name = product_names.get(item.product_id, "").strip() or "an unnamed item"
+            if product_id not in missing_hsn_by_product:
+                missing_hsn_by_product[product_id] = (product_name, [])
+            bills = missing_hsn_by_product[product_id][1]
+            if inv_num not in bills:
+                bills.append(inv_num)
         for item in inv.items:
+            product_name = product_names.get(item.product_id, "").strip() or "an unnamed item"
             hsn = (item.hsn_sac or "").strip()
             if hsn and not HSN_SAC_REGEX.fullmatch(hsn):
                 errors.append(
-                    f"Invoice {inv_num}: HSN/SAC '{hsn}' on item #{item.id} is not a valid "
+                    f"Invoice {inv_num}: HSN/SAC '{hsn}' on {product_name} is not a valid "
                     f"4, 6 or 8 digit code."
                 )
             if not is_gst_rate_slab(item.gst_rate):
                 errors.append(
-                    f"Invoice {inv_num}: {float(item.gst_rate or 0):g}% on item #{item.id} is not a GST rate."
+                    f"Invoice {inv_num}: {float(item.gst_rate or 0):g}% on {product_name} is not a GST rate."
                 )
 
         for _, message in _invoice_filing_errors(inv, company_gstin, company_pos):
             errors.append(f"Invoice {inv_num}: {message}.")
+
+    if missing_hsn_by_product:
+        listed_products = []
+        products = list(missing_hsn_by_product.values())
+        for product_name, bills in products[:5]:
+            listed_bills = bills[:3]
+            bill_text = ", ".join(listed_bills)
+            if len(bills) > 3:
+                bill_text += f" and {len(bills) - 3} more"
+            listed_products.append(f"{product_name} ({bill_text})")
+        remaining = len(products) - 5
+        if remaining == 1:
+            listed_products.append("and 1 more item")
+        elif remaining > 1:
+            listed_products.append(f"and {remaining} more items")
+        errors.append(
+            "Add the HSN/SAC code to these items: " + ", ".join(listed_products)
+            + ". Save the code on the product in Products & Stock, then open each bill and save it again."
+        )
 
     for cn in credit_notes:
         cn_num = cn.credit_note_number or f"CN-{cn.id}"
@@ -2895,6 +2939,7 @@ def gstr1_validate(
     # GSTR-1 reports outward supplies only. Purchase invoices are reported
     # through the inward-supply workflow and must not block this filing.
     invoices = [inv for inv in invoices if inv.voucher_type == "sales"]
+    product_names = _gstr1_product_names(db, invoices)
     errors: list[Gstr1ValidationError] = []
     seen_numbers: dict[str, list[int]] = {}
     company_gstin = active_company.gst if active_company else None
@@ -2950,11 +2995,12 @@ def gstr1_validate(
 
         # HSN checks
         for item in inv.items:
+            product_name = product_names.get(item.product_id, "").strip() or "an unnamed item"
             hsn_err = _validate_hsn(item.hsn_sac)
             if hsn_err:
                 errors.append(Gstr1ValidationError(
                     invoice_number=inv_num,
-                    field=f"HSN (item #{item.id})",
+                    field=f"HSN ({product_name})",
                     message=hsn_err,
                     severity="error",
                 ))
@@ -2963,7 +3009,7 @@ def gstr1_validate(
             if off_list:
                 errors.append(Gstr1ValidationError(
                     invoice_number=inv_num,
-                    field=f"HSN (item #{item.id})",
+                    field=f"HSN ({product_name})",
                     # The line keeps its own copy of the code, so fixing the product isn't enough.
                     message=f"{off_list}. Correct it on the product, then save this invoice again",
                     severity="error",
@@ -2974,7 +3020,7 @@ def gstr1_validate(
             if not is_gst_rate_slab(item.gst_rate):
                 errors.append(Gstr1ValidationError(
                     invoice_number=inv_num,
-                    field=f"GST Rate (item #{item.id})",
+                    field=f"GST Rate ({product_name})",
                     message=f"{float(item.gst_rate or 0):g}% is not a GST slab — the portal rejects the HSN summary",
                     severity="error",
                 ))

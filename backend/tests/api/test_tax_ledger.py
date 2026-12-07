@@ -70,6 +70,7 @@ def _add_invoice_with_item(
     cgst_amount: float,
     sgst_amount: float,
     igst_amount: float,
+    product_id: int = 1,
 ):
     total_tax = cgst_amount + sgst_amount + igst_amount
     invoice = Invoice(
@@ -101,7 +102,7 @@ def _add_invoice_with_item(
 
     item = InvoiceItem(
         invoice_id=invoice.id,
-        product_id=1,
+        product_id=product_id,
         hsn_sac="84713010",
         quantity=1,
         unit_price=taxable_amount,
@@ -116,6 +117,13 @@ def _add_invoice_with_item(
     db_session.add(item)
     db_session.flush()
     return invoice
+
+
+def _add_product(db_session, name: str, sku: str) -> Product:
+    product = Product(name=name, sku=sku, price=100, gst_rate=18, unit="Pieces")
+    db_session.add(product)
+    db_session.flush()
+    return product
 
 
 def _add_credit_note_item(
@@ -809,6 +817,7 @@ def test_gstr1_validate_no_duplicate_false_flag_for_unique_numbers(db_session):
 
 def test_gstr1_validate_detects_missing_hsn(db_session):
     user, ledger = _seed_basics(db_session)
+    product = _add_product(db_session, "Missing HSN Product", "NO-HSN")
 
     _add_invoice_with_item(
         db_session,
@@ -822,6 +831,7 @@ def test_gstr1_validate_detects_missing_hsn(db_session):
         cgst_amount=90,
         sgst_amount=90,
         igst_amount=0,
+        product_id=product.id,
     )
     db_session.commit()
 
@@ -841,6 +851,86 @@ def test_gstr1_validate_detects_missing_hsn(db_session):
 
     assert result.status == "invalid"
     assert any("Missing HSN" in e.message for e in result.errors)
+    assert any(e.field == "HSN (Missing HSN Product)" for e in result.errors)
+
+
+def test_gstr1_export_groups_missing_hsn_by_product_and_bill(db_session):
+    user, ledger = _seed_basics(db_session)
+    product = _add_product(db_session, "Basmati Rice 5kg", "RICE-5KG")
+    for number in ("INV-2026-006", "INV-2026-008"):
+        _add_invoice_with_item(
+            db_session, ledger, user, voucher_type="sales", invoice_number=number,
+            when=datetime(2026, 11, 10), gst_rate=18, taxable_amount=100,
+            cgst_amount=9, sgst_amount=9, igst_amount=0, product_id=product.id,
+        ).items[0].hsn_sac = None
+    db_session.commit()
+
+    with pytest.raises(HTTPException) as exc_info:
+        gstr1_export_json(
+            from_date=date(2026, 11, 1), to_date=date(2026, 11, 30),
+            db=db_session, _=user, active_company=_make_company(gst="29TESTT1234X1ZE"),
+        )
+
+    assert "Add the HSN/SAC code to these items: Basmati Rice 5kg (INV-2026-006, INV-2026-008)." in exc_info.value.detail
+    assert "item(s) #" not in exc_info.value.detail
+
+
+def test_gstr1_export_caps_missing_hsn_products_at_five(db_session):
+    user, ledger = _seed_basics(db_session)
+    product = _add_product(db_session, "Product 1", "SKU-1")
+    invoice = _add_invoice_with_item(
+        db_session, ledger, user, voucher_type="sales", invoice_number="INV-MANY-PRD",
+        when=datetime(2026, 11, 10), gst_rate=18, taxable_amount=100,
+        cgst_amount=9, sgst_amount=9, igst_amount=0, product_id=product.id,
+    )
+    invoice.items[0].hsn_sac = None
+    for index in range(2, 8):
+        product = _add_product(db_session, f"Product {index}", f"SKU-{index}")
+        db_session.add(InvoiceItem(
+            invoice_id=invoice.id, product_id=product.id, hsn_sac=None, quantity=1,
+            unit_price=100, gst_rate=18, taxable_amount=100, tax_amount=18,
+            cgst_amount=9, sgst_amount=9, igst_amount=0, line_total=118,
+        ))
+    invoice.taxable_amount = 700
+    invoice.total_tax_amount = 126
+    invoice.cgst_amount = 63
+    invoice.sgst_amount = 63
+    invoice.total_amount = 826
+    db_session.commit()
+
+    with pytest.raises(HTTPException) as exc_info:
+        gstr1_export_json(
+            from_date=date(2026, 11, 1), to_date=date(2026, 11, 30),
+            db=db_session, _=user, active_company=_make_company(gst="29TESTT1234X1ZE"),
+        )
+
+    detail = exc_info.value.detail
+    assert all(f"Product {index} (INV-MANY-PRD)" in detail for index in range(1, 6)), detail
+    assert "and 2 more items" in detail
+    assert "Product 6 (INV-MANY-PRD)" not in detail
+
+
+def test_gstr1_export_caps_missing_hsn_bills_at_three(db_session):
+    user, ledger = _seed_basics(db_session)
+    product = _add_product(db_session, "Groundnut Oil 1L", "OIL-1L")
+    for index in range(1, 7):
+        invoice = _add_invoice_with_item(
+            db_session, ledger, user, voucher_type="sales", invoice_number=f"INV-OIL-{index}",
+            when=datetime(2026, 11, index), gst_rate=18, taxable_amount=100,
+            cgst_amount=9, sgst_amount=9, igst_amount=0, product_id=product.id,
+        )
+        invoice.items[0].hsn_sac = None
+    db_session.commit()
+
+    with pytest.raises(HTTPException) as exc_info:
+        gstr1_export_json(
+            from_date=date(2026, 11, 1), to_date=date(2026, 11, 30),
+            db=db_session, _=user, active_company=_make_company(gst="29TESTT1234X1ZE"),
+        )
+
+    detail = exc_info.value.detail
+    assert "Groundnut Oil 1L (INV-OIL-1, INV-OIL-2, INV-OIL-3 and 3 more)" in detail
+    assert "INV-OIL-4" not in detail
 
 
 def test_gstr1_validate_detects_hsn_of_illegal_length(db_session):
@@ -879,6 +969,7 @@ def test_gstr1_validate_detects_hsn_of_illegal_length(db_session):
 def test_gstr1_validate_detects_non_slab_gst_rate(db_session):
     """A rate of 17.99 lands in Table 12 verbatim and fails the upload."""
     user, ledger = _seed_basics(db_session)
+    product = _add_product(db_session, "GST Rate Product", "BAD-RATE")
 
     _add_invoice_with_item(
         db_session, ledger, user,
@@ -890,6 +981,7 @@ def test_gstr1_validate_detects_non_slab_gst_rate(db_session):
         cgst_amount=89.95,
         sgst_amount=89.95,
         igst_amount=0,
+        product_id=product.id,
     )
     db_session.commit()
 
@@ -903,11 +995,13 @@ def test_gstr1_validate_detects_non_slab_gst_rate(db_session):
 
     assert result.status == "invalid"
     assert any("not a GST slab" in e.message for e in result.errors)
+    assert any(e.field == "GST Rate (GST Rate Product)" for e in result.errors)
 
 
 def test_gstr1_json_export_blocked_on_malformed_hsn(db_session):
     """Export refuses rather than shipping a file the portal will drop."""
     user, ledger = _seed_basics(db_session)
+    product = _add_product(db_session, "Bad HSN Product", "BAD-HSN")
 
     _add_invoice_with_item(
         db_session, ledger, user,
@@ -919,6 +1013,7 @@ def test_gstr1_json_export_blocked_on_malformed_hsn(db_session):
         cgst_amount=450,
         sgst_amount=450,
         igst_amount=0,
+        product_id=product.id,
     )
     db_session.commit()
 
@@ -936,6 +1031,8 @@ def test_gstr1_json_export_blocked_on_malformed_hsn(db_session):
         )
     assert exc_info.value.status_code == 400
     assert "99842" in exc_info.value.detail
+    assert "Bad HSN Product" in exc_info.value.detail
+    assert "item #" not in exc_info.value.detail
 
 
 def test_gstr1_summary_classifies_b2b(db_session):
