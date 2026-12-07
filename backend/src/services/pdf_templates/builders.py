@@ -106,18 +106,48 @@ def _build_item_discount_html(item: InvoiceItem, currency: str | None, *, tax_in
     return _build_line_discount_html(item, currency, tax_inclusive=tax_inclusive) + _build_bill_discount_share_html(item, currency)
 
 
-def line_discount_label(item: InvoiceItem, currency: str | None, *, tax_inclusive: bool) -> str:
+def _line_discount_gross(item: InvoiceItem) -> Decimal:
+    """A line's discount with GST in it, reconciled to the line's printed amount.
+
+    The stored taxable value is net of the discount, so the discount is what is
+    left of the typed line price after the discounted taxable value (with the
+    line's share of a before-GST bill discount added back) and its GST.
+    """
+    quantity = Decimal(str(item.quantity or 0))
+    rate = Decimal(str(item.gst_rate or 0)) / Decimal("100")
+    before = _money(Decimal(str(item.unit_price or 0)) * quantity)
+    taxable = (
+        Decimal(str(item.taxable_amount or 0))
+        + Decimal(str(getattr(item, "bill_discount_amount", 0) or 0))
+    )
+    after = _money(taxable * (1 + rate))
+    return _money(max(Decimal("0"), before - after))
+
+
+def line_discount_label(
+    item: InvoiceItem,
+    currency: str | None,
+    *,
+    tax_inclusive: bool,
+    with_tax: bool | None = None,
+) -> str:
     """``Disc: 10% (-₹50.00)`` for a line's own discount; empty when it has none.
 
-    On a tax-inclusive document the amount is shown with GST in it, so the line's
-    unit price minus this discount gives the printed amount.
+    ``tax_inclusive`` is the document's pricing mode and decides how the ex-GST
+    discount is recovered. ``with_tax`` decides whether the printed amount
+    includes GST; it defaults to ``tax_inclusive``. The thermal before-GST layout
+    asks for the ex-GST amount from a tax-inclusive document.
     """
     raw_value = float(item.discount_value or 0)
     if not item.discount_type or raw_value <= 0:
         return ""
-    amount = item_discount_amount(item, tax_inclusive=tax_inclusive)
-    if tax_inclusive:
-        amount = _money(amount * (1 + Decimal(str(item.gst_rate or 0)) / Decimal("100")))
+    if with_tax is None:
+        with_tax = tax_inclusive
+    amount = (
+        _line_discount_gross(item)
+        if with_tax
+        else item_discount_amount(item, tax_inclusive=tax_inclusive)
+    )
     if item.discount_type == "percentage":
         return f"Disc: {_fmt_rate(raw_value)}% (-{_fmt_currency(float(amount), currency)})"
     return f"Disc: {_fmt_currency(float(amount), currency)} off"

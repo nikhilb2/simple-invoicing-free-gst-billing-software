@@ -8,8 +8,13 @@ from datetime import datetime
 from decimal import Decimal
 
 from src.models.invoice import Invoice, InvoiceItem
-from src.services.pdf_templates.builders import _pdf_unit_price, line_discount_label
+from src.services.pdf_templates.builders import (
+    _pdf_unit_price,
+    _pdf_unit_price_including_tax,
+    line_discount_label,
+)
 from src.services.pdf_templates.invoice_template import _build_invoice_html
+from src.services.pdf_templates.thermal_template import thermal_invoice_doc
 
 
 def make_item(
@@ -40,8 +45,8 @@ def make_item(
     )
 
 
-def render_invoice(item: InvoiceItem, *, tax_inclusive: bool) -> str:
-    invoice = Invoice(
+def make_invoice(item: InvoiceItem, *, tax_inclusive: bool) -> Invoice:
+    return Invoice(
         id=1,
         invoice_number="INV-TEST-1",
         voucher_type="sales",
@@ -60,24 +65,124 @@ def render_invoice(item: InvoiceItem, *, tax_inclusive: bool) -> str:
         total_amount=item.line_total,
         items=[item],
     )
-    return _build_invoice_html(invoice, [])
 
 
-def test_unit_price_is_the_typed_price_in_both_modes():
-    item = make_item(taxable_amount="100.00", tax_amount="18.00", line_total="118.00")
-    assert _pdf_unit_price(item, tax_inclusive=True) == 118.0
-    assert _pdf_unit_price(item, tax_inclusive=False) == 118.0
+def render_invoice(item: InvoiceItem, *, tax_inclusive: bool) -> str:
+    return _build_invoice_html(make_invoice(item, tax_inclusive=tax_inclusive), [])
 
 
-def test_discounted_inclusive_unit_price_is_not_the_discounted_line_total():
-    item = make_item(
-        taxable_amount="50.00",
-        tax_amount="9.00",
-        line_total="59.00",
-        discount_type="percentage",
-        discount_value="50.00",
-    )
-    assert _pdf_unit_price(item, tax_inclusive=True) == 118.0
+class TestPdfUnitPrice:
+    def test_tax_inclusive_returns_line_total_divided_by_quantity(self):
+        item = make_item(
+            unit_price="100.00",
+            quantity="2",
+            taxable_amount="200.00",
+            tax_amount="36.00",
+            line_total="236.00",
+        )
+        assert _pdf_unit_price(item, tax_inclusive=True) == 118.0
+
+    def test_tax_inclusive_falls_back_to_unit_price_when_quantity_zero(self):
+        item = make_item(
+            unit_price="100.00",
+            quantity="0",
+            taxable_amount="0.00",
+            tax_amount="0.00",
+            line_total="0.00",
+        )
+        assert _pdf_unit_price(item, tax_inclusive=True) == 100.0
+
+    def test_tax_exclusive_returns_stored_unit_price(self):
+        item = make_item(
+            unit_price="100.00",
+            quantity="2",
+            taxable_amount="200.00",
+            tax_amount="36.00",
+            line_total="236.00",
+        )
+        assert _pdf_unit_price(item, tax_inclusive=False) == 100.0
+
+    def test_tax_exclusive_returns_stored_unit_price_regardless_of_quantity(self):
+        item = make_item(
+            unit_price="150.00",
+            quantity="0.5",
+            taxable_amount="75.00",
+            tax_amount="13.50",
+            line_total="88.50",
+        )
+        assert _pdf_unit_price(item, tax_inclusive=False) == 150.0
+
+    def test_tax_exclusive_unit_price_zero(self):
+        item = make_item(
+            unit_price="0.00",
+            quantity="1",
+            taxable_amount="0.00",
+            tax_amount="0.00",
+            line_total="0.00",
+        )
+        assert _pdf_unit_price(item, tax_inclusive=False) == 0.0
+
+    def test_tax_inclusive_with_fractional_quantity(self):
+        item = make_item(
+            unit_price="100.00",
+            quantity="0.5",
+            taxable_amount="50.00",
+            tax_amount="9.00",
+            line_total="59.00",
+        )
+        assert _pdf_unit_price(item, tax_inclusive=True) == 118.0
+
+    def test_zero_gst_tax_inclusive_equals_unit_price(self):
+        item = make_item(
+            unit_price="100.00",
+            gst_rate="0.00",
+            taxable_amount="100.00",
+            tax_amount="0.00",
+            line_total="100.00",
+        )
+        assert _pdf_unit_price(item, tax_inclusive=True) == 100.0
+
+    def test_tax_exclusive_and_tax_inclusive_differ_with_gst(self):
+        item = make_item(
+            unit_price="100.00",
+            taxable_amount="100.00",
+            tax_amount="18.00",
+            line_total="118.00",
+        )
+        assert _pdf_unit_price(item, tax_inclusive=True) == 118.0
+        assert _pdf_unit_price(item, tax_inclusive=False) == 100.0
+
+    def test_discounted_inclusive_unit_price_is_not_the_discounted_line_total(self):
+        item = make_item(
+            taxable_amount="50.00",
+            tax_amount="9.00",
+            line_total="59.00",
+            discount_type="percentage",
+            discount_value="50.00",
+        )
+        assert _pdf_unit_price(item, tax_inclusive=True) == 118.0
+
+
+class TestPdfUnitPriceIncludingTax:
+    def test_returns_line_total_divided_by_quantity(self):
+        item = make_item(
+            unit_price="100.00",
+            quantity="2",
+            taxable_amount="200.00",
+            tax_amount="36.00",
+            line_total="236.00",
+        )
+        assert _pdf_unit_price_including_tax(item) == 118.0
+
+    def test_falls_back_to_unit_price_when_quantity_zero(self):
+        item = make_item(
+            unit_price="100.00",
+            quantity="0",
+            taxable_amount="0.00",
+            tax_amount="0.00",
+            line_total="0.00",
+        )
+        assert _pdf_unit_price_including_tax(item) == 100.0
 
 
 def test_inclusive_percentage_discount_prints_the_with_tax_amount():
@@ -102,6 +207,23 @@ def test_inclusive_flat_discount_is_grossed_up():
     assert line_discount_label(item, "INR", tax_inclusive=True) == "Disc: ₹35.40 off"
 
 
+def test_inclusive_gross_discount_agrees_with_the_printed_amount():
+    item = make_item(
+        quantity="3",
+        gst_rate="12.00",
+        taxable_amount="158.03",
+        tax_amount="18.96",
+        line_total="176.99",
+        discount_type="percentage",
+        discount_value="50.00",
+    )
+    assert line_discount_label(item, "INR", tax_inclusive=True) == "Disc: 50% (-₹177.01)"
+
+    html = render_invoice(item, tax_inclusive=True)
+    assert "₹118.00" in html
+    assert "₹176.99</td>" in html
+
+
 def test_exclusive_line_keeps_the_before_tax_discount():
     item = make_item(
         unit_price="100.00",
@@ -112,6 +234,25 @@ def test_exclusive_line_keeps_the_before_tax_discount():
         discount_value="50.00",
     )
     assert line_discount_label(item, "INR", tax_inclusive=False) == "Disc: 50% (-₹50.00)"
+
+
+def test_thermal_before_gst_discount_is_not_grossed_up():
+    item = make_item(
+        taxable_amount="45.00",
+        tax_amount="8.10",
+        line_total="53.10",
+        discount_type="percentage",
+        discount_value="50.00",
+    )
+    item.bill_discount_amount = Decimal("5.00")
+    invoice = make_invoice(item, tax_inclusive=True)
+    invoice.discount_mode = "before_tax"
+
+    doc = thermal_invoice_doc(invoice, [])
+
+    assert "Disc: 50% (-₹50.00)" in doc.items[0].sub_lines
+    assert doc.items[0].price == 100.0
+    assert doc.items[0].amount == 50.0
 
 
 def test_pdf_prints_inclusive_unit_price_before_a_percentage_discount():

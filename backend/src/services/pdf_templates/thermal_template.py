@@ -416,7 +416,14 @@ def _line_items(doc_row, products, *, currency: str, serials=None, taxable_only=
         prod = product_map.get(item.product_id)
         sub_lines = [item.description or ""]
         if discounts:
-            sub_lines.append(line_discount_label(item, currency, tax_inclusive=tax_inclusive and not before_tax))
+            sub_lines.append(
+                line_discount_label(
+                    item,
+                    currency,
+                    tax_inclusive=tax_inclusive,
+                    with_tax=tax_inclusive and not before_tax,
+                )
+            )
         if line_serials[index]:
             sub_lines.append("IMEI/SN: " + ", ".join(line_serials[index]))
         items.append(
