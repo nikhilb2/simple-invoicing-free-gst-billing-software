@@ -958,14 +958,16 @@ def test_rate_change_uses_the_current_rate_and_says_which_figure_moves(setup, ta
         assert invoice["taxable_amount"] == quote["taxable_amount"]
 
 
-@pytest.mark.parametrize("document_type, quoted_price, formatted_price", [
-    ("quotation", 430, "₹430.00"),
-    ("proforma", 120000, "₹1,20,000.00"),
+@pytest.mark.parametrize("document_type, currency, quoted_price, formatted_price, list_price", [
+    ("quotation", "INR", 430, "₹430.00", "₹450.00"),
+    ("proforma", "INR", 120000, "₹1,20,000.00", "₹450.00"),
+    ("quotation", "USD", 430, "$430.00", "$450.00"),
 ])
 def test_different_list_price_is_a_note_and_keeps_the_quoted_price(
-    setup, document_type, quoted_price, formatted_price,
+    client, document_type, currency, quoted_price, formatted_price, list_price,
 ):
-    client, ledger, _ = setup
+    seed_company(client, currency=currency)
+    ledger = create_ledger(client)
     product = create_product(client, "RICE-1", name="Basmati Rice 5kg", price=450)
     quote = create_quotation(
         client, ledger["id"], product["id"], document_type=document_type,
@@ -975,7 +977,7 @@ def test_different_list_price_is_a_note_and_keeps_the_quoted_price(
     draft = ok(client.get(f"/api/quotations/{quote['id']}/conversion-draft"))
     assert draft["warnings"] == [{
         "code": "price_changed",
-        "message": f"Basmati Rice 5kg: quoted at {formatted_price}. Its list price is ₹450.00. "
+        "message": f"Basmati Rice 5kg: quoted at {formatted_price}. Its list price is {list_price}. "
                    "The invoice keeps the quoted price.",
     }]
     invoice = ok(client.post(f"/api/quotations/{quote['id']}/convert", json=draft["invoice"]))

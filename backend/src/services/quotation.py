@@ -20,7 +20,7 @@ from fastapi import HTTPException
 from sqlalchemy import case
 from sqlalchemy.orm import Session
 
-from src.core.currency import format_inr
+from src.core.currency import format_currency
 from src.models.company import CompanyProfile
 from src.models.inventory import Inventory
 from src.models.invoice import Invoice
@@ -703,8 +703,8 @@ def _draft_warnings(
         if Decimal(str(product.price or 0)) != Decimal(str(item.unit_price or 0)):
             warn(
                 "price_changed",
-                f"{product.name}: quoted at {format_inr(float(item.unit_price or 0))}. "
-                f"Its list price is {format_inr(float(product.price or 0))}. The invoice keeps the quoted price.",
+                f"{product.name}: quoted at {format_currency(float(item.unit_price or 0), company.currency_code)}. "
+                f"Its list price is {format_currency(float(product.price or 0), company.currency_code)}. The invoice keeps the quoted price.",
             )
         if (item.hsn_sac or None) != (product.hsn_sac or None):
             warn(
