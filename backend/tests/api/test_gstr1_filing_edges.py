@@ -788,3 +788,26 @@ def test_pdf_shows_tax_for_b2cl_b2cs_and_credit_notes(client, seller, monkeypatc
     assert notes.count("₹90.00") == 2
     assert "₹180.00" in notes
     assert 'colspan="4"' not in notes
+
+
+def test_pdf_shows_only_b2c_zero_rate_taxable_value(client, seller, monkeypatch):
+    from src.api.routes import ledgers as ledgers_routes
+
+    milk = _create_product(client, "S-0", "Milk", hsn_sac="0401")
+    walk_in = _create_ledger(client, "Walk-in")
+    business = _ledger_with_gst(client, "Business", MAHARASHTRA_BUYER)
+    _sale(client, walk_in, milk, items=[_line(milk, 1, 1000, gst_rate=0), _line(milk, 1, 250.5, gst_rate=0)])
+    _sale(client, business, milk, items=[_line(milk, 1, 5000, gst_rate=0)])
+
+    seen = []
+    monkeypatch.setattr(
+        ledgers_routes, "render_pdf", lambda html, paper="a4": seen.append(html) or b"%PDF"
+    )
+    response = client.get("/api/ledgers/tax-ledger/gstr1/export-pdf", params=_period())
+
+    assert response.status_code == 200, response.text
+    row = _pdf_row(seen[0], "B2C sales with no tax (filed in B2CS at rate 0)")
+    assert "<td>1</td>" in row
+    assert "₹1,250.50" in row
+    assert "₹5,000.00" not in row
+    assert 'colspan="4" class="right">-' in row

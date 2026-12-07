@@ -3505,7 +3505,7 @@ def gstr1_export_pdf(
     b2cl_invoices = [inv for inv in sales if gstr1_section(inv, company_pos) == "B2CL"]
     b2cs_all = [inv for inv in sales if gstr1_section(inv, company_pos) == "B2CS"]
     b2cs_invoices = [inv for inv in b2cs_all if _invoice_tax(inv) > 0]
-    nil_rated_count = len(b2cs_all) - len(b2cs_invoices)
+    nil_rated_count, nil_rated_value = _zero_rate_sales(b2cs_all)
     credit_notes = _gstr1_credit_notes(db, from_date, to_date, company_id)
 
     a5_style = f"<style>{_A5_PLAIN_REPORT_CSS}{_A5_GSTR1_CSS}</style>" if resolved_paper == "a5" else ""
@@ -3557,7 +3557,8 @@ def gstr1_export_pdf(
             <td class="right">₹{sum(_invoice_tax(inv) for inv in b2cs_invoices):,.2f}</td>
         </tr>
         <tr><td class="category">B2C sales with no tax (filed in B2CS at rate 0)</td><td>{nil_rated_count}</td>
-            <td colspan="5" class="right">-</td>
+            <td class="right">₹{nil_rated_value:,.2f}</td>
+            <td colspan="4" class="right">-</td>
         </tr>
         <tr><td class="category">Credit notes</td><td>{len(credit_notes)}</td>
             <td class="right">₹{sum(float(cn.taxable_amount or 0) for cn in credit_notes):,.2f}</td>
