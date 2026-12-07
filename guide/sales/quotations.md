@@ -53,7 +53,7 @@ The invoice takes stock out, uses the next invoice number, and marks the quotati
 
 Good to know:
 
-- A quoted price is kept even if the product's price has changed. The GST rate uses the current rate.
+- The invoice keeps the quoted price. If it differs from the current list price, the conversion box shows both prices in a note. The GST rate uses the current rate.
 - A quotation can only have one live invoice.
 - If you quote 10 and invoice 6, the remaining 4 do not stay open on the quotation.
 - If you cancel the invoice, the quotation returns to Open or Accepted.
