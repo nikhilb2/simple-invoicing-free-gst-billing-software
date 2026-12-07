@@ -21,6 +21,7 @@ from pathlib import Path
 
 import pytest
 
+from src.services.gst_tax_service import assign_item_tax_split, money
 from src.services.pdf_templates import _build_invoice_html, _build_multi_copy_invoice_html
 from tests.services.test_pdf_paper import QR, _accounts, _build_pdf_pay_qr_card_html, _products, make_invoice
 
@@ -45,6 +46,46 @@ def _legacy_tax_only(invoice):
 def _cancelled_tax_inclusive(invoice):
     invoice.status = "cancelled"
     invoice.tax_inclusive = True
+    # The fixture's prices and taxes were built for a tax-exclusive bill. Rebuild
+    # each inclusive line from its typed price and discount, then resplit the GST
+    # the way the app does, so the golden compares real figures.
+    for item in invoice.items:
+        rate = Decimal(str(item.gst_rate or 0))
+        gross = money(Decimal(str(item.unit_price or 0)) * Decimal(str(item.quantity or 0)))
+        taxable = money(gross / (1 + rate / Decimal("100")))
+        value = Decimal(str(item.discount_value or 0))
+        discount = Decimal("0")
+        if item.discount_type == "percentage" and value > 0:
+            discount = money(taxable * value / Decimal("100"))
+        elif item.discount_type and value > 0:
+            discount = min(money(value), taxable)
+        item.taxable_amount = float(money(taxable - discount))
+        item.line_total = float(
+            money(Decimal(str(item.taxable_amount)) * (1 + rate / Decimal("100")))
+        )
+    assign_item_tax_split(invoice.items, interstate_supply=False, tax_inclusive=True)
+    invoice.taxable_amount = float(
+        sum((Decimal(str(item.taxable_amount or 0)) for item in invoice.items), Decimal("0"))
+    )
+    invoice.total_tax_amount = float(
+        sum((Decimal(str(item.tax_amount or 0)) for item in invoice.items), Decimal("0"))
+    )
+    invoice.cgst_amount = float(
+        sum((Decimal(str(item.cgst_amount or 0)) for item in invoice.items), Decimal("0"))
+    )
+    invoice.sgst_amount = float(
+        sum((Decimal(str(item.sgst_amount or 0)) for item in invoice.items), Decimal("0"))
+    )
+    invoice.igst_amount = 0.0
+    invoice.total_amount = float(
+        money(
+            Decimal(str(invoice.taxable_amount))
+            + Decimal(str(invoice.total_tax_amount))
+            - Decimal(str(invoice.discount_value or 0))
+            + Decimal(str(getattr(invoice, "tcs_amount", 0) or 0))
+            + Decimal(str(getattr(invoice, "round_off_amount", 0) or 0))
+        )
+    )
     return invoice
 
 
