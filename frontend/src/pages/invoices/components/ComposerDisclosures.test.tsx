@@ -143,6 +143,17 @@ describe('composer layout, issue 1214', () => {
     expect(source).toMatch(/setLastBillPlace\(null\);\n\s*setLastBillFound\(null\);/);
   });
 
+  it('puts quoted prices in a hint after the quotation conversion warnings', () => {
+    const box = source.slice(at('data-testid="quotation-conversion-banner"'), at('{challanAlreadyInvoiced ? ('));
+    const warning = box.indexOf('className="field-warning" data-warning={warning.code}');
+    const hint = box.indexOf('className="field-hint" data-warning="price_changed"');
+    expect(warning).toBeGreaterThan(-1);
+    expect(hint).toBeGreaterThan(warning);
+    expect(box).toContain("warning.code !== 'price_changed'");
+    expect(box).toContain("warning.code === 'price_changed'");
+    expect(box).toMatch(/data-warning="price_changed">\s*\{warning.message\}\s*<\/p>/);
+  });
+
   it("applies the last bill's place of supply against the queued state, so a loader's pick is kept", () => {
     expect(source).toContain('setPlaceOfSupplyChoice((cur) => (cur && cur.ledgerId === choice.ledgerId ? cur : choice));');
     expect(source).not.toContain('setPlaceOfSupplyChoice(choice);');
