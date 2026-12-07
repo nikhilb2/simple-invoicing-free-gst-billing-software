@@ -127,4 +127,38 @@ describe('LedgerViewPage Period view Preview / PDF button (issue 1466)', () => {
     const html = await renderLedgerView(null);
     expect(html).not.toContain('aria-label="Preview statement PDF"');
   });
+
+  it('shows only the voucher type when a statement reference number is missing', async () => {
+    const html = await renderLedgerView(makeStatement({
+      entries: [{ ...sampleEntry, reference_number: null }],
+    }));
+    expect(html).toContain('<strong>Sales Invoice</strong>');
+    expect(html).not.toContain('#10');
+  });
+
+  it('uses a non-ID fallback for allocated invoices without a number', async () => {
+    const html = await renderLedgerView(makeStatement({
+      entries: [{
+        ...sampleEntry,
+        entry_type: 'payment',
+        reference_number: 'PAY-2026-001',
+        invoice_allocations: [{ invoice_id: 42, invoice_number: null, allocated_amount: 250 }],
+      }],
+    }));
+    expect(html).toContain('Invoice number unavailable');
+    expect(html).not.toContain('#42');
+  });
+
+  it('preserves the business invoice number in allocation chips', async () => {
+    const html = await renderLedgerView(makeStatement({
+      entries: [{
+        ...sampleEntry,
+        entry_type: 'payment',
+        reference_number: 'PAY-2026-001',
+        invoice_allocations: [{ invoice_id: 42, invoice_number: 'INV-2026-042', allocated_amount: 250 }],
+      }],
+    }));
+    expect(html).toContain('INV-2026-042');
+    expect(html).not.toContain('#42');
+  });
 });

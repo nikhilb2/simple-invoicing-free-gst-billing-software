@@ -471,7 +471,7 @@ export default function LedgerViewPage() {
                         }}
                       />
                       <div style={{ display: 'grid', gap: '4px', flex: 1 }}>
-                        <strong>{invoice.invoice_number || `#${invoice.id}`}</strong>
+                        <strong>{invoice.invoice_number || 'Invoice number unavailable'}</strong>
                         <span className="table-subtext">
                           Invoice {formatInvoiceDateLabel(invoice.invoice_date)}
                           {' · '}
@@ -988,7 +988,7 @@ export default function LedgerViewPage() {
               ? statement.entries.map((entry, idx) => (
                   <div key={`${entry.entry_type}-${entry.entry_id}-${idx}`} className="invoice-row">
                     <div className="invoice-row__meta">
-                      <strong>{entry.reference_number || `${entry.voucher_type} #${entry.entry_id}`}</strong>
+                      <strong>{entry.reference_number || entry.voucher_type}</strong>
                       <span className="table-subtext">{formatDate(entry.date)} · {entry.particulars}</span>
                       {entry.entry_type === 'payment' ? (
                         <>
@@ -1022,7 +1022,7 @@ export default function LedgerViewPage() {
                                     className="receipt-allocation-chip"
                                   >
                                     <span className="receipt-allocation-chip__invoice">
-                                      {allocation.invoice_number || `#${allocation.invoice_id}`}
+                                      {allocation.invoice_number || 'Invoice number unavailable'}
                                     </span>
                                     <span
                                       className={`receipt-allocation-chip__status receipt-allocation-chip__status--${
@@ -1351,7 +1351,7 @@ export default function LedgerViewPage() {
           <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
             <div className="panel stack">
               <div className="panel__header">
-                <h2 className="nav-panel__title">Edit Payment #{editingPayment.id}</h2>
+                <h2 className="nav-panel__title">Edit payment{editingPayment.payment_number ? ` ${editingPayment.payment_number}` : ''}</h2>
                 <ModalCloseButton onClick={() => setEditingPayment(null)} label="Close edit payment" />
               </div>
               <form onSubmit={(e) => void handleUpdatePayment(e)} className="stack">

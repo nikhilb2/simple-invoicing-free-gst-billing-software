@@ -143,7 +143,7 @@ export default function CashBankPage() {
         if (cancelled) return;
         // Hand the register back its own defaults; the page still works.
         setDeepLinkPinned(false);
-        setError(getApiErrorMessage(err, `Unable to open payment #${deepLinkPaymentId}`));
+        setError(getApiErrorMessage(err, 'Unable to open payment'));
       }
     })();
 
@@ -178,7 +178,7 @@ export default function CashBankPage() {
         id: payment.id,
         voucherType: payment.voucher_type,
         date: payment.date,
-        voucherLabel: payment.voucher_type === 'receipt' ? 'Receipt' : 'Payment',
+        voucherLabel: `${payment.voucher_type === 'receipt' ? 'Receipt' : 'Payment'}${payment.payment_number ? ` ${payment.payment_number}` : ''}`,
         ledgerName: payment.ledger_id != null ? (ledgerNameById.get(payment.ledger_id) || 'Unknown ledger') : 'Account entry',
         particulars: `${payment.voucher_type === 'receipt' ? 'Receipt' : 'Payment'}${payment.mode ? ` (${payment.mode})` : ''}`,
         description: payment.notes || '',
@@ -442,7 +442,7 @@ export default function CashBankPage() {
                     className={deepLinkClass(highlightPaymentId === entry.id, 'invoice-row')}
                   >
                     <div className="invoice-row__meta">
-                      <strong>{entry.voucherLabel} #{entry.id}</strong>
+                      <strong>{entry.voucherLabel}</strong>
                       <span className="table-subtext">
                         {formatDate(entry.date)} · {entry.ledgerName}
                       </span>
