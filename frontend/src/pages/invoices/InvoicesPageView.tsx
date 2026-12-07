@@ -7,6 +7,7 @@ import { Boxes, Lock, Plus, Repeat, Trash2 } from 'lucide-react';
 import axios from 'axios';
 import api, { getApiErrorCode, getApiErrorMessage } from '../../api/client';
 import type { CompanyAccount, CompanyProfile, DiscountMode, Invoice, InvoiceCreate, Ledger, LedgerAddress, Payment, PaymentCreate, Product, DeliveryChallanConversionDraft, Quotation, QuotationConversionDraft, QuotationFields } from '../../types/api';
+import ConfirmDialog from '../../components/ConfirmDialog';
 import InvoicePreview from '../../components/InvoicePreview';
 import QuotationPreview from '../../components/QuotationPreview';
 import ScanBar, { type ScanOutcome, type ScanResolution } from '../../components/ScanBar';
@@ -138,6 +139,7 @@ import {
   fieldProblemMessage,
   formatMoneyLimit,
   lineAmountProblem,
+  needsZeroBillConfirmation,
   priceProblem,
   quantityProblem,
   type ComposerProblem,
@@ -391,6 +393,8 @@ export default function InvoicesPage() {
      The composer scrolls to its first problem itself: serials count too. */
   const fieldErrors = useFormFieldErrors({ revealFirst: false });
   const composerFormRef = useRef<HTMLFormElement>(null);
+  const [zeroBillOpen, setZeroBillOpen] = useState(false);
+  const allowZeroBill = useRef(false);
   const counterparty = counterpartyFor(voucherType);
   const [error, setError] = useState('');
   /* Adding stock from the "not enough stock" notice is the answer to that error,
@@ -706,12 +710,13 @@ export default function InvoicesPage() {
     format: (value) => formatCurrency(value, activeCurrencyCode),
   });
 
-  const totalLines = items.flatMap((item): InvoiceTotalLine[] => {
+  const totalLines = items.flatMap((item): (InvoiceTotalLine & { id: number })[] => {
     const product = products.find((entry) => entry.id === Number(item.productId));
     if (!product) return [];
     // A quote names no physical units yet; an invoice uses its selected serials.
     const quantity = lineNeedsSerials(item, product, { isQuote, unserialed: unserialedOnEdit }) ? item.serials.length : Number(item.quantity);
     return [{
+      id: item.id,
       quantity,
       unitPrice: item.unit_price ? Number(item.unit_price) : product.price || 0,
       /* An old line of a bill being edited keeps its billed rate (#1390). */
@@ -772,6 +777,8 @@ export default function InvoicesPage() {
     tcsAmount: tcsPreviewAmount,
     roundOffAmount: roundOffPreviewAmount, total: projectedTotalAmount,
   } = totals;
+  const zeroBillDisplay = zeroBillOpen ? formatCurrency(0, activeCurrencyCode) : '';
+  const zeroBillWhole = zeroBillDisplay.replace(/\.00$/, '');
   const billDiscountShown = discountMode === 'before_tax' ? (totals.billDiscountAmount ?? 0) : totals.invoiceDiscountAmount;
   /* For the notes: this bill both ways, as it now stands. */
   const showsWayNote = savedAfterGst || (copiedAfterGst !== null && discountMode === 'before_tax');
@@ -2086,10 +2093,35 @@ export default function InvoicesPage() {
     });
   }
 
+  function cancelZeroBill() {
+    setZeroBillOpen(false);
+    const zeroLine = totalLines.find((line) => computeLineTotal({
+      ...line, taxInclusive, interstateSupply: composerInterstateSupply,
+    }).lineTotal === 0);
+    window.requestAnimationFrame(() => {
+      const form = composerFormRef.current;
+      const price = zeroLine ? document.getElementById(lineFieldId('price', zeroLine.id)) : null;
+      (price ?? form?.querySelector<HTMLElement>('.composer-submit > .button--primary'))?.focus();
+    });
+  }
+
+  function confirmZeroBill() {
+    setZeroBillOpen(false);
+    allowZeroBill.current = true;
+    try {
+      composerFormRef.current?.requestSubmit();
+    } finally {
+      allowZeroBill.current = false;
+    }
+  }
+
   async function handleSubmitInvoice(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     /* Read before any await below: React clears currentTarget once the event is handled. */
     const form = event.currentTarget;
+    const confirmedZero = allowZeroBill.current;
+    allowZeroBill.current = false;
+    if (submitting || (zeroBillOpen && !confirmedZero)) return;
 
     /* A name typed in the Customer box and not picked (#1252): an exact saved
        name is picked first, and the save runs again once it is. Any other is
@@ -2189,6 +2221,11 @@ export default function InvoicesPage() {
 
     if (isQuote) {
       await submitQuotation();
+      return;
+    }
+
+    if (!confirmedZero && needsZeroBillConfirmation(projectedTotalAmount, voucherType, items.some((item) => Boolean(item.productId)))) {
+      setZeroBillOpen(true);
       return;
     }
 
@@ -3665,6 +3702,17 @@ export default function InvoicesPage() {
         </article>
 
       </section>
+
+      {zeroBillOpen ? (
+        <ConfirmDialog
+          title={`Save a bill of ${zeroBillDisplay}?`}
+          message={`Every line on this bill adds up to ${zeroBillWhole}. That's fine for free samples. If a price or quantity is missing, go back and fix it.`}
+          confirmText={`Save ${zeroBillWhole} bill`}
+          cancelText="Go back"
+          onConfirm={confirmZeroBill}
+          onCancel={cancelZeroBill}
+        />
+      ) : null}
 
       <LedgerQuickCreateModal voucherType={voucherType} />
 

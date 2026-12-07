@@ -16,6 +16,7 @@ import {
   inPageOrder,
   isMoneyTooLarge,
   lineAmountProblem,
+  needsZeroBillConfirmation,
   MONEY_LIMIT,
   priceProblem,
   quantityProblem,
@@ -26,7 +27,32 @@ import {
   type ComposerProblem,
   type ProblemProduct,
 } from './composerProblems';
-import { computeLineTotal } from '../../utils/invoiceTotals';
+import { computeInvoiceTotals, computeLineTotal } from '../../utils/invoiceTotals';
+
+describe('needsZeroBillConfirmation', () => {
+  it.each(['sales', 'purchase'])('asks about populated zero-total %s bills', (voucher) => {
+    expect(needsZeroBillConfirmation(0, voucher, true)).toBe(true);
+    expect(needsZeroBillConfirmation(0.01, voucher, true)).toBe(false);
+    expect(needsZeroBillConfirmation(0, voucher, false)).toBe(false);
+  });
+
+  it('uses the displayed total after discount or rounding, not the raw prices', () => {
+    const sample = { quantity: 1, unitPrice: 300, gstRate: 0 };
+    const tiny = { ...sample, quantity: 0.001, unitPrice: 0.01 };
+    const discounted = computeInvoiceTotals([sample], {
+      taxInclusive: false, discountMode: 'before_tax', invoiceDiscount: { type: 'percentage', value: 100 },
+    });
+    const rounded = computeInvoiceTotals([tiny], { taxInclusive: false });
+    const mixed = computeInvoiceTotals([{ ...sample, unitPrice: 0 }, sample], { taxInclusive: false });
+    expect(needsZeroBillConfirmation(discounted.total, 'sales', true)).toBe(true);
+    expect(needsZeroBillConfirmation(rounded.total, 'sales', true)).toBe(true);
+    expect(needsZeroBillConfirmation(mixed.total, 'sales', true)).toBe(false);
+  });
+
+  it.each(['quotation', 'proforma', 'receipt', 'payment'])('does not ask about %s', (voucher) => {
+    expect(needsZeroBillConfirmation(0, voucher, true)).toBe(false);
+  });
+});
 
 describe('composerSubmitReason', () => {
   it('is empty when nothing stops the save', () => {

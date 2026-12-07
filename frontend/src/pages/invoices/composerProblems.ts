@@ -145,6 +145,11 @@ export function billTotalProblem(total: number, hasLineAmountMax: boolean): 'bil
   return isMoneyTooLarge(total) ? 'bill-total-max' : null;
 }
 
+/** Ask only about a populated sales or purchase bill whose displayed total is zero. */
+export function needsZeroBillConfirmation(total: number, voucherType: string, hasProduct: boolean): boolean {
+  return hasProduct && total === 0 && (voucherType === 'sales' || voucherType === 'purchase');
+}
+
 export function quantityProblem(value: string, allowDecimal: boolean): ComposerProblemKind | null {
   if (value.trim() === '') return 'quantity-missing';
   const quantity = Number(value);
