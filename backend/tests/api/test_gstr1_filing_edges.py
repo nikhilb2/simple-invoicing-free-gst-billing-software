@@ -798,6 +798,8 @@ def test_pdf_shows_only_b2c_zero_rate_taxable_value(client, seller, monkeypatch)
     business = _ledger_with_gst(client, "Business", MAHARASHTRA_BUYER)
     _sale(client, walk_in, milk, items=[_line(milk, 1, 1000, gst_rate=0), _line(milk, 1, 250.5, gst_rate=0)])
     _sale(client, business, milk, items=[_line(milk, 1, 5000, gst_rate=0)])
+    widget = _create_product(client, "S-1", "Widget", hsn_sac="8471")
+    _sale(client, walk_in, widget, items=[_line(widget, 1, 3000, gst_rate=18), _line(milk, 1, 700, gst_rate=0)])
 
     seen = []
     monkeypatch.setattr(
@@ -810,4 +812,9 @@ def test_pdf_shows_only_b2c_zero_rate_taxable_value(client, seller, monkeypatch)
     assert "<td>1</td>" in row
     assert "₹1,250.50" in row
     assert "₹5,000.00" not in row
+    assert "₹700.00" not in row
     assert 'colspan="4" class="right">-' in row
+
+    b2cs = _pdf_row(seen[0], "B2CS (other sales, no GSTIN, before credit notes)")
+    assert "<td>1</td>" in b2cs
+    assert "₹3,700.00" in b2cs

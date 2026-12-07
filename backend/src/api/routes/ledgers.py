@@ -3505,7 +3505,10 @@ def gstr1_export_pdf(
     b2cl_invoices = [inv for inv in sales if gstr1_section(inv, company_pos) == "B2CL"]
     b2cs_all = [inv for inv in sales if gstr1_section(inv, company_pos) == "B2CS"]
     b2cs_invoices = [inv for inv in b2cs_all if _invoice_tax(inv) > 0]
-    nil_rated_count, nil_rated_value = _zero_rate_sales(b2cs_all)
+    # Match the filing summary: mixed-rate invoices belong only to B2CS.
+    nil_rated_invoices = [inv for inv in b2cs_all if _invoice_tax(inv) <= 0]
+    nil_rated_count = len(nil_rated_invoices)
+    nil_rated_value = sum(float(inv.taxable_amount or 0) for inv in nil_rated_invoices)
     credit_notes = _gstr1_credit_notes(db, from_date, to_date, company_id)
 
     a5_style = f"<style>{_A5_PLAIN_REPORT_CSS}{_A5_GSTR1_CSS}</style>" if resolved_paper == "a5" else ""
