@@ -666,7 +666,7 @@ def test_series_outside_gstr1_and_companies_with_no_gstin_are_not_flagged(client
 
 
 def _hsn_errors(result):
-    return [e for e in result["errors"] if e["field"].startswith("HSN (item")]
+    return [e for e in result["errors"] if e["field"].startswith("HSN (")]
 
 
 def test_a_well_formed_hsn_gst_does_not_list_fails_validation(client, seller):
@@ -678,6 +678,7 @@ def test_a_well_formed_hsn_gst_does_not_list_fails_validation(client, seller):
     assert result["status"] == "invalid"
     [error] = _hsn_errors(result)
     assert error["invoice_number"] == sold["invoice_number"]
+    assert error["field"] == "HSN (CPU)"
     assert error["severity"] == "error"
     assert "84733000 is not on GST's HSN/SAC list" in error["message"]
     assert "save this invoice again" in error["message"]
