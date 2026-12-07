@@ -39,7 +39,16 @@ describe('picking a company in the sidebar list', () => {
 
   it('caps the list height, scrolls inside it, and keeps rows at least 44px tall', () => {
     expect(source).toContain("overflowY: 'auto'");
-    expect(source).toContain('maxHeight: `min(320px, calc(100vh - ${companyListTop}px - 16px))`');
+    /* Capped against the viewport, not the switcher position: a top-based
+       cap collapsed the list to 2px when the switcher sat low. The sidebar
+       scrolls to the open list instead. */
+    expect(source).toContain("maxHeight: 'min(320px, calc(100vh - 32px))'");
+    expect(source).not.toContain('companyListTop');
+    expect(source).toContain("companyListRef.current?.scrollIntoView({ block: 'nearest' })");
     expect(source.match(/minHeight: 44/g)).toHaveLength(2);
+  });
+
+  it('wraps a long company name with no spaces instead of running over Current', () => {
+    expect(source).toContain("overflowWrap: 'anywhere'");
   });
 });

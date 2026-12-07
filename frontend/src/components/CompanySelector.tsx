@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import axios from 'axios';
 import { useQuery } from '@tanstack/react-query';
@@ -28,7 +28,6 @@ export default function CompanySelector({ onDialogOpen, onDialogClose }: {
   onDialogClose?: () => void;
 }) {
   const [companyDropdownOpen, setCompanyDropdownOpen] = useState(false);
-  const [companyListTop, setCompanyListTop] = useState(0);
   const [companySwitchingId, setCompanySwitchingId] = useState<number | null>(null);
   const [companyError, setCompanyError] = useState('');
   const [newCompanyModalOpen, setNewCompanyModalOpen] = useState(false);
@@ -46,6 +45,7 @@ export default function CompanySelector({ onDialogOpen, onDialogClose }: {
   const [newCompanySubmitting, setNewCompanySubmitting] = useState(false);
   const [newCompanyError, setNewCompanyError] = useState('');
   const companyDropdownRef = useRef<HTMLDivElement>(null);
+  const companyListRef = useRef<HTMLDivElement>(null);
 
   const companiesQuery = useQuery({
     queryKey: ['sidebar-companies'],
@@ -72,6 +72,14 @@ export default function CompanySelector({ onDialogOpen, onDialogClose }: {
     ? getApiErrorMessage(companiesQuery.error, 'Failed to load companies')
     : '';
   const effectiveCompanyError = companyError || queryError;
+
+  /* The list height is capped against the viewport, not the switcher
+     position, so it cannot collapse when the switcher sits low in the
+     sidebar. Scroll the sidebar so the open list is in view instead. */
+  useLayoutEffect(() => {
+    if (!companyDropdownOpen) return;
+    companyListRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [companyDropdownOpen]);
 
   useEffect(() => {
     if (!companyDropdownOpen) return;
@@ -149,13 +157,7 @@ export default function CompanySelector({ onDialogOpen, onDialogClose }: {
           data-testid="company-switcher"
           ref={switcherRef}
           style={{ width: '100%', textAlign: 'left', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
-          onClick={() => {
-            if (!companyDropdownOpen) {
-              const rect = switcherRef.current?.getBoundingClientRect();
-              setCompanyListTop(rect ? rect.bottom + 4 : 0);
-            }
-            setCompanyDropdownOpen((v) => !v);
-          }}
+          onClick={() => setCompanyDropdownOpen((v) => !v)}
           aria-haspopup="listbox"
           aria-expanded={companyDropdownOpen}
         >
@@ -166,6 +168,7 @@ export default function CompanySelector({ onDialogOpen, onDialogClose }: {
         </button>
         {companyDropdownOpen && (
           <div
+            ref={companyListRef}
             role="listbox"
             style={{
               position: 'absolute',
@@ -178,7 +181,7 @@ export default function CompanySelector({ onDialogOpen, onDialogClose }: {
               boxShadow: '0 4px 24px rgb(var(--rgb-shadow) / 0.45)',
               zIndex: 100,
               overflowY: 'auto',
-              maxHeight: `min(320px, calc(100vh - ${companyListTop}px - 16px))`,
+              maxHeight: 'min(320px, calc(100vh - 32px))',
               color: 'var(--text)',
             }}
           >
@@ -221,7 +224,7 @@ export default function CompanySelector({ onDialogOpen, onDialogClose }: {
                 }}
               >
                 <span style={{ width: '1rem', flexShrink: 0 }}>{company.is_active ? '✓' : ''}</span>
-                <span style={{ flex: 1, minWidth: 0 }}>{company.name || `Company #${company.id}`}</span>
+                <span style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{company.name || `Company #${company.id}`}</span>
                 {company.is_active && (
                   <span style={{ color: 'var(--muted)', fontSize: '0.75rem', fontWeight: 500, flexShrink: 0 }}>Current</span>
                 )}
