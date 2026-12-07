@@ -537,6 +537,108 @@ def test_staff_cannot_change_payment(client, db_session, payment_with_allocation
     assert allocations == before_allocations
 
 
+@pytest.mark.parametrize("voucher_type", ["receipt", "payment"])
+def test_staff_can_create_a_receipt_or_payment(client, voucher_type):
+    ledger_id = _payment_ledger(client, f"Staff {voucher_type} Ledger")
+
+    with as_role(UserRole.staff):
+        response = client.post(
+            "/api/payments/",
+            json={
+                "ledger_id": ledger_id,
+                "voucher_type": voucher_type,
+                "amount": 25,
+                "mode": "cash",
+            },
+        )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["voucher_type"] == voucher_type
+    assert response.json()["payment_number"] is not None
+
+
+def test_staff_can_allocate_a_receipt_to_a_bill(client):
+    ledger_id = _payment_ledger(client, "Staff Allocation Ledger")
+    product = client.post(
+        "/api/products/",
+        json={
+            "sku": f"STAFFPAY-{uuid4().hex[:8]}",
+            "name": "Widget",
+            "price": 100,
+            "gst_rate": 0,
+            "initial_quantity": 1,
+        },
+    )
+    assert product.status_code == 200, product.text
+    invoice = client.post(
+        "/api/invoices/",
+        json={
+            "ledger_id": ledger_id,
+            "voucher_type": "sales",
+            "tax_inclusive": False,
+            "apply_round_off": False,
+            "items": [
+                {"product_id": product.json()["id"], "quantity": 1, "unit_price": 100}
+            ],
+        },
+    )
+    assert invoice.status_code == 200, invoice.text
+
+    with as_role(UserRole.staff):
+        response = client.post(
+            "/api/payments/",
+            json={
+                "ledger_id": ledger_id,
+                "voucher_type": "receipt",
+                "amount": 100,
+                "mode": "cash",
+                "invoice_allocations": [
+                    {"invoice_id": invoice.json()["id"], "allocated_amount": 100}
+                ],
+            },
+        )
+
+    assert response.status_code == 200, response.text
+    stored = client.get(f"/api/invoices/{invoice.json()['id']}")
+    assert stored.json()["payment_status"] == "paid"
+
+
+def test_staff_cannot_create_an_opening_balance(client):
+    ledger_id = _payment_ledger(client, "Staff Opening Balance Ledger")
+
+    with as_role(UserRole.staff):
+        response = client.post(
+            "/api/payments/",
+            json={
+                "ledger_id": ledger_id,
+                "voucher_type": "opening_balance",
+                "amount": 100,
+            },
+        )
+
+    assert response.status_code == 403, response.text
+    assert response.json() == {"detail": "Insufficient permissions"}
+    assert client.get("/api/payments/").json() == []
+
+
+@pytest.mark.parametrize("role", [UserRole.admin, UserRole.manager])
+def test_admin_and_manager_can_create_an_opening_balance(client, role):
+    ledger_id = _payment_ledger(client, f"{role.value} Opening Balance Ledger")
+
+    with as_role(role):
+        response = client.post(
+            "/api/payments/",
+            json={
+                "ledger_id": ledger_id,
+                "voucher_type": "opening_balance",
+                "amount": 100,
+            },
+        )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["voucher_type"] == "opening_balance"
+
+
 @pytest.mark.parametrize("role", [UserRole.admin, UserRole.manager])
 @pytest.mark.parametrize("clear_allocations", [False, True])
 def test_admin_and_manager_can_update_payment(

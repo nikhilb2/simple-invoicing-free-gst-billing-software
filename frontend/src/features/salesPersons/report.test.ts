@@ -131,8 +131,9 @@ describe('Payment received', () => {
     expect(showPaymentReceived({ ...unpaid, payment_status: 'paid', balance: 0 }, true)).toBe(false);
   });
 
-  it('is hidden from people who can’t record payments', () => {
+  it('is shown to every role that can record payments', () => {
     expect(showPaymentReceived(unpaid, false)).toBe(false);
-    expect([canRecordPayments('admin'), canRecordPayments('manager'), canRecordPayments('staff')]).toEqual([true, true, false]);
+    expect([canRecordPayments('admin'), canRecordPayments('manager'), canRecordPayments('staff')]).toEqual([true, true, true]);
+    expect(canRecordPayments(null)).toBe(false);
   });
 });

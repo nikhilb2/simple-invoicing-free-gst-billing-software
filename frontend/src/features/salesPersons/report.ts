@@ -203,9 +203,9 @@ export function showPaymentReceived(bill: Pick<PersonBill, 'payment_status' | 'b
   return canRecord && bill.payment_status !== 'paid' && bill.balance > 0 && Boolean(bill.ledger_id);
 }
 
-/** Admin and manager: the roles the payments API lets record a payment. */
+/** Admin, manager and staff: the roles the payments API lets record a receipt or payment. */
 export function canRecordPayments(role: string | null | undefined): boolean {
-  return role === 'admin' || role === 'manager';
+  return role === 'admin' || role === 'manager' || role === 'staff';
 }
 
 /** `Ravi`, `Imran (removed)` or `No sales person`, for the eyebrow and the empty state. */

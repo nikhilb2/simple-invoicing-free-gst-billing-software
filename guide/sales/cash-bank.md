@@ -6,7 +6,7 @@ description: "Record receipts and payments, allocate them to invoices, and track
 
 Record money coming in and going out, allocate it to invoices, and see the balance of each account.
 
-Only admins and managers can record, edit or delete receipts and payments. Staff get "Insufficient permissions".
+Admins, managers and staff can record receipts and payments. Only admins and managers can edit or cancel them, or record an opening balance; staff get "Insufficient permissions" for those.
 
 ## Bank and cash accounts
 
