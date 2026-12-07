@@ -2627,7 +2627,7 @@ export default function InvoicesPage() {
                 </div>
               ) : null}
               {/* A discount lowered to the subtotal is said in the copy note under the totals (#1154). */}
-              {conversion.warnings.filter((warning) => warning.code !== 'discount_capped' && showsServerTaxSplitWarning(warning.code, composerInterstateSupply, conversion.quotation_interstate_supply)).map((warning) => (
+              {conversion.warnings.filter((warning) => warning.code !== 'discount_capped' && warning.code !== 'price_changed' && showsServerTaxSplitWarning(warning.code, composerInterstateSupply, conversion.quotation_interstate_supply)).map((warning) => (
                 <p key={`${warning.code}-${warning.message}`} className="field-warning" data-warning={warning.code}>
                   ⚠️ {warning.message}
                 </p>
@@ -2642,6 +2642,11 @@ export default function InvoicesPage() {
                   ⚠️ This invoice is going to a different ledger than the one it was quoted to.
                 </p>
               ) : null}
+              {conversion.warnings.filter((warning) => warning.code === 'price_changed').map((warning) => (
+                <p key={warning.message} className="field-hint" data-warning="price_changed">
+                  {warning.message}
+                </p>
+              ))}
             </div>
           ) : null}
 
