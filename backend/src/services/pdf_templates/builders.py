@@ -107,14 +107,20 @@ def _build_item_discount_html(item: InvoiceItem, currency: str | None, *, tax_in
 
 
 def line_discount_label(item: InvoiceItem, currency: str | None, *, tax_inclusive: bool) -> str:
-    """``Disc: 10% (-₹50.00)`` for a line's own discount; empty when it has none."""
+    """``Disc: 10% (-₹50.00)`` for a line's own discount; empty when it has none.
+
+    On a tax-inclusive document the amount is shown with GST in it, so the line's
+    unit price minus this discount gives the printed amount.
+    """
     raw_value = float(item.discount_value or 0)
     if not item.discount_type or raw_value <= 0:
         return ""
-    amount = float(item_discount_amount(item, tax_inclusive=tax_inclusive))
+    amount = item_discount_amount(item, tax_inclusive=tax_inclusive)
+    if tax_inclusive:
+        amount = _money(amount * (1 + Decimal(str(item.gst_rate or 0)) / Decimal("100")))
     if item.discount_type == "percentage":
-        return f"Disc: {_fmt_rate(raw_value)}% (-{_fmt_currency(amount, currency)})"
-    return f"Disc: {_fmt_currency(amount, currency)} off"
+        return f"Disc: {_fmt_rate(raw_value)}% (-{_fmt_currency(float(amount), currency)})"
+    return f"Disc: {_fmt_currency(float(amount), currency)} off"
 
 
 def bill_discount_share_label(item: InvoiceItem, currency: str | None) -> str:
@@ -274,15 +280,20 @@ def _pdf_unit_price_including_tax(item: InvoiceItem) -> float:
 
 
 def _pdf_unit_price(item: InvoiceItem, *, tax_inclusive: bool) -> float:
-    """Return the unit price for PDF display, respecting the tax-inclusive preference.
+    """Return the unit price for PDF display, before any line discount.
 
-    When *tax_inclusive* is True the unit price includes tax (line_total / quantity).
-    When *tax_inclusive* is False the unit price is displayed without tax
-    (the stored unit_price).
+    A tax-inclusive line's ``line_total`` is already net of its discount, so a
+    discounted line prints the price the user typed. Undiscounted lines keep
+    ``line_total / quantity``, which is the same figure.
     """
-    if tax_inclusive:
-        return _pdf_unit_price_including_tax(item)
-    return float(item.unit_price or 0)
+    if not tax_inclusive:
+        return float(item.unit_price or 0)
+    discounted = (
+        bool(item.discount_type) and float(item.discount_value or 0) > 0
+    ) or float(getattr(item, "bill_discount_amount", 0) or 0) > 0
+    if discounted:
+        return float(item.unit_price or 0)
+    return _pdf_unit_price_including_tax(item)
 
 
 def _pdf_display_unit(unit: str | None) -> str:
