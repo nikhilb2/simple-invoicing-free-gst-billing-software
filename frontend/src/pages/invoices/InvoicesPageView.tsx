@@ -951,6 +951,11 @@ export default function InvoicesPage() {
    * on the line stays (#1297).
    */
   function pickLineProduct(itemId: number, product: Product, byPage = false) {
+    /* The item box also offers the server's search results, so the pick may be missing
+       from the composer's products: an item added in the Catalogue while the composer's
+       data was still cached, or one past the first 500. Without it the totals leave the
+       line out: ₹0.00 and a "Save a bill of ₹0.00?" question for a ₹500 line. */
+    adoptProduct(product);
     setItems((current) => current.map((item) => (item.id === itemId
       /* Another item is priced at its own rate today; the same item keeps the billed rate (#1390). */
       ? linePickedWith(item, product, byPage)

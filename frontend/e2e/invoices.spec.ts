@@ -258,6 +258,32 @@ test.describe('Invoices', () => {
     expect(normalBox!.width).toBeLessThanOrEqual(390);
   });
 
+  // The composer keeps its products for 30 s. An item added in the Catalogue in
+  // that time is only known from the item box's server search; its line must
+  // still count in the totals (it read ₹0.00 and asked "Save a bill of ₹0.00?").
+  test('an item added in the Catalogue just after opening the composer counts in the totals', async ({ authedPage: page }) => {
+    await clickNavLink(page, '/invoices');
+    await expect(page.locator('[id^="invoice-product-"]').first()).toBeVisible();
+
+    const { sku, ledgerName } = await seedInvoiceData(page);
+
+    await clickNavLink(page, '/invoices');
+    await chooseVoucherType(page, 'sales');
+    await selectComboboxOption(page, 'invoice-ledger', ledgerName);
+    const productInputId =
+      (await page.locator('[id^="invoice-product-"]').first().getAttribute('id')) || 'invoice-product-1';
+    await selectComboboxOption(page, productInputId, sku);
+    await page.locator('[id^="invoice-quantity-"]').first().fill('5');
+
+    const totals = page.locator('.composer-totals');
+    await expect(totals).toContainText(/Taxable value\s*₹500\.00/);
+    await expect(totals).toContainText(/Total\s*₹590\.00/);
+
+    await page.click('button:has-text("Create invoice")');
+    await expect(page.getByRole('dialog', { name: /Save a bill of/ })).toHaveCount(0);
+    await expectSuccess(page, /Invoice \S+ saved/);
+  });
+
   test('creates a purchase invoice', async ({ authedPage: page }) => {
     const { sku, ledgerName } = await seedInvoiceData(page);
 

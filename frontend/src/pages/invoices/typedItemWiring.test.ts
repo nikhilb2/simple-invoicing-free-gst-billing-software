@@ -467,3 +467,18 @@ describe('bill-total limit check excludes serial-tracked lines', () => {
     expect(page).toContain('const hasLineAmountMax = items.some((item) => !isTrackedLine(item) && lineAmountMaxProblem(item) !== null);');
   });
 });
+
+/* A pick from the server's search may be missing from the composer's products.
+   The totals only count lines whose product the composer knows, so every pick is
+   adopted, or the bill reads ₹0.00 and asks "Save a bill of ₹0.00?". */
+describe('a picked item counts in the totals', () => {
+  it('adopts the product picked on a line', () => {
+    const pick = page.slice(page.indexOf('function pickLineProduct'));
+    const body = pick.slice(0, pick.indexOf('\n  }\n'));
+    expect(body).toContain('adoptProduct(product);');
+  });
+
+  it('works the totals out only from products the composer knows', () => {
+    expect(page).toMatch(/const totalLines = items\.flatMap[\s\S]{0,200}if \(!product\) return \[\];/);
+  });
+});
