@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import PublishToMarketplaceButton from '../../components/PublishToMarketplaceButton';
 import { usePublishToMarketplace } from '../../components/usePublishToMarketplace';
-import { chooseMenuItem, nextMenuIndex, placeMenu, rowMenuItems } from './rowActionsMenu';
+import { anchorMoved, chooseMenuItem, nextMenuIndex, placeMenu, rowMenuItems } from './rowActionsMenu';
 import type { MenuItem, RowActionHandlers } from './rowActionsMenu';
 import type { CatalogueRow } from './types';
 
@@ -45,6 +45,8 @@ export default function CatalogueRowActions({ row, ...handlers }: RowActionsProp
   const menuRef = useRef<HTMLDivElement>(null);
   const focusOnOpen = useRef<'first' | 'last'>('first');
   const openWidth = useRef(0);
+  // Where ⋯ was when the menu was placed beside it.
+  const placedAt = useRef<DOMRect | null>(null);
   const menuId = useId();
 
   // Built only while open: every row renders this cell.
@@ -55,6 +57,7 @@ export default function CatalogueRowActions({ row, ...handlers }: RowActionsProp
   const close = useCallback((returnFocus: boolean) => {
     setOpen(false);
     setPosition(null);
+    placedAt.current = null;
     if (returnFocus) triggerRef.current?.focus({ preventScroll: true });
   }, [setOpen, setPosition]);
 
@@ -67,9 +70,10 @@ export default function CatalogueRowActions({ row, ...handlers }: RowActionsProp
   // Measured before paint, so the menu never flashes at the wrong spot.
   useLayoutEffect(() => {
     if (!open || !triggerRef.current || !menuRef.current) return;
+    placedAt.current = triggerRef.current.getBoundingClientRect();
     setPosition(
       placeMenu(
-        triggerRef.current.getBoundingClientRect(),
+        placedAt.current,
         { width: menuRef.current.offsetWidth, height: menuRef.current.offsetHeight },
         { width: window.innerWidth, height: window.innerHeight },
       ),
@@ -96,9 +100,20 @@ export default function CatalogueRowActions({ row, ...handlers }: RowActionsProp
       close(true);
     };
     // Closing is simpler than chasing the button: the menu is fixed to the
-    // window, so any scroll (the table's or the page's) would leave it behind.
+    // window, so a scroll that moves ⋯ (the page's, or the rows reflowing)
+    // would leave it behind. A scroll that leaves ⋯ in place keeps it open:
+    // sideways in the table, where the Actions column is pinned, or one that
+    // happened before the menu was placed (see anchorMoved).
     const onScroll = (event: Event) => {
       if (event.target instanceof Node && menuRef.current?.contains(event.target)) return;
+      const trigger = triggerRef.current;
+      if (
+        trigger?.isConnected &&
+        placedAt.current &&
+        !anchorMoved(placedAt.current, trigger.getBoundingClientRect())
+      ) {
+        return;
+      }
       close(Boolean(menuRef.current?.contains(document.activeElement)));
     };
     // Width only: a tablet's address bar showing or hiding fires resize with a

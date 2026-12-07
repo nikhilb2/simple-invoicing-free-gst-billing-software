@@ -157,6 +157,25 @@ export function placeMenu(anchor: Box, menu: Size, viewport: Size): { top: numbe
   };
 }
 
+/**
+ * Whether the "⋯" button has moved since the menu was placed beside it.
+ *
+ * A scroll event can arrive for a scroll that happened before the menu was
+ * measured: scroll events are sent on the next frame, so a scroll-into-view
+ * just before the click (a screen reader, keyboard focus, browser automation)
+ * reaches the listener after the menu opened. And sideways scrolling of the
+ * table leaves the pinned Actions column where it is. In both cases the menu
+ * still sits by its button and must stay open. Half a pixel of slack, for zoom.
+ */
+export function anchorMoved(placedAt: Box, now: Box): boolean {
+  return (
+    Math.abs(now.top - placedAt.top) > 0.5 ||
+    Math.abs(now.left - placedAt.left) > 0.5 ||
+    Math.abs(now.bottom - placedAt.bottom) > 0.5 ||
+    Math.abs(now.right - placedAt.right) > 0.5
+  );
+}
+
 /** Like Math.min(Math.max()), but the low bound wins when the range is empty. */
 function clamp(value: number, low: number, high: number): number {
   return Math.max(low, Math.min(value, high));

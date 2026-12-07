@@ -15,9 +15,14 @@ import type { Page } from '@playwright/test';
 /**
  * Picks an item from a row's "More actions" menu. On a desktop width every
  * action but Edit lives there (#1283); the menu is portalled to <body>, so it
- * is found by its label, not inside the row.
+ * is found by its label, not inside the row. Call it with the catalogue
+ * searched down to this product.
  */
 async function chooseRowAction(page: Page, name: string, item: string) {
+  // The search is applied 300 ms after typing. Until then the full list shows,
+  // and when the filtered rows replace it the page gets shorter and ⋯ moves,
+  // which closes an open menu. Wait for the list to settle on this one row.
+  await expect(page.locator('tr.catalogue-row')).toHaveCount(1);
   await catalogueRow(page, name).getByRole('button', { name: `More actions for ${name}` }).click();
   await page
     .getByRole('menu', { name: `Actions for ${name}` })

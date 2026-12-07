@@ -7,6 +7,7 @@ import CatalogueRowActions, { CatalogueRowIconActions, RowActionsMenu } from './
 import PublishToMarketplaceButton from '../../components/PublishToMarketplaceButton';
 import { marketplaceQueryKeys } from '../../features/marketplace/queryKeys';
 import {
+  anchorMoved,
   chooseMenuItem,
   nextMenuIndex,
   placeMenu,
@@ -363,6 +364,28 @@ describe('placement', () => {
 
   test('a button past the right edge still gets a menu on screen', () => {
     expect(placeMenu(button(100, 1600), menu, viewport).left).toBe(1440 - 8 - 220);
+  });
+});
+
+describe('closing on scroll', () => {
+  const at = (top: number, left: number) => ({ top, left, bottom: top + 40, right: left + 40 });
+
+  test('stays open while the button is where the menu was placed', () => {
+    // A scroll from before the menu was measured, or the table scrolling
+    // sideways under the pinned Actions column.
+    expect(anchorMoved(at(300, 1200), at(300, 1200))).toBe(false);
+    expect(anchorMoved(at(300, 1200), at(300.4, 1199.7))).toBe(false);
+  });
+
+  test('closes once the button has moved', () => {
+    expect(anchorMoved(at(300, 1200), at(260, 1200))).toBe(true);
+    expect(anchorMoved(at(300, 1200), at(300, 1100))).toBe(true);
+  });
+
+  test('the scroll handler checks the button before closing', () => {
+    const src = readFileSync(new URL('./CatalogueRowActions.tsx', import.meta.url), 'utf8');
+    expect(src).toContain('!anchorMoved(placedAt.current, trigger.getBoundingClientRect())');
+    expect(src).toContain('placedAt.current = triggerRef.current.getBoundingClientRect();');
   });
 });
 
