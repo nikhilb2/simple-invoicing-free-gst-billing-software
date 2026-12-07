@@ -64,6 +64,7 @@ export type DeactivateBalanceState =
 export function deactivateAccountMessage(
   balanceState: DeactivateBalanceState,
   displayOnInvoice: boolean,
+  currencyCode = 'INR',
 ): string {
   if (balanceState.status === 'loading') return 'Checking its balance...';
   const base =
@@ -73,9 +74,9 @@ export function deactivateAccountMessage(
   if (balanceState.status === 'failed') {
     message = `We couldn't check its balance. It may still have money in it. ${base}`;
   } else if (balanceState.balance > 0) {
-    message = `It still has ${formatCurrency(balanceState.balance)}. ${base}`;
+    message = `It still has ${formatCurrency(balanceState.balance, currencyCode)}. ${base}`;
   } else if (balanceState.balance < 0) {
-    message = `Its balance is ${formatCurrency(balanceState.balance)}. ${base}`;
+    message = `Its balance is ${formatCurrency(balanceState.balance, currencyCode)}. ${base}`;
   } else {
     message = base;
   }

@@ -86,6 +86,7 @@ export default function CompanyAccountsCard({ isAdmin }: { isAdmin: boolean }) {
   const [drafts, setDrafts] = useState<Record<number, AccountDraft>>({});
   const [loading, setLoading] = useState(true);
   const [companyName, setCompanyName] = useState('');
+  const [currencyCode, setCurrencyCode] = useState('INR');
   const [createDraft, setCreateDraft] = useState<AccountDraft>(() => buildCreateDraft(''));
   const [creating, setCreating] = useState(false);
   const [saving, setSaving] = useState<Record<number, boolean>>({});
@@ -130,6 +131,7 @@ export default function CompanyAccountsCard({ isAdmin }: { isAdmin: boolean }) {
         if (cancelled) return;
         const nextCompanyName = res.data.name?.trim() || '';
         setCompanyName(nextCompanyName);
+        setCurrencyCode(res.data.currency_code || 'INR');
         setCreateDraft((current) => {
           if (current.account_type !== 'bank') return current;
           if (current.account_name.trim()) return current;
@@ -655,6 +657,7 @@ export default function CompanyAccountsCard({ isAdmin }: { isAdmin: boolean }) {
           message={deactivateAccountMessage(
             deactivateBalance,
             deactivateTarget.display_on_invoice ?? false,
+            currencyCode,
           )}
           confirmText="Deactivate"
           cancelText="Cancel"

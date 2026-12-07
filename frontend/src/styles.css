@@ -1042,7 +1042,7 @@ input[type='radio'] {
 
 /* Cash & Bank inactive account note (#1321): the Activate way out is a full
    tap target, full width on phones, left-aligned and auto width on desktop. */
-.cash-bank-inactive-note__activate {
+.button--small.cash-bank-inactive-note__activate {
   min-height: 44px;
   align-self: flex-start;
 }

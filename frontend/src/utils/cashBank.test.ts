@@ -248,6 +248,13 @@ describe('deactivateAccountMessage (#1321)', () => {
       .toBe(`It still has \u20b910,300.00. ${base}`);
   });
 
+  test('a USD company sees the balance in dollars, not rupees', () => {
+    expect(deactivateAccountMessage({ status: 'ready', balance: 10300 }, false, 'USD'))
+      .toBe(`It still has $10,300.00. ${base}`);
+    expect(deactivateAccountMessage({ status: 'ready', balance: -500 }, false, 'USD'))
+      .toBe(`Its balance is -$500.00. ${base}`);
+  });
+
   test('zero has no balance sentence', () => {
     expect(deactivateAccountMessage({ status: 'ready', balance: 0 }, false)).toBe(base);
   });
