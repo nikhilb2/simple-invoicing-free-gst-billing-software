@@ -347,6 +347,12 @@ export async function financialYearLabels(page: Page): Promise<string[]> {
  * through the sidebar switcher. Creates the year if the API says it is
  * missing, then waits for its option to load before clicking it. The
  * dropdown is closed when this returns, so it is safe to call repeatedly.
+ *
+ * It returns only after the server has made the year active. The switcher's
+ * PUT /financial-years/<id>/activate leaves the browser a moment after the
+ * click, because the API client's request interceptor is async (#1313), so a
+ * page.goto straight after the click could cancel it before it was sent. The
+ * year then stayed inactive and the next page showed the old year's data.
  */
 export async function ensureAndActivateFY(page: Page, startYear: number, label: string) {
   const exists = (await financialYearLabels(page)).includes(label);
@@ -370,7 +376,15 @@ export async function ensureAndActivateFY(page: Page, startYear: number, label: 
   // Waits for the list to load: the option is there once the switcher has fetched it.
   const option = listbox.locator(`button:has-text("${label}")`).first();
   await expect(option).toBeVisible({ timeout: 10_000 });
+  const activated = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'PUT' &&
+      /\/financial-years\/\d+\/activate$/.test(new URL(response.url()).pathname),
+  );
   await option.click();
+  const activation = await activated;
+  expect(activation.ok(), `activating FY ${label} -> ${activation.status()}`).toBe(true);
+  await expect(fyButton).toContainText(label);
   if (await listbox.isVisible()) {
     await page.locator('h1').first().click();
   }
