@@ -14,6 +14,11 @@ export const LINE_DETAILS_LABEL = 'Discount or note';
 /** The Items header note while prices are entered with GST in them. */
 export const PRICES_INCLUDE_GST_NOTE = 'Prices include GST';
 
+/** Quotes never adjust stock; keep the shortcut on other item-based documents. */
+export function showsStockQuickAction(voucherType: ComposerVoucherType): boolean {
+  return voucherType !== 'quotation' && voucherType !== 'payment' && voucherType !== 'receipt';
+}
+
 /**
  * The closed "More options" row names what is inside. Once something inside is
  * in use it says that instead, so the row is worth reading before opening it.
@@ -34,7 +39,7 @@ export function moreOptionsSummary({
     voucherType === 'sales' || quote ? 'shipping' : '',
     items ? 'round off' : '',
     items ? 'prices include GST' : '',
-    items ? 'stock' : '',
+    showsStockQuickAction(voucherType) ? 'stock' : '',
   ].filter(Boolean);
   const text = parts.join(', ');
   return text.charAt(0).toUpperCase() + text.slice(1);
