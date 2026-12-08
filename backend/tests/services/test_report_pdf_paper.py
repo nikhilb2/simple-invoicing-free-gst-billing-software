@@ -180,6 +180,15 @@ def test_a4_carries_no_a5_styles(report):
     assert "A5" not in BUILDERS[report]("a4")
 
 
+def test_a5_summary_values_stay_on_one_line():
+    # A 7-digit closing balance plus its Dr/Cr side must fit the quarter-width
+    # summary tile on A5 instead of wrapping the side onto a second line.
+    html = _statement_html("a5", rows=3)
+
+    assert ".summary-item .value { font-size: 11px; white-space: nowrap; }" in html
+    assert ".summary-item.highlight .value { font-size: 11px; }" in html
+
+
 def test_gstr3b_a5_keeps_its_page_header_and_footer():
     html = _gstr3b_html("a5")
 
