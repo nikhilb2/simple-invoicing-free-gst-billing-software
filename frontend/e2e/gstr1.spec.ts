@@ -282,6 +282,30 @@ test.describe('GSTR-1 filing', () => {
     await expect(page.getByText('Choose the filing period')).toBeVisible({ timeout });
   });
 
+  test('a From date after To, or an empty date, shows a message and leaves the address alone (#1602)', async ({ authedPage: page }) => {
+    const message = 'Choose a From date on or before the To date.';
+    await page.goto('/gstr1?from=2026-11-01&to=2026-11-30');
+    await expect(page.getByText('Choose the filing period')).toBeVisible({ timeout });
+    const url = page.url();
+    const historyLength = await page.evaluate(() => window.history.length);
+
+    for (const [from, to] of [['2026-12-01', '2026-11-30'], ['', '2026-11-30'], ['2026-11-01', '']]) {
+      await page.fill('#gstr1-from', from);
+      await page.fill('#gstr1-to', to);
+      for (const name of ['Validate & proceed', 'Skip validation']) {
+        await page.getByRole('button', { name }).click();
+        await expect(page.getByRole('alert')).toHaveText(message);
+        await expect(page.getByText('Choose the filing period')).toBeVisible();
+        expect(await page.evaluate(() => window.history.length)).toBe(historyLength);
+      }
+    }
+    // Changing the date clears the message.
+    await page.fill('#gstr1-from', '2026-11-01');
+    await page.fill('#gstr1-to', '2026-11-30');
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    expect(page.url()).toBe(url);
+  });
+
   test('the place of supply follows the ledger, and only a sale has one', async ({ authedPage: page }) => {
     const unregistered = await createLedger(page);
     const registered = await createLedger(page, uniqueGstin('27'));
