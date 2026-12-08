@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 
 /* #1585. The composer loads one page of 500 products, and its totals, item box, unit and GST
    rate read each line's product from that list. A line whose product is not in it is left out
@@ -41,32 +41,55 @@ export function lineProductsToFetch(loaded: boolean, known: readonly WithId[], l
 }
 
 /**
- * Fetches each missing product by id and hands it over as it arrives. A failed request (say
- * the product was deleted) is left alone. Returns the cleanup that stops late answers being used.
+ * Fetches each missing product by id and hands over everything that arrived in one call, so the
+ * list is updated once. A failed request (say the product was deleted) is left alone. Returns the
+ * cleanup that stops late answers being used.
  */
 export function startLineProductFetch<P>(
   ids: readonly number[],
   fetchById: (id: number) => Promise<P>,
-  onLoaded: (product: P) => void,
+  onLoaded: (products: P[]) => void,
 ): () => void {
   if (ids.length === 0) return () => {};
   let cancelled = false;
-  for (const id of ids) {
-    fetchById(id)
-      .then((product) => { if (!cancelled) onLoaded(product); })
-      .catch(() => { /* The line's item box stays empty, as before. */ });
-  }
+  void Promise.allSettled(ids.map((id) => fetchById(id))).then((results) => {
+    if (cancelled) return;
+    const loaded: P[] = [];
+    for (const result of results) if (result.status === 'fulfilled') loaded.push(result.value);
+    // The line's item box stays empty for a failed one, as before.
+    if (loaded.length > 0) onLoaded(loaded);
+  });
   return () => { cancelled = true; };
 }
 
-/** `ids` is worked out during render; the effect runs again only when the set of ids changes. */
+/**
+ * Fetches the ids that were not asked for yet. An id is requested once: a product arriving
+ * changes the set of missing ids, but that must not cancel or repeat the requests still on the
+ * way, and an id that failed is not asked for again. Only unmounting cancels.
+ */
 export function useLineProductFetch<P>(
   ids: readonly number[],
   fetchById: (id: number) => Promise<P>,
-  onLoaded: (product: P) => void,
+  onLoaded: (products: P[]) => void,
 ): void {
+  const requested = useRef(new Set<number>());
+  const cancels = useRef(new Set<() => void>());
   const key = ids.join(',');
   // fetchById and onLoaded are stable callers; only a new set of missing ids should fetch.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => startLineProductFetch(ids, fetchById, onLoaded), [key]);
+  useEffect(() => {
+    const fresh = ids.filter((id) => !requested.current.has(id));
+    if (fresh.length === 0) return;
+    fresh.forEach((id) => requested.current.add(id));
+    cancels.current.add(startLineProductFetch(fresh, fetchById, onLoaded));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  useEffect(() => {
+    const pending = cancels.current;
+    const asked = requested.current;
+    return () => {
+      pending.forEach((cancel) => cancel());
+      pending.clear();
+      asked.clear();
+    };
+  }, []);
 }

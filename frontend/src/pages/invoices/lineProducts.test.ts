@@ -76,8 +76,8 @@ describe('lineProductsToFetch: a saved bill opened past the first 500', () => {
     // What main did: only the ₹10 line counted (₹10.50 with 5% GST), the ₹2,360.00 line was left out.
     expect(totalFor(products, lines)).toBe(10.5);
     const fetchById = vi.fn(async (id: number) => ({ ...late, id }));
-    startLineProductFetch(lineProductsToFetch(true, products, lines), fetchById, (product) => {
-      products = products.some((entry) => entry.id === product.id) ? products : [...products, product];
+    startLineProductFetch(lineProductsToFetch(true, products, lines), fetchById, (fetched) => {
+      products = [...products, ...fetched.filter((product) => !products.some((entry) => entry.id === product.id))];
     });
     await vi.waitFor(() => expect(products).toHaveLength(501));
     expect(fetchById).toHaveBeenCalledTimes(1);
@@ -97,6 +97,21 @@ describe('startLineProductFetch', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(onLoaded).not.toHaveBeenCalled();
   });
+
+  it('two missing ids are each requested once and arrive in one update', async () => {
+    const fetchById = vi.fn(async (id: number) => ({ id }));
+    const onLoaded = vi.fn();
+    startLineProductFetch([601, 602], fetchById, onLoaded);
+    await vi.waitFor(() => expect(onLoaded).toHaveBeenCalledTimes(1));
+    expect(fetchById.mock.calls.map(([id]) => id)).toEqual([601, 602]);
+    expect(onLoaded).toHaveBeenCalledWith([{ id: 601 }, { id: 602 }]);
+  });
+
+  it('keeps the ones that arrived when another fails', async () => {
+    const onLoaded = vi.fn();
+    startLineProductFetch([601, 602], async (id) => { if (id === 601) throw new Error('404'); return { id }; }, onLoaded);
+    await vi.waitFor(() => expect(onLoaded).toHaveBeenCalledWith([{ id: 602 }]));
+  });
 });
 
 /* The tests run without a DOM, so the page's wiring is read from the source. */
@@ -108,8 +123,14 @@ describe('the composer keeps every line\'s product', () => {
     expect(pageSource).toContain('setProducts((current) => keepProductsInUse(loadedProducts, current, itemsRef.current));');
   });
 
+  it('asks for each missing id once, and cancels only on unmount', () => {
+    const hookSource = readFileSync(fileURLToPath(new URL('./lineProducts.ts', import.meta.url)), 'utf8');
+    expect(hookSource).toContain('requested.current.has(id)');
+    expect(hookSource).not.toMatch(/useEffect\(\(\) => startLineProductFetch/);
+  });
+
   it('fetches the items of an opened bill, quotation or challan that the page lacks', () => {
     expect(pageSource).toContain('lineProductsToFetch(Boolean(composerQuery.data), [...(composerQuery.data?.products ?? []), ...products], items)');
-    expect(pageSource).toContain('useLineProductFetch(missingLineProductIds, fetchProductById, (product) => adoptProduct(product));');
+    expect(pageSource).toContain('useLineProductFetch(missingLineProductIds, fetchProductById, (fetched) => adoptProducts(fetched));');
   });
 });

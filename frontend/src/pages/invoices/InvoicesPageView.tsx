@@ -565,7 +565,7 @@ export default function InvoicesPage() {
      line's item by id. An item past the first 500 products is fetched and added to the list, so
      the line counts in the total and shows its name, unit and rate (#1585). */
   const missingLineProductIds = lineProductsToFetch(Boolean(composerQuery.data), [...(composerQuery.data?.products ?? []), ...products], items);
-  useLineProductFetch(missingLineProductIds, fetchProductById, (product) => adoptProduct(product));
+  useLineProductFetch(missingLineProductIds, fetchProductById, (fetched) => adoptProducts(fetched));
 
   // Reset shipping selection when ledger changes
   useEffect(() => {
@@ -1360,6 +1360,14 @@ export default function InvoicesPage() {
      combobox label, the tax rate and the line total correct. */
   function adoptProduct(product: Product) {
     setProducts((current) => (current.some((entry) => entry.id === product.id) ? current : [...current, product]));
+  }
+
+  /* The same, for the items of an opened bill that arrive together: one update for all of them. */
+  function adoptProducts(fetched: Product[]) {
+    setProducts((current) => {
+      const added = fetched.filter((product, at) => !current.some((entry) => entry.id === product.id) && fetched.findIndex((other) => other.id === product.id) === at);
+      return added.length > 0 ? [...current, ...added] : current;
+    });
   }
 
   function findLineWithSerial(serialNumber: string) {
