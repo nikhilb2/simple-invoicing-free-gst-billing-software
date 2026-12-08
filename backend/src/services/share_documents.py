@@ -62,7 +62,9 @@ from src.services.upi import (
     resolve_upi_payment,
 )
 from src.services.company_access import company_scope
-from src.services.sales_report_share import sales_report_view
+from src.services.sales_persons import find_sales_person, person_bill_rows
+from src.services.sales_report_pdf import build_sales_report_html, pdf_filename as sales_report_pdf_filename
+from src.services.sales_report_share import normalise_status, sales_report_view
 from src.db.tenant_context import set_tenant_context
 
 RESOURCE_INVOICE = "invoice"
@@ -946,9 +948,10 @@ def build_share_summary(db: Session, link: ShareLink) -> ShareSummary | None:
             company_name=company_name,
             amount_label="",
             date_label=view["period"],
-            # Empty on purpose: the PDF comes with its own change, and the page
-            # shows no Download PDF button until it does.
-            pdf_filename="",
+            # The same name the app's own Export PDF gives this report.
+            pdf_filename=sales_report_pdf_filename(
+                who, link.from_date, link.to_date, normalise_status(link.status_filter)
+            ),
             available=True,
             logo_data=logo_data,
             logo_mime_type=logo_mime_type,
@@ -1046,7 +1049,35 @@ def render_share_pdf(db: Session, link: ShareLink, *, request: Request | None = 
         return render_credit_note_pdf(db, link.company_id, link.resource_id, paper=paper)
     if link.resource_type == RESOURCE_QUOTATION:
         return render_quotation_pdf(db, link.company_id, link.resource_id, paper=paper)
+    if link.resource_type == RESOURCE_SALES_REPORT:
+        return render_sales_report_share_pdf(db, link, company)
     raise HTTPException(status_code=404, detail="Not found")
+
+
+def render_sales_report_share_pdf(db: Session, link: ShareLink, company: CompanyProfile | None) -> BytesIO:
+    """A shared Sales by person report (#1551) as the app's own Export PDF draws it.
+
+    Fixed to the link's person, dates and filter, read in the link's company. It has
+    every bill, not only the latest ``MAX_BILLS`` the page lists: the page says so.
+    """
+    person = find_sales_person(db, link.company_id, link.resource_id)
+    if person is None or link.from_date is None or link.to_date is None:
+        raise HTTPException(status_code=404, detail="Not found")
+    status = normalise_status(link.status_filter)
+    items, totals = person_bill_rows(db, link.company_id, person, link.from_date, link.to_date, status)
+    paper = resolve_paper(None, company, report=True)
+    html = build_sales_report_html(
+        company,
+        who=person.name,
+        date_from=link.from_date,
+        date_to=link.to_date,
+        status=status,
+        items=items,
+        totals=totals,
+        paper=paper,
+        currency=(company.currency_code if company else None) or "INR",
+    )
+    return _to_pdf(html, paper)
 
 
 def render_share_document_html(db: Session, link: ShareLink, *, request: Request | None = None) -> str:

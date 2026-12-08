@@ -5,6 +5,8 @@ manager makes, lists or revokes it. The public page shows that person's bills an
 nothing else: no other sales person, no customer phone, no amount in the preview.
 """
 
+from datetime import date
+
 import pytest
 
 from src.api.routes.public_share import reset_rate_limits
@@ -137,11 +139,123 @@ def test_a_long_report_shows_the_latest_bills_oldest_to_newest(client, ravi_with
     assert "Showing the latest 2 of 3 bills. The PDF has all of them." in text
 
 
-def test_no_pdf_yet_so_no_download_button_and_the_pdf_route_is_a_404(client, ravi_with_bills):
-    token = _ok(_link(client, ravi_with_bills[0]["id"]))["token"]
-    assert "Download PDF" not in client.get(f"/s/{token}").text
-    assert client.get(f"/s/{token}/pdf").status_code == 404
+def _pdf_text(response) -> str:
+    from io import BytesIO
+
+    from pypdf import PdfReader
+
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"] == "application/pdf"
+    assert response.content.startswith(b"%PDF")
+    pages = PdfReader(BytesIO(response.content)).pages
+    return " ".join(" ".join(page.extract_text().split()) for page in pages)
+
+
+def test_the_page_has_a_download_pdf_button_with_the_reports_file_name(client, ravi_with_bills):
+    token = _ok(_link(client, ravi_with_bills[0]["id"], "unpaid"))["token"]
+    page = client.get(f"/s/{token}").text
+    assert "Download PDF" in page
+    assert f'href="/s/{token}/pdf?download=1"' in page
+    assert "sales-report-ravi-kumar-2026-12-01-to-2026-12-07-unpaid.pdf" in page
+    # Still no embedded document preview for a report.
     assert client.get(f"/s/{token}/document.html").status_code == 404
+
+
+def test_the_public_pdf_is_the_persons_report_for_the_links_dates_and_filter(client, ravi_with_bills):
+    ravi, sita, early, late, paid = ravi_with_bills
+    token = _ok(_link(client, ravi["id"], "unpaid"))["token"]
+
+    response = client.get(f"/s/{token}/pdf?download=1")
+    text = _pdf_text(response)
+    assert "attachment" in response.headers["content-disposition"]
+    assert "sales-report-ravi-kumar-2026-12-01-to-2026-12-07-unpaid.pdf" in response.headers["content-disposition"]
+    assert "Sales report" in text and "Ravi Kumar" in text
+    assert "Unpaid bills only" in text
+    # The unpaid filter: the settled bill is left out, nobody else's bill is in.
+    assert early["invoice_number"] in text and late["invoice_number"] in text
+    assert paid["invoice_number"] not in text
+    assert "Sita Rao" not in text and "777" not in text
+    # Opened without ?download=1 it shows in the browser.
+    assert "inline" in client.get(f"/s/{token}/pdf").headers["content-disposition"]
+
+
+def test_the_public_pdf_follows_each_links_own_filter(client, ravi_with_bills):
+    ravi, _, early, late, paid = ravi_with_bills
+    paid_token = _ok(_link(client, ravi["id"], "paid"))["token"]
+    all_token = _ok(_link(client, ravi["id"], "all"))["token"]
+
+    paid_text = _pdf_text(client.get(f"/s/{paid_token}/pdf"))
+    assert "Paid bills only" in paid_text
+    assert paid["invoice_number"] in paid_text
+    assert early["invoice_number"] not in paid_text and late["invoice_number"] not in paid_text
+
+    all_text = _pdf_text(client.get(f"/s/{all_token}/pdf"))
+    assert "All bills" in all_text
+    assert all(bill["invoice_number"] in all_text for bill in (early, late, paid))
+
+
+def test_the_pdf_has_every_bill_when_the_page_shows_only_the_latest(client, ravi_with_bills, monkeypatch):
+    ravi, _, early, late, paid = ravi_with_bills
+    monkeypatch.setattr(sales_report_share, "MAX_BILLS", 2)
+    token = _ok(_link(client, ravi["id"], "all"))["token"]
+    page = client.get(f"/s/{token}").text
+    assert early["invoice_number"] not in page
+    assert "The PDF has all of them." in page
+    text = _pdf_text(client.get(f"/s/{token}/pdf"))
+    assert all(bill["invoice_number"] in text for bill in (early, late, paid))
+
+
+def test_the_public_pdf_is_refused_once_the_link_is_revoked(client, ravi_with_bills):
+    link = _ok(_link(client, ravi_with_bills[0]["id"]))
+    assert client.get(f"/s/{link['token']}/pdf").status_code == 200
+    assert client.delete(f"/api/share/{link['id']}").status_code == 204
+    assert client.get(f"/s/{link['token']}/pdf").status_code == 404
+    assert client.get(f"/s/{link['token']}/pdf?download=1").status_code == 404
+
+
+def test_the_public_pdf_is_refused_when_share_links_are_off_or_the_person_is_gone(
+    client, db_session, ravi_with_bills, monkeypatch
+):
+    from src.core.config import settings
+    from src.models.sales_person import SalesPerson
+
+    ravi = ravi_with_bills[0]
+    token = _ok(_link(client, ravi["id"]))["token"]
+    monkeypatch.setattr(settings, "SHARE_LINKS_ENABLED", False)
+    assert client.get(f"/s/{token}/pdf").status_code == 404
+    monkeypatch.setattr(settings, "SHARE_LINKS_ENABLED", True)
+    db_session.query(SalesPerson).filter(SalesPerson.id == ravi["id"]).delete()
+    db_session.commit()
+    assert client.get(f"/s/{token}/pdf").status_code == 404
+
+
+def test_the_public_pdf_reads_only_the_links_own_company(client, db_session, two_shops, act_as):
+    """A link row naming another company's sales person draws nothing from it."""
+    import secrets
+
+    from src.models.share_link import ShareLink
+
+    alice, bob, alpha, beta, parts, alices_person, bobs_person = two_shops
+    _sale(client, parts, 4321, "2026-12-02", alices_person["id"])
+    own = _ok(_link(client, alices_person["id"], "all", headers=iso._headers(alpha)))
+    text = _pdf_text(client.get(f"/s/{own['token']}/pdf"))
+    assert "Alices Seller" in text and "Alpha Traders" in text
+
+    # A forged row: Beta's company, Alpha's sales person.
+    forged = ShareLink(
+        company_id=beta,
+        token=secrets.token_urlsafe(24),
+        resource_type="sales_report",
+        resource_id=alices_person["id"],
+        from_date=date(2026, 12, 1),
+        to_date=date(2026, 12, 7),
+        status_filter="all",
+        view_count=0,
+    )
+    db_session.add(forged)
+    db_session.commit()
+    assert client.get(f"/s/{forged.token}/pdf").status_code == 404
+    assert client.get(f"/s/{forged.token}").status_code == 404
 
 
 def test_a_revoked_link_stops_working(client, ravi_with_bills):

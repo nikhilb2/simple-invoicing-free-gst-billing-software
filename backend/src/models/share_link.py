@@ -43,3 +43,4 @@ class ShareLink(Base):
     # NOTE: the partial unique index that keeps at most one LIVE link per resource
     # (ux_share_links_live_resource) lives in the migration only. It is a Postgres
     # partial index and the test suite builds its schema with create_all() on SQLite.
+    # It keys on COALESCE(status_filter, ''), so a NULL filter still counts as one key.

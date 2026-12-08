@@ -204,7 +204,8 @@ describe('Export PDF and Export CSV buttons', () => {
     expect(html.indexOf('aria-label="Show bills"')).toBeLessThan(html.indexOf('sales-person-report__actions'));
     expect(html).toMatch(/<button type="button" class="button button--ghost button--small" disabled="">.*Export PDF<\/button>/);
     expect(html).toMatch(/disabled="">.*Export CSV<\/button>/);
-    expect(html).not.toContain('Share');
+    // An admin looking at one person also gets Share, first, and off until loaded too.
+    expect(html).toMatch(/<div class="sales-person-report__actions"><button type="button" class="button button--primary button--small" disabled="">.*Share<\/button>/);
   });
 });
 
