@@ -118,6 +118,67 @@ def _nic_text(val: str | None, limit: int | None = None) -> str:
     return text[:limit].strip() if limit else text
 
 
+def _has_no_english_letter(val: str | None, limit: int | None = None) -> bool:
+    """True when a text with letters in it would come out of `_nic_text` with none left.
+
+    A name like शर्मा ट्रेडर्स would be written as "", and an address like
+    "मेन रोड, नागपुर 440001" as ", 440001". A text with no letters to begin with
+    (a bare PIN code on its own line) is not flagged.
+    """
+    original = " ".join((val or "").split())
+    if not any(ch.isalpha() for ch in original):
+        return False
+    return not any(ch.isascii() and ch.isalpha() for ch in _nic_text(original, limit))
+
+
+def _no_english_message(
+    kind: str, text: str, limit: int, fix: str, *, address: bool = False
+) -> str:
+    """The owner-facing sentence for a text the file would empty out. `kind` begins the sentence."""
+    shown = " ".join((text or "").split())
+    kept = _nic_text(text, limit)
+    if address and kept:
+        result = f"so the file would keep only “{kept}”."
+    else:
+        result = "so the file would leave it empty."
+    return f"{kind} “{shown}” has no English letters, {result} {fix}"
+
+
+def form_text_problems(form: EwayBillFormData) -> list[EwayBillValidationError]:
+    """Names and addresses in the form that the file would leave empty or cut to a PIN code."""
+    errors: list[EwayBillValidationError] = []
+    for party, label, name_field, limit_name in [
+        ("seller", "Your business", "seller_trade_name", MAX_NAME_LENGTH),
+        ("buyer", "Buyer", "buyer_trade_name", MAX_NAME_LENGTH),
+    ]:
+        section = "Seller Details" if party == "seller" else "Buyer Details"
+        name = getattr(form, name_field)
+        if _has_no_english_letter(name, limit_name):
+            noun = "Your business name" if party == "seller" else "Buyer name"
+            errors.append(EwayBillValidationError(
+                field=name_field,
+                message=_no_english_message(
+                    noun, name, limit_name,
+                    f"Type the name in English letters in Trade Name under {section}."
+                    + ("" if party == "seller" else " Your customer’s saved name stays as it is."),
+                ),
+            ))
+        for line in ("1", "2"):
+            field = f"{party}_address_{line}"
+            text = getattr(form, field)
+            if _has_no_english_letter(text, MAX_ADDRESS_LENGTH):
+                noun = "Your business address" if party == "seller" else "Buyer address"
+                errors.append(EwayBillValidationError(
+                    field=field,
+                    message=_no_english_message(
+                        noun, text, MAX_ADDRESS_LENGTH,
+                        f"Type it in English letters in Address Line {line} under {section}.",
+                        address=True,
+                    ),
+                ))
+    return errors
+
+
 def _extract_pincode(address: str | None) -> str:
     """Extract a 6-digit PIN code from an address, preferring the last one written."""
     matches = _ADDRESS_PINCODE_REGEX.findall(address or "")
@@ -215,6 +276,21 @@ def validate_invoice(
                 message=f"Item '{product_name}' has HSN/SAC code '{hsn}'. It must be 4, 6 or 8 digits.",
             ))
         goods_found = goods_found or (bool(hsn) and not hsn.startswith("99"))
+
+        # A Hindi-only name or description would be written to the file as "".
+        description = _s(inv_item.description) or (_s(product.description) if product else "") or product_name
+        if _has_no_english_letter(product_name, MAX_DESC_LENGTH):
+            errors.append(EwayBillValidationError(
+                field=f"item_{inv_item.id}_name",
+                message=f"Item “{product_name}” has no English letters, so the file would leave its name empty. "
+                        "Change the item’s name in Catalogue.",
+            ))
+        elif _has_no_english_letter(description, MAX_DESC_LENGTH):
+            errors.append(EwayBillValidationError(
+                field=f"item_{inv_item.id}_description",
+                message=f"Item “{product_name}” has a description with no English letters, so the file would "
+                        "leave it empty. Change the description in Catalogue.",
+            ))
 
     if items and not goods_found:
         errors.append(EwayBillValidationError(
@@ -448,6 +524,9 @@ def validate_form_data(
     ]:
         if len(_s(getattr(form, field))) > limit:
             add(field, f"{label} can be at most {limit} characters.")
+
+    # A name or address with no English letter would be written as empty (or as a bare PIN code).
+    errors.extend(form_text_problems(form))
 
     # Supply details. The file is always a Tax Invoice for an outward supply, and
     # NIC only allows these sub-supply types on one.

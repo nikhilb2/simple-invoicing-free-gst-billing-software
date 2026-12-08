@@ -1085,3 +1085,116 @@ def test_thresholds_are_typed_like_the_other_money_columns():
     for column in ("eway_local_threshold", "eway_interstate_threshold"):
         assert isinstance(CompanyProfile.__table__.c[column].type, Numeric), column
         assert CompanyProfile.__table__.c[column].server_default is not None, column
+
+
+# ── Names and addresses with no English letter (#1615) ──
+
+HINDI_NAME = "शर्मा ट्रेडर्स"
+HINDI_ADDRESS = "मेन रोड, नागपुर 440001"
+HINDI_ITEM = "चावल बासमती"
+
+
+def test_hindi_buyer_name_is_refused_with_the_owners_text():
+    errors = validate_form_data(_complete_form(buyer_trade_name=HINDI_NAME))
+    assert [e.field for e in errors] == ["buyer_trade_name"]
+    assert errors[0].message == (
+        "Buyer name “शर्मा ट्रेडर्स” has no English letters, so the file would leave it empty. "
+        "Type the name in English letters in Trade Name under Buyer Details. "
+        "Your customer’s saved name stays as it is."
+    )
+
+
+def test_hindi_buyer_address_says_what_the_file_would_keep():
+    errors = validate_form_data(_complete_form(buyer_address_1=HINDI_ADDRESS))
+    assert [e.field for e in errors] == ["buyer_address_1"]
+    assert errors[0].message == (
+        "Buyer address “मेन रोड, नागपुर 440001” has no English letters, so the file would keep only “, 440001”. "
+        "Type it in English letters in Address Line 1 under Buyer Details."
+    )
+
+
+def test_hindi_address_with_nothing_kept_says_empty():
+    errors = validate_form_data(_complete_form(buyer_address_1="मेन रोड"))
+    assert errors[0].message.endswith(
+        "has no English letters, so the file would leave it empty. "
+        "Type it in English letters in Address Line 1 under Buyer Details."
+    )
+
+
+def test_seller_text_is_checked_too():
+    form = _complete_form(seller_trade_name=HINDI_NAME, seller_address_1=HINDI_ADDRESS, seller_address_2="नागपुर")
+    errors = {e.field: e.message for e in validate_form_data(form)}
+    assert set(errors) == {"seller_trade_name", "seller_address_1", "seller_address_2"}
+    assert errors["seller_trade_name"].startswith("Your business name “शर्मा ट्रेडर्स” has no English letters")
+    assert errors["seller_trade_name"].endswith("in Trade Name under Seller Details.")
+    assert errors["seller_address_1"].startswith("Your business address “")
+    assert errors["seller_address_1"].endswith("in Address Line 1 under Seller Details.")
+    assert "Address Line 2" in errors["seller_address_2"]
+
+
+@pytest.mark.parametrize("text", ["Sharma शर्मा Traders", "Sharma Traders", "440001", "", "(Rear)"])
+def test_text_with_english_letters_or_no_letters_is_not_flagged(text):
+    form = _complete_form(buyer_trade_name=text or "Buyer", buyer_address_2=text)
+    assert validate_form_data(form) == []
+
+
+def test_flagged_text_is_judged_after_cleaning():
+    # Only a bracket and a colon would be dropped, so nothing English is left either way.
+    assert [e.field for e in validate_form_data(_complete_form(buyer_trade_name="शर्मा (ट्रेडर्स):"))] == ["buyer_trade_name"]
+
+
+def test_hindi_item_name_is_reported_with_the_item(db_session, invoice, product_with_hsn):
+    product_with_hsn.name = HINDI_ITEM
+    item = _item(invoice, product_with_hsn)
+    db_session.add(item)
+    db_session.flush()
+    errors = validate_invoice(invoice, [item], {product_with_hsn.id: product_with_hsn})
+    assert [(e.field, e.message) for e in errors] == [(
+        f"item_{item.id}_name",
+        "Item “चावल बासमती” has no English letters, so the file would leave its name empty. "
+        "Change the item’s name in Catalogue.",
+    )]
+
+
+def test_hindi_item_description_is_reported_when_the_name_is_fine(db_session, invoice, product_with_hsn):
+    item = _item(invoice, product_with_hsn)
+    item.description = "बासमती चावल"
+    db_session.add(item)
+    db_session.flush()
+    errors = validate_invoice(invoice, [item], {product_with_hsn.id: product_with_hsn})
+    assert [(e.field, e.message) for e in errors] == [(
+        f"item_{item.id}_description",
+        "Item “Test Widget” has a description with no English letters, so the file would leave it empty. "
+        "Change the description in Catalogue.",
+    )]
+
+
+def test_hindi_description_is_not_flagged_when_the_file_would_not_use_it(db_session, invoice, product_with_hsn):
+    # The line's own description wins over the product's.
+    product_with_hsn.description = "बासमती चावल"
+    item = _item(invoice, product_with_hsn)
+    item.description = "Basmati rice"
+    db_session.add(item)
+    db_session.flush()
+    assert validate_invoice(invoice, [item], {product_with_hsn.id: product_with_hsn}) == []
+
+
+def test_hindi_item_name_reports_the_name_only(db_session, invoice, product_with_hsn):
+    product_with_hsn.name = HINDI_ITEM
+    product_with_hsn.description = "बासमती चावल"
+    item = _item(invoice, product_with_hsn)
+    item.description = None
+    db_session.add(item)
+    db_session.flush()
+    errors = validate_invoice(invoice, [item], {product_with_hsn.id: product_with_hsn})
+    assert [e.field for e in errors] == [f"item_{item.id}_name"]
+
+
+def test_precheck_blocks_a_hindi_item(db_session, invoice, company, buyer, product_with_hsn):
+    product_with_hsn.name = HINDI_ITEM
+    item = _item(invoice, product_with_hsn)
+    db_session.add(item)
+    db_session.flush()
+    result = pre_check(invoice, company, buyer, [item], {product_with_hsn.id: product_with_hsn})
+    assert result.valid is False
+    assert [e.field for e in result.item_validation] == [f"item_{item.id}_name"]
