@@ -459,7 +459,7 @@ export default function CreditNotesPage() {
             serialLine: isSerialReturnLine({
               creditNoteType,
               direction,
-              trackSerials: matchedProduct?.track_serials === true,
+              trackSerials: matchedProduct ? matchedProduct.track_serials === true : null,
               item,
             }),
           };

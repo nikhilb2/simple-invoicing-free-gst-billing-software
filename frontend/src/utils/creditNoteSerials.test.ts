@@ -127,6 +127,14 @@ describe('isSerialReturnLine (issue 1603)', () => {
     expect(isSerialReturnLine({ creditNoteType: 'return', direction: 'outward', trackSerials: false, item })).toBe(false);
   });
 
+  it('shows the picker from the bill when the product is not loaded and the bill has serials', () => {
+    expect(isSerialReturnLine({ creditNoteType: 'return', direction: 'outward', trackSerials: null, item })).toBe(true);
+  });
+
+  it('keeps the editable quantity when the product is not loaded and the bill has no serials', () => {
+    expect(isSerialReturnLine({ creditNoteType: 'return', direction: 'outward', trackSerials: null, item: { serial_numbers: [] } })).toBe(false);
+  });
+
   it('keeps the editable quantity for an untracked product with no serials', () => {
     expect(isSerialReturnLine({ creditNoteType: 'return', direction: 'outward', trackSerials: false, item: { serial_numbers: [] } })).toBe(false);
   });

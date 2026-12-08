@@ -32,6 +32,8 @@ export type CreditSerialRow = {
  * Only a customer return moves serials (a discount note takes none; the
  * supplier side is not covered yet). A line billed before tracking was switched
  * on (`serials_applied === false`) carries none and keeps its quantity box.
+ * The page loads only part of the product list, so a product that is not
+ * loaded (`trackSerials: null`) is judged by whether the bill line has serials.
  */
 export function isSerialReturnLine({
   creditNoteType,
@@ -41,12 +43,16 @@ export function isSerialReturnLine({
 }: {
   creditNoteType: 'return' | 'discount';
   direction: CreditNoteDirection;
-  trackSerials: boolean;
+  /** The product's current setting, or null when the product is not in the loaded list. */
+  trackSerials: boolean | null;
   item: Pick<InvoiceItem, 'serial_numbers' | 'serials_applied'>;
 }): boolean {
   if (creditNoteType !== 'return' || direction !== 'outward') return false;
   if (item.serials_applied === false) return false;
-  return trackSerials;
+  // A loaded product decides: tracking off means a typed quantity, even if the
+  // bill line kept its serials. Only an unloaded product falls back to the bill.
+  if (trackSerials !== null) return trackSerials;
+  return (item.serial_numbers?.length ?? 0) > 0;
 }
 
 /** The credit note number a return stamped on a unit ("Returned on credit note CN-2026-002"). */
