@@ -12,7 +12,9 @@ export const shareQueryKeys = {
     resourceId: number,
     fromDate?: string,
     toDate?: string,
-  ) => ['share-links', 'link', resourceType, resourceId, fromDate ?? 'none', toDate ?? 'none'] as const,
+    status?: string,
+  ) =>
+    ['share-links', 'link', resourceType, resourceId, fromDate ?? 'none', toDate ?? 'none', status ?? 'none'] as const,
   list: (resourceType: ShareResourceType, resourceId: number) =>
     ['share-links', 'list', resourceType, resourceId] as const,
 };

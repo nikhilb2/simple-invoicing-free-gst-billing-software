@@ -62,6 +62,7 @@ from src.services.upi import (
     resolve_upi_payment,
 )
 from src.services.company_access import company_scope
+from src.services.sales_report_share import sales_report_view
 from src.db.tenant_context import set_tenant_context
 
 RESOURCE_INVOICE = "invoice"
@@ -69,7 +70,17 @@ RESOURCE_STATEMENT = "ledger_statement"
 RESOURCE_PAYMENT = "payment"
 RESOURCE_CREDIT_NOTE = "credit_note"
 RESOURCE_QUOTATION = "quotation"
-SHARE_RESOURCE_TYPES = (RESOURCE_INVOICE, RESOURCE_STATEMENT, RESOURCE_PAYMENT, RESOURCE_CREDIT_NOTE, RESOURCE_QUOTATION)
+# A Sales by person report (#1551): resource_id is the sales person, with a period
+# and a status filter on the link.
+RESOURCE_SALES_REPORT = "sales_report"
+SHARE_RESOURCE_TYPES = (
+    RESOURCE_INVOICE,
+    RESOURCE_STATEMENT,
+    RESOURCE_PAYMENT,
+    RESOURCE_CREDIT_NOTE,
+    RESOURCE_QUOTATION,
+    RESOURCE_SALES_REPORT,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -149,10 +160,15 @@ def find_live_share_link(
     *,
     from_date: date | None = None,
     to_date: date | None = None,
+    status_filter: str | None = None,
 ) -> ShareLink | None:
     return (
         _live_link_query(db, company_id, resource_type, resource_id)
-        .filter(ShareLink.from_date == from_date, ShareLink.to_date == to_date)
+        .filter(
+            ShareLink.from_date == from_date,
+            ShareLink.to_date == to_date,
+            ShareLink.status_filter == status_filter,
+        )
         .first()
     )
 
@@ -165,6 +181,7 @@ def ensure_live_share_link(
     *,
     from_date: date | None = None,
     to_date: date | None = None,
+    status_filter: str | None = None,
     user_id: int | None = None,
 ) -> tuple[ShareLink, bool]:
     """The live link for a document, minting one only if there is not one already.
@@ -179,7 +196,8 @@ def ensure_live_share_link(
     index, where the other writer's link is just as good as ours.
     """
     existing = find_live_share_link(
-        db, company_id, resource_type, resource_id, from_date=from_date, to_date=to_date
+        db, company_id, resource_type, resource_id,
+        from_date=from_date, to_date=to_date, status_filter=status_filter,
     )
     if existing is not None:
         return existing, False
@@ -191,6 +209,7 @@ def ensure_live_share_link(
         resource_id=resource_id,
         from_date=from_date,
         to_date=to_date,
+        status_filter=status_filter,
         view_count=0,
         created_by_user_id=user_id,
     )
@@ -200,7 +219,8 @@ def ensure_live_share_link(
     except IntegrityError:
         db.rollback()
         existing = find_live_share_link(
-            db, company_id, resource_type, resource_id, from_date=from_date, to_date=to_date
+            db, company_id, resource_type, resource_id,
+            from_date=from_date, to_date=to_date, status_filter=status_filter,
         )
         if existing is None:
             raise HTTPException(status_code=500, detail="Could not create share link")
@@ -723,6 +743,11 @@ class ShareSummary:
     # Overrides the card's amount caption, which otherwise follows the resource
     # type. A debit note shares the credit note's resource type but not its "Credit".
     amount_caption: str | None = None
+    # A shared Sales by person report (#1551): what the page draws instead of the
+    # single amount, and the chat preview card's own title and line (no amount).
+    report: dict | None = None
+    og_title: str | None = None
+    og_description: str | None = None
 
 
 def _upi_fields(payment: UpiPaymentRequest | None, currency: str, *, with_button: bool = False) -> dict:
@@ -909,6 +934,28 @@ def build_share_summary(db: Session, link: ShareLink) -> ShareSummary | None:
         if quotation is None:
             return None
         return _quotation_summary(quotation, company_name, currency, logo_data, logo_mime_type)
+
+    if link.resource_type == RESOURCE_SALES_REPORT:
+        view = sales_report_view(db, link, currency, _fmt_currency)
+        if view is None:
+            return None
+        who = view["person_name"]
+        return ShareSummary(
+            title=f"Sales report for {who}",
+            party_name=who,
+            company_name=company_name,
+            amount_label="",
+            date_label=view["period"],
+            # Empty on purpose: the PDF comes with its own change, and the page
+            # shows no Download PDF button until it does.
+            pdf_filename="",
+            available=True,
+            logo_data=logo_data,
+            logo_mime_type=logo_mime_type,
+            report=view,
+            og_title=f"Sales report for {who}" + (f", {company_name}" if company_name else ""),
+            og_description=view["og_description"],
+        )
 
     return None
 

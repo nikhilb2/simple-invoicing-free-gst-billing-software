@@ -15,13 +15,13 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy.orm import Session
 
-from src.api.deps import get_active_company, get_current_user
+from src.api.deps import get_active_company, get_current_user, get_requested_company_id, require_company_role
 from src.core.analytics import distinct_id_for, track
 from src.core.config import settings
 from src.db.session import get_db
 from src.models.company import CompanyProfile
 from src.models.share_link import ShareLink
-from src.models.user import User
+from src.models.user import User, UserRole
 from src.schemas.share import ShareLinkCreate, ShareLinkOut
 from src.models.quotation import STATUS_CANCELLED
 from src.services.share_documents import (
@@ -29,6 +29,7 @@ from src.services.share_documents import (
     RESOURCE_INVOICE,
     RESOURCE_PAYMENT,
     RESOURCE_QUOTATION,
+    RESOURCE_SALES_REPORT,
     RESOURCE_STATEMENT,
     # build_share_url and ensure_live_share_link live in share_documents rather than
     # here because the invoice PDF renderer needs to mint and address a link too, and
@@ -43,6 +44,9 @@ from src.services.share_documents import (
     get_payment,
     get_quotation,
 )
+from src.services.company_access import company_role
+from src.services.sales_persons import find_sales_person
+from src.services.sales_report_share import normalise_status
 
 __all__ = ["router", "build_share_url"]
 
@@ -58,10 +62,27 @@ def _to_out(link: ShareLink, url: str) -> ShareLinkOut:
         resource_id=link.resource_id,
         from_date=link.from_date,
         to_date=link.to_date,
+        status_filter=link.status_filter,
         view_count=link.view_count or 0,
         last_viewed_at=link.last_viewed_at,
         created_at=link.created_at,
     )
+
+
+# Sharing a sales report is for an admin or a manager (#1551). Staff can still
+# view and export it, but never mint, list or revoke a link to it.
+_report_sharer = require_company_role(UserRole.admin, UserRole.manager)
+
+
+def _can_share_reports(db: Session, user: User, company_id: int) -> bool:
+    return company_role(db, user, company_id) in (UserRole.admin, UserRole.manager)
+
+
+def _require_report_sharer(
+    request: Request, db: Session, user: User, requested_company_id: int | None
+) -> None:
+    """403 unless ``user`` is an admin or manager in the company this request acts on."""
+    _report_sharer(request=request, db=db, current_user=user, requested_company_id=requested_company_id)
 
 
 def _require_enabled() -> None:
@@ -113,6 +134,15 @@ def _validate_resource(db: Session, company_id: int, payload: ShareLinkCreate) -
             raise HTTPException(status_code=404, detail="Quotation not found")
         return
 
+    if payload.resource_type == RESOURCE_SALES_REPORT:
+        if payload.from_date is None or payload.to_date is None:
+            raise HTTPException(status_code=400, detail="from_date and to_date are required for a sales report link")
+        if payload.from_date > payload.to_date:
+            raise HTTPException(status_code=400, detail="from_date must be before or equal to to_date")
+        if find_sales_person(db, company_id, payload.resource_id) is None:
+            raise HTTPException(status_code=404, detail="Sales person not found")
+        return
+
     raise HTTPException(status_code=400, detail="Unsupported resource_type")
 
 
@@ -123,13 +153,19 @@ def create_share_link(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
+    requested_company_id: int | None = Depends(get_requested_company_id),
 ):
     _require_enabled()
     company_id = active_company.id
+    is_report = payload.resource_type == RESOURCE_SALES_REPORT
+    if is_report:
+        _require_report_sharer(request, db, current_user, requested_company_id)
     _validate_resource(db, company_id, payload)
 
-    from_date = payload.from_date if payload.resource_type == RESOURCE_STATEMENT else None
-    to_date = payload.to_date if payload.resource_type == RESOURCE_STATEMENT else None
+    has_period = payload.resource_type in (RESOURCE_STATEMENT, RESOURCE_SALES_REPORT)
+    from_date = payload.from_date if has_period else None
+    to_date = payload.to_date if has_period else None
+    status_filter = normalise_status(payload.status) if is_report else None
 
     # Idempotent: "Share" is a button a user presses twice, and a second live token
     # for one document would leave two URLs in circulation and make "revoke" only
@@ -143,6 +179,7 @@ def create_share_link(
         payload.resource_id,
         from_date=from_date,
         to_date=to_date,
+        status_filter=status_filter,
         user_id=getattr(current_user, "id", None),
     )
 
@@ -172,13 +209,16 @@ def list_share_links(
     # unfiltered list.
     resource_id: str | None = Query(default=None),
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
     query = db.query(ShareLink).filter(
         ShareLink.company_id == active_company.id,
         ShareLink.revoked_at.is_(None),
     )
+    # Staff never see links to a sales report, asked for or not (#1551).
+    if not _can_share_reports(db, current_user, active_company.id):
+        query = query.filter(ShareLink.resource_type != RESOURCE_SALES_REPORT)
     if resource_type:
         query = query.filter(ShareLink.resource_type == resource_type)
     if resource_id:
@@ -194,9 +234,11 @@ def list_share_links(
 @router.delete("/{link_id}", status_code=204, include_in_schema=False)
 def revoke_share_link(
     link_id: int,
+    request: Request,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
+    requested_company_id: int | None = Depends(get_requested_company_id),
 ):
     link = (
         db.query(ShareLink)
@@ -205,6 +247,8 @@ def revoke_share_link(
     )
     if link is None:
         raise HTTPException(status_code=404, detail="Share link not found")
+    if link.resource_type == RESOURCE_SALES_REPORT:
+        _require_report_sharer(request, db, current_user, requested_company_id)
 
     # Never hard-delete: the row is the audit trail of what was shared, with whom
     # the token ended up, and how many times it was opened.

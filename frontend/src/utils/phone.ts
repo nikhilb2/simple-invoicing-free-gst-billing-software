@@ -111,3 +111,16 @@ export function buildWhatsAppUrl(number: string | null, message: string): string
   const baseUrl = number ? `https://wa.me/${number}` : 'https://wa.me/';
   return message ? `${baseUrl}?text=${encodeURIComponent(message)}` : baseUrl;
 }
+
+/**
+ * `+91 98000 00001` for the digits `toWhatsAppNumber` gives (#1551), with
+ * non-breaking spaces so the number never splits across lines. A number that is
+ * not 91 plus 10 digits is shown as `+` and its digits.
+ */
+export function formatWhatsAppNumber(digits: string): string {
+  const nbsp = '\u00a0';
+  if (/^91\d{10}$/.test(digits)) {
+    return `+91${nbsp}${digits.slice(2, 7)}${nbsp}${digits.slice(7)}`;
+  }
+  return `+${digits}`;
+}

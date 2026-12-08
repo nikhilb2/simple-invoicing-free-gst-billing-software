@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { buildWhatsAppUrl, toWhatsAppNumber } from './phone.ts';
+import { buildWhatsAppUrl, formatWhatsAppNumber, toWhatsAppNumber } from './phone.ts';
 
 describe('toWhatsAppNumber — 10 digits get the default country code', () => {
   test('a bare Indian mobile', () => {
@@ -166,5 +166,23 @@ describe('buildWhatsAppUrl', () => {
 
   test('an unvouched-for number reaches the picker, not a stranger', () => {
     expect(buildWhatsAppUrl(toWhatsAppNumber('12345'), 'hi')).toBe('https://wa.me/?text=hi');
+  });
+});
+
+describe('a sales report on WhatsApp (#1551)', () => {
+  test('opens the saved number with the message and the link, encoded', () => {
+    const message = 'Sales report for Ravi Kumar from Sharma Traders\n1 Dec 2026 to 7 Dec 2026, unpaid bills\nOpen it:\nhttps://app.test/s/abc';
+    expect(buildWhatsAppUrl(toWhatsAppNumber('98000 00001'), message)).toBe(
+      `https://wa.me/919800000001?text=${encodeURIComponent(message)}`,
+    );
+  });
+
+  test('with no usable number WhatsApp asks which contact', () => {
+    expect(buildWhatsAppUrl(toWhatsAppNumber('12345'), 'hi')).toBe('https://wa.me/?text=hi');
+  });
+
+  test('formatWhatsAppNumber shows +91 and 5 + 5 digits, or just the digits for another country', () => {
+    expect(formatWhatsAppNumber('919800000001')).toBe('+91\u00a098000\u00a000001');
+    expect(formatWhatsAppNumber('6591234567')).toBe('+6591234567');
   });
 });

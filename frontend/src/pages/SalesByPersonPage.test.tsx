@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import SalesByPersonPage, { BillStatusChips, PersonBillsList, ReportActions, SalesSummaryTable } from './SalesByPersonPage';
+import { ReportRecipientNote } from '../components/ShareModal';
 import type { PersonBill, SalesSummaryRow } from '../features/salesPersons/report';
 
 vi.mock('../store/useAuthStore', () => ({
@@ -204,5 +205,55 @@ describe('Export PDF and Export CSV buttons', () => {
     expect(html).toMatch(/<button type="button" class="button button--ghost button--small" disabled="">.*Export PDF<\/button>/);
     expect(html).toMatch(/disabled="">.*Export CSV<\/button>/);
     expect(html).not.toContain('Share');
+  });
+});
+
+describe('Share button', () => {
+  const actions = (onShare?: () => void) =>
+    renderToStaticMarkup(<ReportActions downloading={null} disabled={false} onExportPdf={() => {}} onExportCsv={() => {}} onShare={onShare} />);
+
+  it('is the primary button, first, with the share icon, when a share is possible', () => {
+    const html = actions(() => {});
+    expect(texts(html, 'button')).toEqual(['Share', 'Export PDF', 'Export CSV']);
+    expect(html).toContain('class="button button--primary button--small"');
+    expect(html).toContain('lucide-share2');
+  });
+
+  it('is not there for staff, or without one person picked (no onShare)', () => {
+    expect(texts(actions(undefined), 'button')).toEqual(['Export PDF', 'Export CSV']);
+  });
+
+  it('is off while there is nothing to share', () => {
+    const html = renderToStaticMarkup(<ReportActions downloading={null} disabled onExportPdf={() => {}} onExportCsv={() => {}} onShare={() => {}} />);
+    expect(html.match(/disabled=""/g)).toHaveLength(3);
+  });
+
+  it('is off while an export is downloading', () => {
+    const html = renderToStaticMarkup(<ReportActions downloading="pdf" disabled={false} onExportPdf={() => {}} onExportCsv={() => {}} onShare={() => {}} />);
+    expect(html.match(/disabled=""/g)).toHaveLength(3);
+  });
+});
+
+describe('the share dialog line for a sales person', () => {
+  const note = (phone: string | null, number: string | null) =>
+    renderToStaticMarkup(
+      <MemoryRouter>
+        <ReportRecipientNote name="Ravi Kumar" phone={phone} whatsAppNumber={number} settingsPath="/settings/sales-persons" />
+      </MemoryRouter>,
+    );
+
+  it('says whose WhatsApp opens, with the number kept together', () => {
+    expect(note('98000 00001', '919800000001')).toContain('WhatsApp will open to Ravi Kumar, +91\u00a098000\u00a000001.');
+  });
+
+  it('with no phone, says so and offers Add phone number', () => {
+    const html = note(null, null);
+    expect(html).toContain('Ravi Kumar has no phone number saved. WhatsApp will ask you to choose a contact.');
+    expect(html).toContain('href="/settings/sales-persons"');
+    expect(html).toContain('Add phone number');
+  });
+
+  it('with a phone that cannot be used, says no usable phone', () => {
+    expect(note('12345', null)).toContain('Ravi Kumar has no usable phone number saved.');
   });
 });

@@ -11,7 +11,7 @@ import { buildRangePresets, toIsoDate, type DateRange, type RangePreset } from '
  */
 
 /** A name in the company's list (#1456). Removed ones are inactive, never deleted. */
-export type ReportSalesPerson = { id: number; name: string; is_active: boolean };
+export type ReportSalesPerson = { id: number; name: string; is_active: boolean; phone?: string | null };
 
 /** The company setting (#1456) the sidebar and this page read. */
 export type SalesPersonsSetting = { enable_sales_persons?: boolean };
@@ -347,4 +347,51 @@ export function noBillsMessage(
   }
   if (person === 'none') return `Every bill between ${betweenLabel(range)} has a sales person.`;
   return `No bills for ${personLabel(person, persons)} between ${betweenLabel(range)}.`;
+}
+
+// ── Share on WhatsApp (#1551) ────────────────────────────────────────────────
+
+/** Admin and manager only: staff can view and export, but not share. The server checks the same. */
+export function canShareReports(role: string | null | undefined): boolean {
+  return role === 'admin' || role === 'manager';
+}
+
+/** `1 Dec 2026`: always with the year. */
+function dayYear(iso: string): string {
+  return `${dayMonth(iso)} ${iso.slice(0, 4)}`;
+}
+
+const SHARE_BILLS_WORDS: Record<BillStatusFilter, string> = { all: 'bills', paid: 'paid bills', unpaid: 'unpaid bills' };
+
+/** The share dialog's header: `Sales report: Ravi Kumar`. */
+export function reportShareLabel(name: string): string {
+  return `Sales report: ${name}`;
+}
+
+/** The sentence under the dialog title: names the person, dates and filter the link is fixed to. */
+export function reportShareIntro(name: string, range: DateRange, status: BillStatusFilter): string {
+  return (
+    `Anyone with this link can view this report, with no sign-in. It shows ${name}’s ${SHARE_BILLS_WORDS[status]} ` +
+    `from ${dayYear(range.fromDate)} to ${dayYear(range.toDate)}, with current figures. ` +
+    'Another date range or filter makes a new link. Revoke it here to stop it working.'
+  );
+}
+
+/**
+ * The WhatsApp text above the link. It names the business and the period and has
+ * no amount: the page is live, so an amount in the chat would go out of date.
+ */
+export function reportShareMessage(
+  name: string,
+  companyName: string | null | undefined,
+  range: DateRange,
+  status: BillStatusFilter,
+): string {
+  const business = companyName?.trim();
+  const dates = `${dayYear(range.fromDate)} to ${dayYear(range.toDate)}`;
+  return [
+    `Sales report for ${name}${business ? ` from ${business}` : ''}`,
+    status === 'all' ? dates : `${dates}, ${SHARE_BILLS_WORDS[status]}`,
+    'Open it to see each bill and download the PDF:',
+  ].join('\n');
 }
