@@ -43,7 +43,7 @@ import {
 import { useFY } from '../../context/FYContext';
 import FYDateWarning from '../../components/FYDateWarning';
 import { useShortcuts } from '../../context/ShortcutsContext';
-import { fetchBillsDueToRepeat, fetchInvoiceById, fetchInvoiceComposerData, fetchLastSalesBill, fetchLedgerAddresses, fetchLedgerById, fetchTcsSections } from '../../features/invoices/api';
+import { fetchBillsDueToRepeat, fetchInvoiceById, fetchInvoiceComposerData, fetchLastSalesBill, fetchLedgerAddresses, fetchLedgerById, fetchProductById, fetchTcsSections } from '../../features/invoices/api';
 import RepeatControl from './components/RepeatControl';
 import {
   DUE_CARD_ID,
@@ -121,6 +121,7 @@ import { FieldError, useFormFieldErrors } from '../../hooks/useFormFieldErrors';
 import { matchTypedItem, type TypedItemMatch } from '../../components/typedItemMatch';
 import { runAfterPress, pressInProgress } from './afterPointerRelease';
 import { useSavedLedgerFetch } from '../../utils/useSavedLedgerFetch';
+import { keepProductsInUse, lineProductsToFetch, useLineProductFetch } from './lineProducts';
 import { customerProblem, keepPickedLedger, ledgersMayBePartial, matchTypedLedger, needsServerLookup, savedLedgerToFetch, withLedger, type LedgerLookup } from '../../utils/typedLedgerMatch';
 import CustomerNotice from './components/CustomerNotice';
 import { itemNotice, itemProblem, linePickedWith, lineUnpicked, nextUnsavedLineId, priceAfterAdd, recheckTypedLines, sheetPriceFromLine, type TypedItemCheck } from './typedItem';
@@ -501,7 +502,9 @@ export default function InvoicesPage() {
       return;
     }
 
-    setProducts(composerQuery.data.products);
+    const loadedProducts = composerQuery.data.products;
+    /* A product a line still uses must not drop out of the list, or the totals leave the line out (#1585). */
+    setProducts((current) => keepProductsInUse(loadedProducts, current, itemsRef.current));
     const loadedLedgers = composerQuery.data.ledgers;
     /* A customer picked from the server lookup while this loaded must not drop out of the list (#1350). */
     setLedgers((current) => keepPickedLedger(loadedLedgers, current, useInvoiceComposerStore.getState().selectedLedgerId));
@@ -557,6 +560,12 @@ export default function InvoicesPage() {
     ? savedLedgerToFetch(Boolean(composerQuery.data), [...(composerQuery.data?.ledgers ?? []), ...ledgers], selectedLedgerId)
     : null;
   useSavedLedgerFetch(missingLedgerId, fetchLedgerById, (ledger) => setLedgers((current) => withLedger(current, ledger)));
+
+  /* A saved bill opened to edit, copy or repeat, or a quotation or challan converted, names each
+     line's item by id. An item past the first 500 products is fetched and added to the list, so
+     the line counts in the total and shows its name, unit and rate (#1585). */
+  const missingLineProductIds = lineProductsToFetch(Boolean(composerQuery.data), [...(composerQuery.data?.products ?? []), ...products], items);
+  useLineProductFetch(missingLineProductIds, fetchProductById, (product) => adoptProduct(product));
 
   // Reset shipping selection when ledger changes
   useEffect(() => {

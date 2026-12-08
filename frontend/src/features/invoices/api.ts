@@ -257,6 +257,12 @@ export async function fetchLedgerById(ledgerId: number): Promise<Ledger> {
   return res.data;
 }
 
+/** One product by id: a bill line's item past the composer's first 500 products (#1585). */
+export async function fetchProductById(productId: number): Promise<Product> {
+  const res = await api.get<Product>(`/products/${productId}`);
+  return res.data;
+}
+
 // ---------------------------------------------------------------------------
 // Ledger address helpers
 // ---------------------------------------------------------------------------
