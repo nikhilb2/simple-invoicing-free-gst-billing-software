@@ -22,5 +22,9 @@ class SalesPerson(Base):
     company_id = Column(Integer, ForeignKey("company_profiles.id", ondelete="CASCADE"), nullable=False, index=True)
     name = Column(String(100), nullable=False)
     is_active = Column(Boolean, nullable=False, default=True, server_default=text("true"))
+    # Optional contacts (#1551), for sending the person their sales report.
+    # NULL is "none"; both are trimmed and checked by the API schema.
+    phone = Column(String(20), nullable=True)
+    email = Column(String(254), nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())

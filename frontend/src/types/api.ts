@@ -323,6 +323,9 @@ export type CompanyProfile = {
 export type SalesPerson = {
   id: number;
   name: string;
+  /** Optional contacts (#1551), for sending the person their sales report. Null when none. */
+  phone?: string | null;
+  email?: string | null;
   is_active: boolean;
 };
 

@@ -1,4 +1,6 @@
-"""The company's sales persons (#1456): add, rename, deactivate, reactivate.
+"""The company's sales persons (#1456): add, edit, deactivate, reactivate.
+
+Each has a name and, since #1551, an optional phone and email.
 
 No delete: a bill keeps its sales person for life. Anyone in the company can
 list them (the bill composer needs the names); only an admin or manager changes
@@ -174,7 +176,9 @@ def create_sales_person(
     active_company: CompanyProfile = Depends(get_active_company),
 ):
     _refuse_duplicate(db, active_company.id, payload.name)
-    person = SalesPerson(company_id=active_company.id, name=payload.name, is_active=True)
+    person = SalesPerson(
+        company_id=active_company.id, name=payload.name, phone=payload.phone, email=payload.email, is_active=True,
+    )
     db.add(person)
     _commit(db, active_company.id, payload.name)
     db.refresh(person)
@@ -196,6 +200,11 @@ def update_sales_person(
     if payload.name is not None and payload.name != person.name:
         _refuse_duplicate(db, active_company.id, payload.name, keep_id=person.id)
         person.name = payload.name
+    # Sent (even as null or blank) is a change; left out keeps what is saved.
+    if "phone" in payload.model_fields_set:
+        person.phone = payload.phone
+    if "email" in payload.model_fields_set:
+        person.email = payload.email
     if payload.is_active is not None:
         person.is_active = payload.is_active
     _commit(db, active_company.id, person.name)

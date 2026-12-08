@@ -12437,16 +12437,6 @@ a.ledger-chip:focus-visible {
   margin-left: 32px;
 }
 
-.sales-person-add {
-  display: flex;
-  gap: 8px;
-}
-
-.sales-person-add .input {
-  flex: 1;
-  min-width: 0;
-}
-
 .sales-person-list {
   gap: 8px;
 }
@@ -12463,6 +12453,26 @@ a.ledger-chip:focus-visible {
 .sales-person-row__name {
   flex: 1;
   min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A row with a phone or an email (#1551): name, Edit, Remove, then the contact
+   line under them across the whole row, so an email does not wrap in the narrow
+   space beside the buttons on a phone. */
+.sales-person-row--contact {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  column-gap: 8px;
+}
+
+.sales-person-row__contact {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  font-size: 0.82rem;
+  margin-top: -2px;
+  padding-right: 6px;
   overflow-wrap: anywhere;
 }
 
@@ -12494,7 +12504,7 @@ a.ledger-chip:focus-visible {
 /* Row buttons are 44px on touch (the issue's acceptance criterion). */
 @media (pointer: coarse), (max-width: 767px) {
   .sales-person-row__button,
-  .sales-person-add .button {
+  .sales-person-add__actions .button {
     min-height: 44px;
   }
 }

@@ -96,3 +96,87 @@ export function removedSalesPersonIds(persons: SalesPerson[] | undefined): Set<n
 export function noSalesPersonsHint(role: string | null | undefined): string {
   return canManageSalesPersons(role) ? 'No sales persons yet.' : 'No sales persons yet. Ask the owner to add them.';
 }
+
+// ── Phone and email (#1551) ──────────────────────────────────────────────────
+
+/** The one hint under Phone and Email, also used by the share screen. */
+export const SALES_PERSON_CONTACT_HINT = 'For sharing their sales report on WhatsApp or email.';
+export const SALES_PERSON_PHONE_ERROR = 'Enter a phone number like 98765 43210.';
+export const SALES_PERSON_EMAIL_ERROR = 'Enter an email like ravi@example.com.';
+
+/**
+ * `Enter a phone number like 98765 43210.` for a phone with anything but digits,
+ * spaces, `+`, `-` and brackets, or fewer than 10 digits. Empty is fine: the
+ * phone is optional. The server checks the same.
+ */
+export function salesPersonPhoneError(typed: string): string {
+  const phone = typed.trim();
+  if (!phone) return '';
+  const digits = phone.replace(/\D/g, '').length;
+  return /^[0-9 +()-]+$/.test(phone) && digits >= 10 && phone.length <= 20 ? '' : SALES_PERSON_PHONE_ERROR;
+}
+
+/**
+ * `Enter an email like ravi@example.com.` unless the trimmed text is one `@` with
+ * something before it and a dotted name after it (`ravi@gmail` is refused).
+ * Empty is fine: the email is optional.
+ */
+export function salesPersonEmailError(typed: string): string {
+  const email = typed.trim();
+  if (!email) return '';
+  return /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/.test(email) ? '' : SALES_PERSON_EMAIL_ERROR;
+}
+
+/** What is saved: trimmed, and an empty field is null ("none"). */
+export function contactValue(typed: string): string | null {
+  return typed.trim() || null;
+}
+
+export type SalesPersonContactErrors = { phone: string; email: string };
+
+/** Both checks at once, for Add and Save. */
+export function salesPersonContactErrors(phone: string, email: string): SalesPersonContactErrors {
+  return { phone: salesPersonPhoneError(phone), email: salesPersonEmailError(email) };
+}
+
+/**
+ * The field a 422 from the server is about, with the page's own words: the
+ * server refuses the same phone and email the page does, so this only shows
+ * when the two checks differ. Null when the error is about something else.
+ */
+export function serverContactErrors(detail: unknown): SalesPersonContactErrors | null {
+  if (!Array.isArray(detail)) return null;
+  const fields = new Set(
+    detail.map((item) => (Array.isArray(item?.loc) ? item.loc[item.loc.length - 1] : null)),
+  );
+  if (!fields.has('phone') && !fields.has('email')) return null;
+  return {
+    phone: fields.has('phone') ? SALES_PERSON_PHONE_ERROR : '',
+    email: fields.has('email') ? SALES_PERSON_EMAIL_ERROR : '',
+  };
+}
+
+/** The small line under a name in the list: phone first, then email. Empty when neither. */
+export function salesPersonContacts(person: Pick<SalesPerson, 'phone' | 'email'>): string[] {
+  return [person.phone?.trim(), person.email?.trim()].filter((value): value is string => Boolean(value));
+}
+
+export type SalesPersonDraft = { name: string; phone: string; email: string };
+
+/**
+ * Only what the edit changed, compared after trimming. Empty when nothing did,
+ * so Save just closes the row.
+ */
+export function salesPersonPatch(
+  person: SalesPerson,
+  draft: SalesPersonDraft,
+): { name?: string; phone?: string | null; email?: string | null } {
+  const patch: { name?: string; phone?: string | null; email?: string | null } = {};
+  const name = draft.name.trim();
+  if (name !== person.name) patch.name = name;
+  const phone = contactValue(draft.phone);
+  if (phone !== (person.phone?.trim() || null)) patch.phone = phone;
+  const email = contactValue(draft.email);
+  if (email !== (person.email?.trim() || null)) patch.email = email;
+  return patch;
+}

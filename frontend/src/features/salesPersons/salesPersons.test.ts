@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import type { SalesPerson } from '../../types/api';
 import {
+  SALES_PERSON_CONTACT_HINT,
+  SALES_PERSON_EMAIL_ERROR,
+  SALES_PERSON_PHONE_ERROR,
   canManageSalesPersons,
+  contactValue,
+  salesPersonContactErrors,
+  salesPersonContacts,
+  salesPersonEmailError,
+  salesPersonPatch,
+  salesPersonPhoneError,
+  serverContactErrors,
   composerSalesPersonOptions,
   noSalesPersonsHint,
   duplicateNameError,
@@ -125,5 +135,72 @@ describe('the Invoice Feed', () => {
     expect(showSalesPersonColumn(true, [none, none])).toBe(false);
     expect(showSalesPersonColumn(true, [])).toBe(false);
     expect(showSalesPersonColumn(false, [named])).toBe(false);
+  });
+});
+
+describe('phone and email (#1551)', () => {
+  it('uses Naina’s words', () => {
+    expect(SALES_PERSON_CONTACT_HINT).toBe('For sharing their sales report on WhatsApp or email.');
+    expect(SALES_PERSON_PHONE_ERROR).toBe('Enter a phone number like 98765 43210.');
+    expect(SALES_PERSON_EMAIL_ERROR).toBe('Enter an email like ravi@example.com.');
+  });
+
+  it('accepts an empty phone and Indian mobile and landline numbers as people write them', () => {
+    for (const phone of ['', '   ', '9876543210', '98765 43210', ' +91 98765 43210 ', '+91-98765-43210', '(022) 2345 6789']) {
+      expect(salesPersonPhoneError(phone), phone).toBe('');
+    }
+  });
+
+  it('refuses a phone with letters, other signs or fewer than 10 digits', () => {
+    for (const phone of ['98765 4321', '+91 98765', '98765 43210 ext 2', 'call me', '98765.43210', '9'.repeat(21)]) {
+      expect(salesPersonPhoneError(phone), phone).toBe(SALES_PERSON_PHONE_ERROR);
+    }
+  });
+
+  it('accepts an empty email and one with a dotted name after the @', () => {
+    for (const email of ['', '  ', 'ravi@gmail.com', ' anita.desai@example.co.in ']) {
+      expect(salesPersonEmailError(email), email).toBe('');
+    }
+  });
+
+  it('refuses an email without one @, something before it and a dotted name after it', () => {
+    for (const email of ['ravi@gmail', 'ravi', 'ravi@', '@example.com', 'ravi@@example.com', 'ravi kumar@example.com', 'ravi@gmail.', 'ravi@.com']) {
+      expect(salesPersonEmailError(email), email).toBe(SALES_PERSON_EMAIL_ERROR);
+    }
+  });
+
+  it('checks both at once and saves a trimmed value, or null for an empty field', () => {
+    expect(salesPersonContactErrors('98765 43210', 'priya@gmail')).toEqual({ phone: '', email: SALES_PERSON_EMAIL_ERROR });
+    expect(contactValue('  98765 43210 ')).toBe('98765 43210');
+    expect(contactValue('   ')).toBeNull();
+  });
+
+  it('reads a 422 from the server as the field it is about', () => {
+    expect(serverContactErrors([{ loc: ['body', 'email'], msg: 'Value error, Enter an email like ravi@example.com.' }])).toEqual({
+      phone: '', email: SALES_PERSON_EMAIL_ERROR,
+    });
+    expect(serverContactErrors([{ loc: ['body', 'phone'] }, { loc: ['body', 'email'] }])).toEqual({
+      phone: SALES_PERSON_PHONE_ERROR, email: SALES_PERSON_EMAIL_ERROR,
+    });
+    expect(serverContactErrors([{ loc: ['body', 'name'] }])).toBeNull();
+    expect(serverContactErrors('Ravi is already in your list.')).toBeNull();
+  });
+
+  it('lists phone first, then email, and nothing when neither is saved', () => {
+    expect(salesPersonContacts({ phone: '98765 43210', email: 'anita@example.com' })).toEqual(['98765 43210', 'anita@example.com']);
+    expect(salesPersonContacts({ phone: null, email: 'anita@example.com' })).toEqual(['anita@example.com']);
+    expect(salesPersonContacts({ phone: '91234 56789' })).toEqual(['91234 56789']);
+    expect(salesPersonContacts({})).toEqual([]);
+  });
+
+  it('sends only what an edit changed, comparing all three after trimming', () => {
+    const anita: SalesPerson = { id: 9, name: 'Anita', phone: '98765 43210', email: null, is_active: true };
+    expect(salesPersonPatch(anita, { name: ' Anita ', phone: '98765 43210 ', email: '  ' })).toEqual({});
+    expect(salesPersonPatch(anita, { name: 'Anita', phone: '98765 43210', email: 'anita@example.com' })).toEqual({
+      email: 'anita@example.com',
+    });
+    expect(salesPersonPatch(anita, { name: 'Anita Desai', phone: '', email: '' })).toEqual({ name: 'Anita Desai', phone: null });
+    // A person saved before #1551 has neither field.
+    expect(salesPersonPatch(ravi, { name: 'Ravi', phone: '', email: '' })).toEqual({});
   });
 });

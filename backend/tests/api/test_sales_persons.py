@@ -188,6 +188,97 @@ def test_an_unknown_sales_person_is_404_on_change(client, company):
     assert client.put("/api/sales-persons/999", json={"name": "Nobody"}).status_code == 404
 
 
+# ── Phone and email (#1551) ──────────────────────────────────────────────────
+
+
+def test_a_person_without_contacts_has_both_empty(client, company):
+    ravi = _person(client, "Ravi")
+    assert (ravi["phone"], ravi["email"]) == (None, None)
+    assert [(p["phone"], p["email"]) for p in _ok(client.get("/api/sales-persons/"))] == [(None, None)]
+
+
+def test_add_with_phone_and_email_trims_both_and_lists_them(client, company):
+    anita = _ok(client.post("/api/sales-persons/", json={
+        "name": "Anita Desai", "phone": "  98765 43210 ", "email": " anita.desai@Example.COM ",
+    }))
+    assert (anita["phone"], anita["email"]) == ("98765 43210", "anita.desai@example.com")
+    listed = _ok(client.get("/api/sales-persons/?include_inactive=true"))
+    assert [(p["name"], p["phone"], p["email"]) for p in listed] == [
+        ("Anita Desai", "98765 43210", "anita.desai@example.com"),
+    ]
+
+
+@pytest.mark.parametrize("blank", ["", "   ", None])
+def test_a_blank_phone_or_email_is_none_not_an_error(client, company, blank):
+    imran = _ok(client.post("/api/sales-persons/", json={"name": "Imran", "phone": blank, "email": blank}))
+    assert (imran["phone"], imran["email"]) == (None, None)
+
+
+@pytest.mark.parametrize("phone", [
+    "9876543210", "98765 43210", "+91 98765 43210", "+91-98765-43210", "(022) 2345 6789", "022 2345 6789",
+])
+def test_indian_mobile_and_landline_numbers_are_kept_as_typed(client, company, phone):
+    assert _ok(client.post("/api/sales-persons/", json={"name": "Ravi", "phone": phone}))["phone"] == phone
+
+
+@pytest.mark.parametrize("phone", [
+    "98765 4321",          # 9 digits
+    "+91 98765",           # too few digits
+    "98765 43210 ext 2",   # letters
+    "98765.43210",         # not a phone character
+    "9" * 21,              # longer than the column
+])
+def test_a_badly_formed_phone_is_refused(client, company, phone):
+    response = client.post("/api/sales-persons/", json={"name": "Ravi", "phone": phone})
+    assert response.status_code == 422, response.text
+    (error,) = response.json()["detail"]
+    assert error["loc"][-1] == "phone"
+    assert "Enter a phone number like 98765 43210." in error["msg"]
+    assert _ok(client.get("/api/sales-persons/?include_inactive=true")) == []
+
+
+@pytest.mark.parametrize("email", [
+    "ravi@gmail", "ravi", "ravi@", "@example.com", "ravi kumar@example.com", "ravi@@example.com",
+    "Ravi <ravi@example.com>", "ravi@example.com, anita@example.com", "x" * 250 + "@example.com",
+])
+def test_a_badly_formed_email_is_refused(client, company, email):
+    response = client.post("/api/sales-persons/", json={"name": "Ravi", "email": email})
+    assert response.status_code == 422, response.text
+    (error,) = response.json()["detail"]
+    assert error["loc"][-1] == "email"
+    assert "Enter an email like ravi@example.com." in error["msg"]
+    assert _ok(client.get("/api/sales-persons/?include_inactive=true")) == []
+
+
+def test_edit_changes_clears_or_keeps_each_contact(client, company, bill_parts):
+    anita = _ok(client.post("/api/sales-persons/", json={
+        "name": "Anita", "phone": "98765 43210", "email": "anita@example.com",
+    }))
+    url = f"/api/sales-persons/{anita['id']}"
+    bill = _ok(_bill(client, bill_parts, sales_person_id=anita["id"]))
+
+    # Left out: kept. A rename or a deactivation does not touch the contacts.
+    renamed = _ok(client.put(url, json={"name": "Anita Desai"}))
+    assert (renamed["name"], renamed["phone"], renamed["email"]) == ("Anita Desai", "98765 43210", "anita@example.com")
+    off = _ok(client.put(url, json={"is_active": False}))
+    assert (off["is_active"], off["phone"], off["email"]) == (False, "98765 43210", "anita@example.com")
+    _ok(client.put(url, json={"is_active": True}))
+
+    changed = _ok(client.put(url, json={"phone": "+91 91234 56789"}))
+    assert (changed["phone"], changed["email"]) == ("+91 91234 56789", "anita@example.com")
+    assert _ok(client.put(url, json={"email": ""}))["email"] is None
+    cleared = _ok(client.put(url, json={"phone": None}))
+    assert (cleared["name"], cleared["phone"], cleared["email"]) == ("Anita Desai", None, None)
+
+    # A bad value is refused and nothing in the request is saved.
+    assert client.put(url, json={"name": "Anita D", "email": "anita@gmail"}).status_code == 422
+    assert client.put(url, json={"phone": "call me"}).status_code == 422
+    kept = next(p for p in _ok(client.get("/api/sales-persons/")) if p["id"] == anita["id"])
+    assert (kept["name"], kept["phone"], kept["email"]) == ("Anita Desai", None, None)
+    # The bill still shows only the name.
+    assert _ok(client.get(f"/api/invoices/{bill['id']}"))["sales_person_name"] == "Anita Desai"
+
+
 # ── On the bill ──────────────────────────────────────────────────────────────
 
 
@@ -391,6 +482,18 @@ def test_any_member_lists_only_admin_and_manager_change(client, db_session, two_
     changed = client.put(f"/api/sales-persons/{alices_person['id']}", headers=in_alpha, json={"is_active": False})
     expected = 200 if can_change else 403
     assert (added.status_code, changed.status_code) == (expected, expected), (added.text, changed.text)
+
+    # Phone and email follow the same rule as the name (#1551); everyone sees them in the list.
+    contact = client.put(
+        f"/api/sales-persons/{alices_person['id']}", headers=in_alpha,
+        json={"phone": "98765 43210", "email": "alice.seller@example.com"},
+    )
+    assert contact.status_code == expected, contact.text
+    listed = _ok(client.get("/api/sales-persons/?include_inactive=true", headers=in_alpha))
+    saved = next(p for p in listed if p["id"] == alices_person["id"])
+    assert (saved["phone"], saved["email"]) == (
+        ("98765 43210", "alice.seller@example.com") if can_change else (None, None)
+    )
 
     # Staff can still put a sales person on a bill they make.
     if not can_change:

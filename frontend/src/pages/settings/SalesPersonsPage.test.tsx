@@ -63,13 +63,18 @@ describe('Settings › Sales persons', () => {
     ]);
     expect(html).toContain('checked=""');
     expectInOrder(text(html), [
-      'Your team', 'Sales persons', 'Add a sales person', 'Add', 'Just a name. They don’t need a login.',
-      'Ravi', 'Rename', 'Remove', 'Sunita', 'Rename', 'Remove',
+      'Your team', 'Sales persons', 'Add a sales person', 'Only the name is needed. They don’t need a login.',
+      'Phone (optional)', 'Email (optional)', 'For sharing their sales report on WhatsApp or email.',
+      'Add sales person',
+      'Ravi', 'Edit', 'Remove', 'Sunita', 'Edit', 'Remove',
       'Removed · not offered on new bills', 'Imran', 'Old bills keep this name', 'Bring back',
     ]);
     expect(html).toContain('placeholder="Name, e.g. Ravi Kumar"');
-    // Add stays off while the box is empty.
-    expect(html).toMatch(/<button type="button" class="button button--primary" disabled="">Add<\/button>/);
+    expect(html).not.toContain('Rename');
+    expect(html).toContain('aria-label="Edit Ravi"');
+    // Add stays off while the name is empty.
+    expect(html).toMatch(/<button type="button" class="button button--primary" disabled="">Add sales person<\/button>/);
+    expect(html).toContain('class="button-row sales-person-add__actions"');
     expect(html).toContain('sales-person-row sales-person-row--removed');
     expect(html).not.toContain('No sales persons yet');
   });
@@ -78,5 +83,53 @@ describe('Settings › Sales persons', () => {
     const html = page(true, []);
     expectInOrder(text(html), ['Add a sales person', 'No sales persons yet. Add the people who sell for you.']);
     expect(html).not.toContain('Removed · not offered on new bills');
+  });
+
+  it('has optional Phone and Email fields with one shared hint (issue 1551)', () => {
+    const html = page(true, []);
+    const phone = html.match(/<input[^>]*id="sales-person-new-phone"[^>]*>/)?.[0] ?? '';
+    const email = html.match(/<input[^>]*id="sales-person-new-email"[^>]*>/)?.[0] ?? '';
+    expect(phone).toContain('type="tel"');
+    expect(phone).toContain('inputMode="tel"');
+    expect(phone).toContain('placeholder="98765 43210"');
+    expect(phone).toContain('autoComplete="off"');
+    expect(phone).toContain('maxLength="20"');
+    expect(phone).toContain('aria-describedby="sales-person-new-contact-hint"');
+    expect(phone).not.toContain('aria-invalid');
+    expect(email).toContain('type="email"');
+    expect(email).toContain('inputMode="email"');
+    expect(email).toContain('placeholder="ravi@example.com"');
+    expect(email).toContain('autoComplete="off"');
+    expect(email).toContain('autoCapitalize="none"');
+    expect(email).toContain('spellcheck="false"');
+    expect(email).toContain('maxLength="254"');
+    expect(email).toContain('aria-describedby="sales-person-new-contact-hint"');
+    expect(html).toContain('Phone <span class="field-label__optional">(optional)</span>');
+    expect(html).toContain('Email <span class="field-label__optional">(optional)</span>');
+    // Side by side on a wide screen: both fields in one .field-grid, the hint under it.
+    expect(html).toMatch(/<div class="field-grid"><div class="field"><label for="sales-person-new-phone">.*<\/div><div class="field"><label for="sales-person-new-email">/);
+    expect(html).toContain('<small class="field-hint" id="sales-person-new-contact-hint">For sharing their sales report on WhatsApp or email.</small>');
+    // Name, then Phone and Email, then the button under them.
+    expectInOrder(html, ['id="sales-person-new"', 'id="sales-person-new-phone"', 'id="sales-person-new-email"', 'Add sales person']);
+  });
+
+  it('shows each active person’s phone then email on a small line, and nothing for a removed one', () => {
+    const html = page(true, [
+      { id: 1, name: 'Anita Desai', phone: '98765 43210', email: 'anita.desai@example.com', is_active: true },
+      { id: 2, name: 'Imran Shaikh', phone: '91234 56789', email: null, is_active: true },
+      { id: 3, name: 'Ravi Kumar', is_active: true },
+      { id: 4, name: 'Old Seller', phone: '99999 00000', email: 'old@example.com', is_active: false },
+    ]);
+    expect(html).toContain(
+      '<div class="table-subtext sales-person-row__contact"><span>98765 43210</span><span>anita.desai@example.com</span></div>',
+    );
+    expect(html).toContain('<div class="table-subtext sales-person-row__contact"><span>91234 56789</span></div>');
+    // Markup order in a row: name, Edit, Remove, contact line.
+    expectInOrder(text(html), ['Anita Desai', 'Edit', 'Remove', '98765 43210', 'anita.desai@example.com', 'Imran Shaikh']);
+    expect(html.match(/class="sales-person-row sales-person-row--contact"/g)).toHaveLength(2);
+    // Ravi has neither: a plain one-line row.
+    expect(html).toMatch(/<div class="sales-person-row"><div class="sales-person-row__name"><strong>Ravi Kumar<\/strong>/);
+    expect(html).not.toContain('99999 00000');
+    expect(html).not.toContain('old@example.com');
   });
 });
