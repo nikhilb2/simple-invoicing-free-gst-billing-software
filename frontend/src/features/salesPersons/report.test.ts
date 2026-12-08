@@ -18,6 +18,7 @@ import {
   rangeLabel,
   salesPersonFilterOptions,
   salesReportCsvPath,
+  salesReportPdfPath,
   salesReportPresets,
   salesReportQueryKeys,
   showPaymentReceived,
@@ -187,8 +188,11 @@ describe('Payment received', () => {
   });
 });
 
-describe('Export CSV (#1551)', () => {
+describe('Export CSV and PDF (#1551)', () => {
   it('downloads what is on screen', () => {
+    expect(salesReportPdfPath('all')).toBe('/sales-persons/summary/pdf');
+    expect(salesReportPdfPath(4)).toBe('/sales-persons/4/invoices/pdf');
+    expect(salesReportPdfPath('none')).toBe('/sales-persons/none/invoices/pdf');
     expect(salesReportCsvPath('all')).toBe('/sales-persons/summary/export');
     expect(salesReportCsvPath(4)).toBe('/sales-persons/4/invoices/export');
     expect(salesReportCsvPath('none')).toBe('/sales-persons/none/invoices/export');
@@ -197,6 +201,8 @@ describe('Export CSV (#1551)', () => {
   it('takes the server’s file name', () => {
     expect(filenameFromDisposition('attachment; filename="sales_report_ravi_2026-12-01_2026-12-07_unpaid.csv"', 'x.csv'))
       .toBe('sales_report_ravi_2026-12-01_2026-12-07_unpaid.csv');
+    expect(filenameFromDisposition('attachment; filename="sales-report-ravi-2026-12-01-to-2026-12-07.pdf"', 'x.pdf'))
+      .toBe('sales-report-ravi-2026-12-01-to-2026-12-07.pdf');
     expect(filenameFromDisposition('', 'fallback.csv')).toBe('fallback.csv');
     expect(filenameFromDisposition(undefined, 'fallback.csv')).toBe('fallback.csv');
   });

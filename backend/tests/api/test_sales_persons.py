@@ -1205,3 +1205,241 @@ def test_bills_settled_by_tds_or_over_paid_are_paid_not_unpaid(client, db_sessio
     unpaid = _listed(client, ravi["id"], status="unpaid")
     assert [row["invoice_id"] for row in unpaid["items"]] == [still_due["id"]]
     assert (_row(_summary(client, status="paid"), ravi["id"])["bills"], _row(_summary(client, status="unpaid"), ravi["id"])["bills"]) == (2, 1)
+
+
+# ── Export PDF (#1551) ───────────────────────────────────────────────────────
+
+
+def _pdf(response):
+    from io import BytesIO
+
+    from pypdf import PdfReader
+
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"] == "application/pdf"
+    assert response.content.startswith(b"%PDF")
+    reader = PdfReader(BytesIO(response.content))
+    return reader, [" ".join(page.extract_text().split()) for page in reader.pages]
+
+
+def _rupees(value: float) -> str:
+    from src.core.currency import format_inr
+
+    return format_inr(value)
+
+
+def test_bills_pdf_has_the_header_filter_box_figures_and_total(client, mixed_bills):
+    ravi = mixed_bills["ravi"]
+    params = {"date_from": "2026-03-01", "date_to": "2026-03-31"}
+    response = client.get(f"/api/sales-persons/{ravi['id']}/invoices/pdf", params=params)
+    reader, pages = _pdf(response)
+    text = " ".join(pages)
+
+    assert len(pages) == 1
+    assert _filename(response) == "sales-report-ravi-2026-03-01-to-2026-03-31.pdf"
+    assert reader.metadata.title == "Sales report: Ravi"
+    for expected in ("Issued by", "Sales report", "Ravi", "01 Mar 2026 – 31 Mar 2026", "SHOWING", "All bills",
+                     "Every bill, paid or not.", "MADE ON", "Billed", "Received", "Still due"):
+        assert expected.lower() in text.lower(), expected
+    # Oldest first, with the statuses in words.
+    numbers = [mixed_bills[key]["invoice_number"] for key in ("unpaid", "part", "cash", "credited")]
+    positions = [text.index(number) for number in numbers]
+    assert positions == sorted(positions)
+    assert "Part paid" in text and "Unpaid" in text and "Paid" in text
+    assert "Total · 4 bills" in text
+    assert "Page 1 of 1" in text
+    # A credit note exists, so its column shows; nobody paid TDS, so that column is left off.
+    assert "CREDIT NOTES" in text and "TDS" not in text.replace("No TDS on these bills.", "")
+    assert "No TDS on these bills." in text
+    assert "Counter Customer" in text
+    # The sales person does not get the customer's phone or address.
+    assert "9876543210" not in text and "Pune" not in text
+
+
+def test_pdf_totals_are_the_screens_and_the_csvs(client, mixed_bills):
+    ravi = mixed_bills["ravi"]
+    params = {"date_from": "2026-03-01", "date_to": "2026-03-31"}
+    _, pages = _pdf(client.get(f"/api/sales-persons/{ravi['id']}/invoices/pdf", params=params))
+    text = " ".join(pages)
+    screen = _listed(client, ravi["id"], **params)["totals"]
+    csv_total = _download(client.get(f"/api/sales-persons/{ravi['id']}/invoices/export", params=params))[-1]
+
+    assert csv_total[3:8] == [f"{screen[k]:.2f}" for k in ("billed", "credit_notes", "received", "tds", "balance")]
+    total_line = text[text.index("Total · 4 bills"):]
+    for key in ("billed", "credit_notes", "received", "balance"):
+        assert _rupees(screen[key]) in total_line
+    # The three figures at the top equal the Total row.
+    for key in ("billed", "received", "balance"):
+        assert text.count(_rupees(screen[key])) >= 2
+
+
+def test_bills_pdf_follows_the_chip(client, mixed_bills):
+    ravi = mixed_bills["ravi"]["id"]
+    params = {"date_from": "2026-03-01", "date_to": "2026-03-31"}
+    response = client.get(f"/api/sales-persons/{ravi}/invoices/pdf", params={**params, "status": "unpaid"})
+    text = " ".join(_pdf(response)[1])
+    assert _filename(response) == "sales-report-ravi-2026-03-01-to-2026-03-31-unpaid.pdf"
+    assert "Unpaid bills only" in text and "including part-paid ones" in text
+    assert "Total · 2 bills" in text
+    assert mixed_bills["unpaid"]["invoice_number"] in text and mixed_bills["part"]["invoice_number"] in text
+    assert mixed_bills["cash"]["invoice_number"] not in text and mixed_bills["credited"]["invoice_number"] not in text
+    # Nothing in these two bills is a credit note, so that column goes too.
+    assert "No credit notes or TDS on these bills." in text
+
+    paid = " ".join(_pdf(client.get(f"/api/sales-persons/{ravi}/invoices/pdf", params={**params, "status": "paid"}))[1])
+    assert "Paid bills only" in paid and "Total · 2 bills" in paid
+    assert mixed_bills["cash"]["invoice_number"] in paid
+
+
+def test_bills_pdf_with_no_bills_keeps_the_header_and_zero_figures(client, mixed_bills):
+    farah = mixed_bills["farah"]["id"]
+    _, pages = _pdf(client.get(f"/api/sales-persons/{farah}/invoices/pdf", params={"date_from": "2026-03-01", "date_to": "2026-03-31"}))
+    text = " ".join(pages)
+    assert "Farah" in text and "No bills in this period" in text
+    assert text.count("₹0.00") == 3
+    assert "Total" not in text.replace("Totals", "")
+
+
+def test_pdf_shows_the_credit_notes_column_when_there_is_one(client, plain_parts):
+    ravi = _person(client, "Ravi")
+    bill = _sale(client, plain_parts, 1000, "2026-03-10", ravi["id"])
+    _discount_note(client, bill, 100)
+    text = " ".join(_pdf(client.get(f"/api/sales-persons/{ravi['id']}/invoices/pdf"))[1])
+    assert "CREDIT NOTES" in text and "TDS" not in text.replace("No TDS on these bills.", "")
+
+
+def test_a_long_list_flows_to_more_pages_with_the_headings_repeated(client, plain_parts):
+    ravi = _person(client, "Ravi")
+    for index in range(70):
+        _sale(client, plain_parts, 10 + index, f"2026-03-{1 + index % 28:02d}", ravi["id"])
+    reader, pages = _pdf(client.get(f"/api/sales-persons/{ravi['id']}/invoices/pdf"))
+
+    assert len(pages) >= 2
+    for number, text in enumerate(pages, start=1):
+        assert f"Page {number} of {len(pages)}" in text
+        assert "BILL NUMBER" in text and "STILL DUE" in text  # the headings, on every page
+    assert "Total · 70 bills" in pages[-1] and "Total · 70 bills" not in " ".join(pages[:-1])
+    assert " ".join(pages).count("Counter Customer") == 70
+    for page in reader.pages:  # A4, portrait
+        assert (round(float(page.mediabox.width)), round(float(page.mediabox.height))) == (595, 842)
+
+
+def test_summary_pdf_is_one_row_per_person_in_the_pages_order(client, mixed_bills):
+    _ok(client.put(f"/api/sales-persons/{mixed_bills['sita']['id']}", json={"is_active": False}))
+    params = {"date_from": "2026-03-01", "date_to": "2026-03-31", "status": "unpaid"}
+    response = client.get("/api/sales-persons/summary/pdf", params=params)
+    _, pages = _pdf(response)
+    text = " ".join(pages)
+
+    assert _filename(response) == "sales-report-all-sales-persons-2026-03-01-to-2026-03-31-unpaid.pdf"
+    assert "All sales persons" in text and "Unpaid bills only" in text
+    assert "One row for each active sales person, and the bills with no sales person." in text
+    order = [text.index(name) for name in ("Farah", "Ravi", "Sita (removed)", "No sales person")]
+    assert order == sorted(order)
+    assert "Farah 0 ₹0.00" in text  # an active person with nothing stays listed with zeros
+    screen = _summary(client, **params)["totals"]
+    total_line = text[text.index("Total "):]
+    for key in ("billed", "received", "balance"):
+        assert _rupees(screen[key]) in total_line
+    assert f"Total {screen['bills']} " in total_line
+
+
+def test_no_sales_person_pdf(client, mixed_bills):
+    response = client.get("/api/sales-persons/none/invoices/pdf", params={"status": "unpaid", "date_from": "2026-03-01", "date_to": "2026-03-31"})
+    _, pages = _pdf(response)
+    text = " ".join(pages)
+    assert _filename(response) == "sales-report-no-sales-person-2026-03-01-to-2026-03-31-unpaid.pdf"
+    assert "No sales person" in text and mixed_bills["loose"]["invoice_number"] in text and "Total · 1 bill" in text
+
+
+def test_pdf_handles_indian_names_and_markup_in_names(client, db_session, plain_parts):
+    ravi = _person(client, "रवि कुमार")
+    bill = _sale(client, plain_parts, 100, "2026-03-10", ravi["id"])
+    db_session.get(Invoice, bill["id"]).ledger_name = "<b>Shop</b> \"Co\" & Sons"
+    db_session.commit()
+    response = client.get(f"/api/sales-persons/{ravi['id']}/invoices/pdf", params={"date_from": "2026-03-01", "date_to": "2026-03-31"})
+    _, pages = _pdf(response)
+    assert "<b>Shop</b>" in " ".join(pages) and "& Sons" in " ".join(pages)
+    assert _filename(response) == "sales-report-sales-person-2026-03-01-to-2026-03-31.pdf"
+    assert 'Page 1 of 1' in " ".join(pages)
+
+
+def test_a_name_with_style_markup_cannot_break_out_of_the_pdfs_style_block(client, plain_parts):
+    """The person's name is in the page footer, a CSS string inside <style>: `<` must not end it (#1587)."""
+    evil = "Ravi</style><h1>INJECTED BODY</h1><style>"
+    ravi = _person(client, evil)
+    _sale(client, plain_parts, 100, "2026-03-10", ravi["id"])
+    _, pages = _pdf(client.get(f"/api/sales-persons/{ravi['id']}/invoices/pdf", params={"date_from": "2026-03-01", "date_to": "2026-03-31"}))
+    text = " ".join(pages)
+    # The name shows once as the heading and once in the footer, as plain text, and nothing was injected.
+    assert text.count(evil) == 2
+    assert "INJECTED BODY" not in text.replace(evil, "")
+
+
+def test_the_pdf_html_escapes_markup_in_every_css_string():
+    from src.services.sales_report_pdf import build_sales_report_html
+
+    totals = {"bills": 0, "billed": 0, "credit_notes": 0, "received": 0, "tds": 0, "balance": 0}
+    html = build_sales_report_html(None, who="A</style><h1>X</h1>", date_from=None, date_to=None, status="all", totals=totals, items=[])
+    style = html.split("<style>")[1].split("</style>")[0]
+    assert html.count("</style>") == 1 and "<" not in style and ">" not in style
+    assert "\\3c /style\\3e " in style
+    assert "<h1>X</h1>" not in html  # only the escaped copies, in the heading and <title>
+
+
+def test_the_pdfs_made_on_date_is_the_indian_date(monkeypatch):
+    from datetime import datetime, timezone
+
+    from src.services import sales_report_pdf
+
+    totals = {"bills": 0, "billed": 0, "credit_notes": 0, "received": 0, "tds": 0, "balance": 0}
+    # 20:00 UTC on 7 December is 01:30 on 8 December in India.
+    monkeypatch.setattr(sales_report_pdf, "_now_utc", lambda: datetime(2026, 12, 7, 20, 0, tzinfo=timezone.utc))
+    html = sales_report_pdf.build_sales_report_html(None, who="Ravi", date_from=None, date_to=None, status="all", totals=totals, items=[])
+    assert "<h4>08 Dec 2026</h4>" in html
+    assert "Generated on 08 Dec 2026 01:30 IST" in html
+
+
+def test_a_company_that_prints_on_thermal_paper_still_gets_an_a4_report(client, db_session, mixed_bills):
+    db_session.query(CompanyProfile).update({"default_pdf_paper": "thermal80"})
+    db_session.commit()
+    reader, _ = _pdf(client.get(f"/api/sales-persons/{mixed_bills['ravi']['id']}/invoices/pdf"))
+    page = reader.pages[0]
+    assert (round(float(page.mediabox.width)), round(float(page.mediabox.height))) == (595, 842)
+    assert client.get("/api/sales-persons/summary/pdf", params={"paper": "thermal80"}).status_code == 422
+
+
+def test_pdf_refuses_what_the_report_refuses(client, company):
+    assert client.get("/api/sales-persons/99999/invoices/pdf").status_code == 404
+    assert client.get("/api/sales-persons/summary/pdf", params={"status": "part"}).status_code == 422
+    assert client.get("/api/sales-persons/none/invoices/pdf", params={"date_from": "2026-03-12", "date_to": "2026-03-11"}).status_code == 400
+
+
+@pytest.mark.parametrize("role", [UserRole.admin, UserRole.manager, UserRole.staff])
+def test_anyone_who_can_see_the_report_can_download_the_pdf(client, db_session, two_shops, act_as, role):
+    alice, bob, alpha, beta, parts, alices_person, bobs_person = two_shops
+    add_membership(db_session, bob, db_session.get(CompanyProfile, alpha), role)
+    db_session.commit()
+    act_as(bob)
+    headers = iso._headers(alpha)
+    assert client.get("/api/sales-persons/summary/pdf", headers=headers).status_code == 200
+    assert client.get(f"/api/sales-persons/{alices_person['id']}/invoices/pdf", headers=headers).status_code == 200
+    assert client.get("/api/sales-persons/none/invoices/pdf", headers=headers).status_code == 200
+
+
+def test_another_companys_report_cannot_be_downloaded_as_pdf(client, two_shops, act_as):
+    alice, bob, alpha, beta, parts, alices_person, bobs_person = two_shops
+    act_as(bob)
+    assert client.get(f"/api/sales-persons/{alices_person['id']}/invoices/pdf", headers=iso._headers(beta)).status_code == 404
+    text = " ".join(_pdf(client.get("/api/sales-persons/summary/pdf", headers=iso._headers(beta)))[1])
+    assert "Bobs Seller" in text and "Alices Seller" not in text
+
+
+
+def test_an_a5_report_fits_nine_columns_and_is_a5(client, plain_parts):
+    ravi = _person(client, "Ravi")
+    bill = _sale(client, plain_parts, 1000, "2026-03-10", ravi["id"])
+    _discount_note(client, bill, 100)
+    reader, pages = _pdf(client.get(f"/api/sales-persons/{ravi['id']}/invoices/pdf", params={"paper": "a5"}))
+    assert (round(float(reader.pages[0].mediabox.width)), round(float(reader.pages[0].mediabox.height))) == (420, 595)
+    assert "Total · 1 bill" in pages[0]

@@ -19,7 +19,7 @@ SUMMARY_COLUMNS = ["Sales person", "Bills", "Billed", "Credit notes", "Received"
 BILL_COLUMNS = ["Bill number", "Date", "Customer", "Amount", "Credit notes", "Received", "TDS", "Still due", "Status"]
 
 # The Dashboard's and the page's words for a bill's payment status.
-_STATUS_WORDS = {"paid": "Paid", "partial": "Part paid", "unpaid": "Unpaid"}
+STATUS_WORDS = {"paid": "Paid", "partial": "Part paid", "unpaid": "Unpaid"}
 
 
 def _amount(value) -> str:
@@ -35,21 +35,26 @@ def _encode(buffer: StringIO) -> bytes:
     return buffer.getvalue().encode("utf-8-sig")
 
 
-def _summary_name(row: dict) -> str:
+def summary_name(row: dict) -> str:
     if row["sales_person_id"] is None:
         return NO_SALES_PERSON
     return f"{row['name']} (removed)" if row["is_active"] is False else row["name"]
 
 
+def ordered_summary_rows(rows: list[dict]) -> list[dict]:
+    """The page's order: active people, removed ones, then no sales person."""
+    rank = {True: 0, False: 1, None: 2}
+    return sorted(rows, key=lambda row: rank[row["is_active"] if row["sales_person_id"] is not None else None])
+
+
 def summary_csv(rows: list[dict], totals: dict) -> bytes:
     """One line per person in the page's order (active, removed, no sales person), then Total."""
-    rank = {True: 0, False: 1, None: 2}
-    ordered = sorted(rows, key=lambda row: rank[row["is_active"] if row["sales_person_id"] is not None else None])
+    ordered = ordered_summary_rows(rows)
     buffer = StringIO(newline="")
     writer = csv.writer(buffer)
     writer.writerow(SUMMARY_COLUMNS)
     for row in ordered:
-        writer.writerow([csv_text(_summary_name(row)), row["bills"], *_figures(row)])
+        writer.writerow([csv_text(summary_name(row)), row["bills"], *_figures(row)])
     writer.writerow(["Total", totals["bills"], *_figures(totals)])
     return _encode(buffer)
 
@@ -69,7 +74,7 @@ def bills_csv(items: list[dict], totals: dict) -> bytes:
             _amount(item["received"]),
             _amount(item["tds"]),
             _amount(item["balance"]),
-            _STATUS_WORDS.get(item["payment_status"], item["payment_status"]),
+            STATUS_WORDS.get(item["payment_status"], item["payment_status"]),
         ])
     bills = totals["bills"]
     writer.writerow([

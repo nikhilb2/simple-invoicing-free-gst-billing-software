@@ -172,34 +172,37 @@ describe('All / Paid / Unpaid chips', () => {
   });
 });
 
-describe('Export CSV button', () => {
-  const actions = (downloading: 'csv' | null, disabled = false) =>
-    renderToStaticMarkup(<ReportActions downloading={downloading} disabled={disabled} onExportCsv={() => {}} />);
+describe('Export PDF and Export CSV buttons', () => {
+  const actions = (downloading: 'pdf' | 'csv' | null, disabled = false) =>
+    renderToStaticMarkup(<ReportActions downloading={downloading} disabled={disabled} onExportPdf={() => {}} onExportCsv={() => {}} />);
 
-  it('is a small ghost button with the spreadsheet icon, in the actions box', () => {
+  it('are small ghost buttons with their icons, PDF first, in the actions box', () => {
     const html = actions(null);
     expect(html).toContain('<div class="sales-person-report__actions">');
-    expect(html).toContain('class="button button--ghost button--small"');
+    expect(html.match(/class="button button--ghost button--small"/g)).toHaveLength(2);
+    expect(html).toContain('lucide-download');
     expect(html).toContain('lucide-file-spreadsheet');
-    expect(texts(html, 'button')).toEqual(['Export CSV']);
+    expect(texts(html, 'button')).toEqual(['Export PDF', 'Export CSV']);
     expect(html).not.toContain('disabled');
   });
 
-  it('says Downloading… and is off while busy', () => {
-    const html = actions('csv');
-    expect(texts(html, 'button')).toEqual(['Downloading…']);
-    expect(html).toContain('disabled=""');
-    expect(html).toContain('aria-busy="true"');
+  it('say Downloading… on the clicked one and are all off while busy', () => {
+    const pdf = actions('pdf');
+    expect(texts(pdf, 'button')).toEqual(['Downloading…', 'Export CSV']);
+    expect(pdf.match(/disabled=""/g)).toHaveLength(2);
+    expect(pdf.match(/aria-busy="true"/g)).toHaveLength(1);
+    expect(texts(actions('csv'), 'button')).toEqual(['Export PDF', 'Downloading…']);
   });
 
-  it('is off when there is nothing to export', () => {
-    expect(actions(null, true)).toContain('disabled=""');
+  it('are off when there is nothing to export', () => {
+    expect(actions(null, true).match(/disabled=""/g)).toHaveLength(2);
   });
 
-  it('sits in the result panel after the chips, and is off until the report has loaded', () => {
+  it('sit in the result panel after the chips, and are off until the report has loaded', () => {
     const html = page('?from=2026-12-01&to=2026-12-07&person=4&status=unpaid');
     expect(html.indexOf('aria-label="Show bills"')).toBeLessThan(html.indexOf('sales-person-report__actions'));
-    expect(html).toMatch(/<button type="button" class="button button--ghost button--small" disabled="">.*Export CSV<\/button>/);
-    expect(html).not.toContain('Export PDF');
+    expect(html).toMatch(/<button type="button" class="button button--ghost button--small" disabled="">.*Export PDF<\/button>/);
+    expect(html).toMatch(/disabled="">.*Export CSV<\/button>/);
+    expect(html).not.toContain('Share');
   });
 });

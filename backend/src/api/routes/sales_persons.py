@@ -5,7 +5,7 @@ Each has a name and, since #1551, an optional phone and email.
 No delete: a bill keeps its sales person for life. Anyone in the company can
 list them (the bill composer needs the names); only an admin or manager changes
 the list. Every query is scoped to the active company. Anyone who can see the
-Sales by person report can also download it as CSV (#1551).
+Sales by person report can also download it as CSV or PDF (#1551).
 """
 
 from datetime import date
@@ -20,6 +20,7 @@ from src.db.session import get_db
 from src.models.company import CompanyProfile
 from src.models.sales_person import SalesPerson
 from src.models.user import User, UserRole
+from src.services.pdf_paper import ReportPaper, render_pdf, resolve_paper
 from src.api.pagination import MAX_PAGE
 from src.schemas.sales_person import (
     SalesPersonCreate,
@@ -37,6 +38,7 @@ from src.services.sales_persons import (
     sales_person_query,
     summary_rows,
 )
+from src.services.sales_report_pdf import build_sales_report_html, pdf_filename
 from src.services.sales_report_csv import NO_SALES_PERSON, bills_csv, csv_filename, summary_csv
 
 router = APIRouter()
@@ -131,6 +133,64 @@ def export_sales_person_summary(
     return _csv_download(summary_csv(rows, totals), csv_filename(None, date_from, date_to, status))
 
 
+def _pdf_download(
+    company: CompanyProfile,
+    who: str | None,
+    date_from: date | None,
+    date_to: date | None,
+    status: BillStatusFilter,
+    paper: ReportPaper | None,
+    **data,
+) -> Response:
+    resolved = resolve_paper(paper, company, report=True)
+    html = build_sales_report_html(
+        company,
+        who=who,
+        date_from=date_from,
+        date_to=date_to,
+        status=status,
+        paper=resolved,
+        currency=company.currency_code or "INR",
+        **data,
+    )
+    return Response(
+        content=render_pdf(html, resolved),
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{pdf_filename(who, date_from, date_to, status)}"'},
+    )
+
+
+@router.get("/summary/pdf")
+def export_sales_person_summary_pdf(
+    date_from: date | None = Query(None),
+    date_to: date | None = Query(None),
+    status: BillStatusFilter = Query("all"),
+    paper: ReportPaper | None = Query(None),
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+    active_company: CompanyProfile = Depends(get_active_company),
+):
+    """The all-persons summary as a PDF (#1551): the same rows and totals as ``/summary`` and its CSV."""
+    _check_range(date_from, date_to)
+    rows, totals = summary_rows(db, active_company.id, date_from, date_to, status)
+    return _pdf_download(active_company, None, date_from, date_to, status, paper, summary=rows, totals=totals)
+
+
+def _bills_pdf(
+    db: Session,
+    company: CompanyProfile,
+    person: SalesPerson | None,
+    date_from: date | None,
+    date_to: date | None,
+    status: BillStatusFilter,
+    paper: ReportPaper | None,
+) -> Response:
+    """Every bill of the person (all pages), oldest first, as a PDF."""
+    items, totals = person_bill_rows(db, company.id, person, date_from, date_to, status)
+    who = person.name if person else NO_SALES_PERSON
+    return _pdf_download(company, who, date_from, date_to, status, paper, items=items, totals=totals)
+
+
 def _bills_download(
     db: Session,
     company_id: int,
@@ -186,6 +246,21 @@ def export_no_sales_person_invoices(
     return _bills_download(db, active_company.id, None, date_from, date_to, status)
 
 
+@router.get("/none/invoices/pdf")
+def export_no_sales_person_invoices_pdf(
+    date_from: date | None = Query(None),
+    date_to: date | None = Query(None),
+    status: BillStatusFilter = Query("all"),
+    paper: ReportPaper | None = Query(None),
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+    active_company: CompanyProfile = Depends(get_active_company),
+):
+    """The bills with no sales person as a PDF (#1551)."""
+    _check_range(date_from, date_to)
+    return _bills_pdf(db, active_company, None, date_from, date_to, status, paper)
+
+
 @router.get("/none/invoices", response_model=SalesPersonInvoicesOut)
 def no_sales_person_invoices(
     date_from: date | None = Query(None),
@@ -238,6 +313,25 @@ def export_sales_person_invoices(
     if person is None:
         raise HTTPException(status_code=404, detail="Sales person not found")
     return _bills_download(db, active_company.id, person, date_from, date_to, status)
+
+
+@router.get("/{sales_person_id}/invoices/pdf")
+def export_sales_person_invoices_pdf(
+    sales_person_id: int,
+    date_from: date | None = Query(None),
+    date_to: date | None = Query(None),
+    status: BillStatusFilter = Query("all"),
+    paper: ReportPaper | None = Query(None),
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+    active_company: CompanyProfile = Depends(get_active_company),
+):
+    """One sales person's bills as a PDF (#1551): every page, the same order and totals as the screen and the CSV."""
+    _check_range(date_from, date_to)
+    person = find_sales_person(db, active_company.id, sales_person_id)
+    if person is None:
+        raise HTTPException(status_code=404, detail="Sales person not found")
+    return _bills_pdf(db, active_company, person, date_from, date_to, status, paper)
 
 
 @router.post("", response_model=SalesPersonOut, include_in_schema=False)

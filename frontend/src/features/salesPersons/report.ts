@@ -111,12 +111,18 @@ export async function fetchPersonBills(
   return res.data;
 }
 
-// ── Export CSV (#1551) ───────────────────────────────────────────────────────
+// ── Export CSV and PDF (#1551) ───────────────────────────────────────────────
+
+export type ExportFormat = 'pdf' | 'csv';
 
 /** What is on screen: the all-persons summary, or one person's bills (also No sales person). */
-export function salesReportCsvPath(person: PersonFilter): string {
-  return person === 'all' ? '/sales-persons/summary/export' : `/sales-persons/${person}/invoices/export`;
+export function salesReportExportPath(person: PersonFilter, format: ExportFormat): string {
+  const kind = format === 'pdf' ? 'pdf' : 'export';
+  return person === 'all' ? `/sales-persons/summary/${kind}` : `/sales-persons/${person}/invoices/${kind}`;
 }
+
+export const salesReportCsvPath = (person: PersonFilter) => salesReportExportPath(person, 'csv');
+export const salesReportPdfPath = (person: PersonFilter) => salesReportExportPath(person, 'pdf');
 
 /** The server's file name from `Content-Disposition`, or the fallback. */
 export function filenameFromDisposition(disposition: string | null | undefined, fallback: string): string {
@@ -129,16 +135,22 @@ export function exportsDisabled(person: PersonFilter, bills: PersonBills | undef
 }
 
 export const CSV_DOWNLOAD_ERROR = 'Couldn’t download the CSV. Try again.';
+export const PDF_DOWNLOAD_ERROR = 'Couldn’t download the PDF. Try again.';
 
 /** Every page, the same dates, chip and order as the screen, made by the server. */
-export async function downloadSalesReportCsv(person: PersonFilter, range: DateRange, status: BillStatusFilter): Promise<void> {
-  const response = await api.get(salesReportCsvPath(person), {
+async function downloadSalesReport(
+  person: PersonFilter,
+  range: DateRange,
+  status: BillStatusFilter,
+  format: ExportFormat,
+): Promise<void> {
+  const response = await api.get(salesReportExportPath(person, format), {
     params: { date_from: range.fromDate, date_to: range.toDate, status },
     responseType: 'blob',
   });
   const filename = filenameFromDisposition(
     String(response.headers?.['content-disposition'] ?? ''),
-    `sales_by_person_${range.fromDate}_${range.toDate}.csv`,
+    `sales_by_person_${range.fromDate}_${range.toDate}.${format}`,
   );
   const url = window.URL.createObjectURL(response.data as Blob);
   try {
@@ -152,6 +164,12 @@ export async function downloadSalesReportCsv(person: PersonFilter, range: DateRa
     window.URL.revokeObjectURL(url);
   }
 }
+
+export const downloadSalesReportCsv = (person: PersonFilter, range: DateRange, status: BillStatusFilter) =>
+  downloadSalesReport(person, range, status, 'csv');
+
+export const downloadSalesReportPdf = (person: PersonFilter, range: DateRange, status: BillStatusFilter) =>
+  downloadSalesReport(person, range, status, 'pdf');
 
 // ── Dates ────────────────────────────────────────────────────────────────────
 
