@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useFY } from '../../context/FYContext';
+import { reversedRangeMessage } from './dateRange';
 import type { AnalyticsFilters, VoucherType } from './types';
 
 /** Every filter the URL carries. `tab` is deliberately not one — resetting the
@@ -79,5 +80,8 @@ export default function useAnalyticsFilters() {
     });
   };
 
-  return { filters, searchParams, patchParams, isFiltered, onResetFilters, onFiltersChange };
+  // From after To has no report: pages show this instead of fetching one.
+  const rangeError = reversedRangeMessage(filters);
+
+  return { filters, rangeError, searchParams, patchParams, isFiltered, onResetFilters, onFiltersChange };
 }

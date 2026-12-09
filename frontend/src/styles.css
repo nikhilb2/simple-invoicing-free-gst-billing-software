@@ -6063,6 +6063,12 @@ a.invoice-row {
   align-items: end;
 }
 
+.analytics-filters__error {
+  /* Spans the whole filter grid, so it wraps under the fields on a phone. */
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
 .analytics-filters__field {
   display: flex;
   flex-direction: column;
