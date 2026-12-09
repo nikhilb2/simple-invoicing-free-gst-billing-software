@@ -469,11 +469,11 @@ def export_invoices_csv(
                 payment_status = summary.payment_status if summary else "unpaid"
             invoice_date = invoice.invoice_date.date().isoformat() if invoice.invoice_date else ""
             row = [
-                invoice.invoice_number or "",
+                csv_text(invoice.invoice_number),
                 invoice_date,
-                _VOUCHER_TYPE_LABELS.get(invoice.voucher_type, invoice.voucher_type or ""),
-                invoice.ledger_name or "",
-                invoice.ledger_gst or "",
+                csv_text(_VOUCHER_TYPE_LABELS.get(invoice.voucher_type, invoice.voucher_type or "")),
+                csv_text(invoice.ledger_name),
+                csv_text(invoice.ledger_gst),
                 f"{Decimal(invoice.taxable_amount or 0):.2f}",
                 f"{Decimal(invoice.cgst_amount or 0):.2f}",
                 f"{Decimal(invoice.sgst_amount or 0):.2f}",

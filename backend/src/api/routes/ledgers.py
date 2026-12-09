@@ -3553,16 +3553,16 @@ def gstr1_export_csv(
         writer.writerow([
             "Table 13 only (zero value)" if _is_zero_value_invoice(inv) else section,
             inv.invoice_date.date().isoformat() if inv.invoice_date else "",
-            inv.invoice_number or f"INV-{inv.id}",
-            inv.ledger_name or "",
-            gstin,
-            hsns,
+            csv_text(inv.invoice_number or f"INV-{inv.id}"),
+            csv_text(inv.ledger_name),
+            csv_text(gstin),
+            csv_text(hsns),
             f"{float(inv.taxable_amount or 0):.2f}",
             f"{float(inv.cgst_amount or 0):.2f}",
             f"{float(inv.sgst_amount or 0):.2f}",
             f"{float(inv.igst_amount or 0):.2f}",
             f"{float(inv.total_amount or 0):.2f}",
-            pos,
+            csv_text(pos),
         ])
 
     # Notes are negative, so a column adds up to what the return files.
@@ -3574,16 +3574,16 @@ def gstr1_export_csv(
         writer.writerow([
             "B2CS (credit note)" if section == "B2CS" else section,
             cn.credit_note_date.date().isoformat() if cn.credit_note_date else "",
-            cn.credit_note_number or f"CN-{cn.id}",
-            (original.ledger_name if original else "") or "",
-            ctin,
-            _joined_hsns(_note_item_hsn(item) for item in cn.items),
+            csv_text(cn.credit_note_number or f"CN-{cn.id}"),
+            csv_text(original.ledger_name if original else ""),
+            csv_text(ctin),
+            csv_text(_joined_hsns(_note_item_hsn(item) for item in cn.items)),
             f"{_round_amount(-float(cn.taxable_amount or 0)):.2f}",
             f"{_round_amount(-float(cn.cgst_amount or 0)):.2f}",
             f"{_round_amount(-float(cn.sgst_amount or 0)):.2f}",
             f"{_round_amount(-float(cn.igst_amount or 0)):.2f}",
             f"{_round_amount(-float(cn.total_amount or 0)):.2f}",
-            pos,
+            csv_text(pos),
         ])
 
     csv_bytes = csv_buffer.getvalue().encode("utf-8-sig")
