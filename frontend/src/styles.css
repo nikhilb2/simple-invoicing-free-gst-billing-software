@@ -2725,6 +2725,10 @@ input[type='radio'] {
     border-radius: 14px;
   }
 
+  .toast__action {
+    min-height: 44px;
+  }
+
   .toast-stack--app {
     top: auto;
     bottom: 8px;

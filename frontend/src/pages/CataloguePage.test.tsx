@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { StaticRouter } from 'react-router-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -38,5 +39,25 @@ describe('CataloguePage tabs and tabpanel (issue 1516)', () => {
     const toolbarStart = html.indexOf('class="catalogue-toolbar"');
     expect(panelStart).toBeGreaterThan(-1);
     expect(toolbarStart).toBeGreaterThan(panelStart);
+  });
+});
+
+describe('CataloguePage delete refusals (issue 1650)', () => {
+  const source = readFileSync(new URL('./CataloguePage.tsx', import.meta.url), 'utf8');
+  const feed = readFileSync(new URL('./InvoicesAdvancedView.tsx', import.meta.url), 'utf8');
+
+  it('keeps its error toast on screen until it is closed', () => {
+    expect(source).toContain('errorDurationMs={null}');
+  });
+
+  it('offers See the bills only for the product_on_bills refusal, and goes to the filtered feed', () => {
+    expect(source).toContain("getApiErrorCode(err) === 'product_on_bills'");
+    expect(source).toContain("label: 'See the bills'");
+    expect(source).toContain('`/invoices-view?product_id=${productId}`');
+  });
+
+  it('opens the feed with cancelled bills shown when it arrives with a product_id', () => {
+    const effect = feed.slice(feed.indexOf("searchParams.get('product_id')"));
+    expect(effect.slice(0, effect.indexOf('}, []);'))).toContain('setShowCancelled(true)');
   });
 });

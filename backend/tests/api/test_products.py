@@ -78,7 +78,7 @@ def _product_reference(db_session, product, kind, make_product):
 @pytest.mark.parametrize("kind,reason", [
     ("serial", "serial"), ("listing", "marketplace"), ("link", "marketplace"),
     ("order_item", "marketplace orders"),
-    ("bom", "bill of materials"), ("production", "production"),
+    ("bom", "ingredient"), ("production", "produce items"),
 ])
 @pytest.mark.parametrize("references_target", [True, False])
 def test_delete_product_preserves_referenced_products_and_history(
