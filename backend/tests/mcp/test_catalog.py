@@ -28,7 +28,7 @@ from src.mcp_server.schema import (
 )
 
 # Measured against the real spec on 2026-09-08.
-EXPECTED_OPERATIONS = 208  # Includes GET /api/tax-withholding-sections, the four /api/tds routes, the two TCS report routes, the three /api/products/bulk-update routes, the two /api/company/invoice-design routes and the twelve /api/sales-persons routes
+EXPECTED_OPERATIONS = 209  # Includes GET /api/tax-withholding-sections, the four /api/tds routes, the two TCS report routes, the three /api/products/bulk-update routes, the two /api/company/invoice-design routes and the twelve /api/sales-persons routes
 EXPECTED_TOOLS = 136  # generated only; `search` and `fetch` are added on top
 # The /api/quotations routes added ten operations and ten tools, and the GSTR-3B
 # worksheet three of each.
@@ -72,7 +72,9 @@ EXPECTED_TOOLS = 136  # generated only; `search` and `fetch` are added on top
 # GET /api/users/, the four /api/shortcuts routes and POST /api/marketplace/sync-all
 # are excluded too: the deployment's accounts, one person's own settings and a sync
 # of every company are not the connection's company. 142 to 136.
-EXPECTED_EXCLUDED = 71
+# GET /api/invoices/export-items (#1579: full invoice details as an .xlsx) is the
+# Invoices screen's Excel download and adds one operation and no tool.
+EXPECTED_EXCLUDED = 72
 EXPECTED_MULTIPART_SKIPPED = 1
 
 
@@ -97,6 +99,11 @@ def test_eway_bill_routes_are_not_exposed_as_tools(registry):
     # settings, transporters (x2), invoice precheck and generate, challan precheck and generate
     assert len(eway_paths) == 7
     assert not [tool.name for tool in registry.specs.values() if "eway-bill" in tool.path]
+
+
+def test_invoice_items_excel_download_is_not_a_tool(registry):
+    assert "/api/invoices/export-items" in app.openapi()["paths"]
+    assert not [tool.name for tool in registry.specs.values() if tool.path == "/api/invoices/export-items"]
 
 
 def test_bulk_product_update_routes_are_not_exposed_as_tools(registry):

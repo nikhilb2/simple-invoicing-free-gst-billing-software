@@ -5,10 +5,10 @@ from datetime import date, datetime  # noqa: F401
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from pydantic import ValidationError
 from sqlalchemy import case, func, or_
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, load_only, noload, selectinload
 from decimal import Decimal
 
 logger = logging.getLogger(__name__)
@@ -39,6 +39,7 @@ from src.api.deps import get_active_company, get_current_user
 from src.api.pagination import MAX_PAGE
 from src.api.search import contains_pattern
 from src.core.csv_safety import csv_text
+from src.core.http_headers import content_disposition
 from src.core.analytics import distinct_id_for, track
 from src.services.document_totals import copied_discount_note, copied_discount_value
 from src.services.financial_year import get_active_fy, get_fy_for_date, require_financial_year_for_date
@@ -55,7 +56,7 @@ from src.services.pdf_templates import (
 )
 from src.services.invoice_cancellation import cancel_invoice_record
 from src.services.invoice_creation import create_invoice_record
-from src.services import invoice_repeat
+from src.services import invoice_items_export, invoice_repeat
 from src.services.invoice_processor import InvoiceProcessor, detach_cancelled_credit_notes, invoice_has_credit_notes
 from src.services.delivery_challan import (
     close_challan_after_invoice_restored,
@@ -496,6 +497,107 @@ def export_invoices_csv(
     except Exception:
         logger.exception("Error exporting invoices")
         raise HTTPException(status_code=500, detail="Failed to export invoices")
+
+
+@router.get("/export-items")
+def export_invoice_items_xlsx(
+    search: str = Query(""),
+    show_cancelled: bool = Query(False),
+    financial_year_id: int | None = Query(None),
+    product_id: int | None = Query(None),
+    include_description: bool = Query(False),
+    voucher_type: Literal["sales", "purchase"] | None = Query(None),
+    date_from: date | None = Query(None),
+    date_to: date | None = Query(None),
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+    active_company: CompanyProfile = Depends(get_active_company),
+):
+    """Every item of every bill the Invoice Feed filters match, as an Excel file (#1579).
+
+    One row per bill item, oldest bill first, sales and purchases on their own
+    sheets; a sheet the voucher type filter rules out is left out. No bills
+    gives the headings only.
+    """
+    try:
+        base = _apply_invoice_filters(
+            db.query(Invoice).filter(Invoice.company_id == active_company.id),
+            db,
+            active_company,
+            search=search,
+            show_cancelled=show_cancelled,
+            financial_year_id=financial_year_id,
+            product_id=product_id,
+            include_description=include_description,
+            voucher_type=voucher_type,
+            date_from=date_from,
+            date_to=date_to,
+        )
+        invoices = (
+            base.options(
+                # Only what the rows show: an invoice also carries the company's
+                # logo and terms, which would be read once per bill for nothing.
+                load_only(
+                    Invoice.id,
+                    Invoice.invoice_number,
+                    Invoice.invoice_date,
+                    Invoice.voucher_type,
+                    Invoice.supplier_invoice_number,
+                    Invoice.ledger_name,
+                    Invoice.ledger_gst,
+                    Invoice.status,
+                    Invoice.tax_inclusive,
+                    Invoice.total_amount,
+                ),
+                selectinload(Invoice.items),
+                noload(Invoice.source_quotation),
+                noload(Invoice.source_challan),
+                noload(Invoice.sales_person),
+            )
+            .order_by(Invoice.invoice_date.asc(), Invoice.id.asc())
+            .all()
+        )
+
+        product_ids = {item.product_id for invoice in invoices for item in invoice.items}
+        products = {
+            row.id: (row.name, row.unit)
+            for row in db.query(Product.id, Product.name, Product.unit).filter(
+                Product.id.in_(product_ids), Product.company_id == active_company.id
+            )
+        } if product_ids else {}
+
+        sheets = [
+            (sheet, invoice_items_export.item_rows(
+                [invoice for invoice in invoices if invoice.voucher_type == kind], products
+            ))
+            for kind, sheet in invoice_items_export.INVOICE_SHEETS.items()
+            if voucher_type in (None, kind)
+        ]
+        content = invoice_items_export.write_workbook(sheets)
+
+        # The period in the file name: the dates asked for, else the financial
+        # year the list is limited to, else the bills' own first and last dates.
+        financial_year = (
+            db.query(FinancialYear)
+            .filter(FinancialYear.id == financial_year_id, FinancialYear.company_id == active_company.id)
+            .first()
+            if financial_year_id is not None and (date_from is None or date_to is None)
+            else None
+        )
+        bill_dates = [invoice.invoice_date.date() for invoice in invoices if invoice.invoice_date]
+        today = india_today()
+        start = date_from or (financial_year.start_date if financial_year else None) or (min(bill_dates) if bill_dates else today)
+        end = date_to or (financial_year.end_date if financial_year else None) or (max(bill_dates) if bill_dates else today)
+        filename = invoice_items_export.export_filename(active_company.name, start, end)
+
+        return Response(
+            content=content,
+            media_type=invoice_items_export.XLSX_MEDIA_TYPE,
+            headers={"Content-Disposition": content_disposition("attachment", filename)},
+        )
+    except Exception:
+        logger.exception("Error exporting invoice items")
+        raise HTTPException(status_code=500, detail="Failed to export invoice details")
 
 
 _AGEING_BUCKETS = [

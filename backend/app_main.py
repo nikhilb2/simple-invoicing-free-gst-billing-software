@@ -255,7 +255,9 @@ app.add_middleware(
     # A browser-based MCP client has to read the 401 challenge to discover where
     # the authorization server is. Without this it never starts the OAuth flow --
     # the failure looks like "works in curl, fails in the browser".
-    expose_headers=["WWW-Authenticate", "Mcp-Session-Id", "MCP-Protocol-Version"],
+    # Content-Disposition: a download whose file name the server makes (the Excel
+    # export of #1579 names it after the company and period) is read by the app.
+    expose_headers=["WWW-Authenticate", "Mcp-Session-Id", "MCP-Protocol-Version", "Content-Disposition"],
 )
 
 

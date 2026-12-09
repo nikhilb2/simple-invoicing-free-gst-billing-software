@@ -81,6 +81,10 @@ EXCLUDED_OPERATIONS: frozenset[tuple[str, str]] = frozenset(
         ("PUT", "/api/company/invoice-design"),
         ("GET", "/api/company/invoice-design/preview"),
         ("GET", "/api/invoices/due-to-repeat"),
+        # Full invoice details (#1579): an .xlsx download for the app's Export
+        # dialog. A spreadsheet is no use to a model, and invoices_export_csv and
+        # invoices_get already give it the same bills and items as text.
+        ("GET", "/api/invoices/export-items"),
         ("POST", "/api/invoices/{invoice_id}/repeat/skip"),
         ("POST", "/api/invoices/{invoice_id}/repeat/stop"),
     }
