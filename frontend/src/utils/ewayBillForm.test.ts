@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ROAD_MODE, ewayBillPayload, ewayTextProblems, hasNoEnglishLetter, isCatalogueProblem, nicText, showTransportDoc } from './ewayBillForm';
+import { ROAD_MODE, ewayBillPayload, ewayTextProblems, hasNoEnglishLetter, isCatalogueProblem, isItemTextProblem, nicText, showTransportDoc } from './ewayBillForm';
 
 const base = {
   transaction_type: '1',
