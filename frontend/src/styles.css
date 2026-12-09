@@ -2073,6 +2073,13 @@ input[type='radio'] {
   font-size: 0.95rem;
 }
 
+/* Cancel edit / Cancel conversion at the end of the invoice composer (#1639): a quiet
+   text button, so Create invoice is the only filled one. On a phone .button-row stacks
+   and stretches its children; this one stays its own width, on the left. */
+.button-row > .composer-cancel {
+  align-self: flex-start;
+}
+
 @media (max-width: 767px) {
   .invoice-composer-page .field__label-row { align-items: center; }
   .invoice-composer-page .field__label-row .link-button,

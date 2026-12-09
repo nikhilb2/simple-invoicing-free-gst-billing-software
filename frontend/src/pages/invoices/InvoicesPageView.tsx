@@ -3687,14 +3687,14 @@ export default function InvoicesPage() {
 
             <div className="button-row">
               {editingInvoiceId ? (
-                <button type="button" className="button button--secondary" onClick={resetInvoiceForm} title="Cancel invoice edit" aria-label="Cancel invoice edit">
+                <button type="button" className="link-button link-button--tap composer-cancel" onClick={resetInvoiceForm} title="Cancel invoice edit" aria-label="Cancel invoice edit">
                   Cancel edit
                 </button>
               ) : null}
               {editingQuotation || conversion || challanConversion ? (
                 <button
                   type="button"
-                  className="button button--secondary"
+                  className="link-button link-button--tap composer-cancel"
                   onClick={() => {
                     resetInvoiceForm();
                     clearQuotationParams();
