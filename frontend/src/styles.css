@@ -10692,6 +10692,30 @@ a.ledger-chip:focus-visible {
   }
 }
 
+/* "Saved. Next: create your first invoice." above the company form's save row (#1648). */
+.form-save-next {
+  margin-top: 12px;
+  margin-bottom: 12px;
+  padding: 12px;
+  border: 1px solid rgb(var(--rgb-accent) / 0.28);
+  border-radius: 14px;
+  background: rgb(var(--rgb-accent) / 0.1);
+  color: var(--text);
+}
+
+.form-save-next__text {
+  margin: 0 0 8px;
+}
+
+.form-save-next__button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 44px;
+  text-decoration: none;
+}
+
 /* The company form's save row. While there are unsaved edits it sticks to the
    bottom of the screen, so Save stays in reach on a long form and is plainly the
    thing to press. */
