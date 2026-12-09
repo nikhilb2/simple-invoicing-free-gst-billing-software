@@ -98,5 +98,6 @@ describe('ewayTextProblems (#1615)', () => {
     expect(isCatalogueProblem('item_12_name')).toBe(true);
     expect(isCatalogueProblem('item_12_description')).toBe(true);
     expect(isCatalogueProblem('item_12_hsn')).toBe(false);
+    expect(isCatalogueProblem('item_12_line_description')).toBe(false);
   });
 });

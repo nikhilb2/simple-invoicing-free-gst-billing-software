@@ -443,10 +443,10 @@ export default function EwayBillModal({ invoice, challan, onClose }: Props) {
             <p style={{ color: 'var(--danger)', fontWeight: 700, marginBottom: '8px' }}>⚠️ Issues to fix</p>
             <ul style={{ margin: 0, paddingLeft: '20px', color: 'var(--muted)', fontSize: '0.9rem' }}>
               {errors.map((e, i) => (
-                <li key={i}>
+                <li key={i} style={{ marginTop: i === 0 ? 0 : '8px' }}>
                   {e.message}
                   {isCatalogueProblem(e.field) && (
-                    <div>
+                    <div style={{ marginTop: '8px' }}>
                       <Link to="/catalogue" onClick={onClose} className="button button--small button--secondary eway-address-warning__action">
                         Open Catalogue
                       </Link>

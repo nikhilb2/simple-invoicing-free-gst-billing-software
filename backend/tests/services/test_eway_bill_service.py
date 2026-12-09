@@ -10,6 +10,7 @@ Covers:
 
 from datetime import datetime
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import create_engine
@@ -1156,9 +1157,37 @@ def test_hindi_item_name_is_reported_with_the_item(db_session, invoice, product_
     )]
 
 
-def test_hindi_item_description_is_reported_when_the_name_is_fine(db_session, invoice, product_with_hsn):
+def test_hindi_line_description_says_to_edit_the_invoice(db_session, invoice, product_with_hsn):
     item = _item(invoice, product_with_hsn)
     item.description = "बासमती चावल"
+    db_session.add(item)
+    db_session.flush()
+    errors = validate_invoice(invoice, [item], {product_with_hsn.id: product_with_hsn})
+    assert [(e.field, e.message) for e in errors] == [(
+        f"item_{item.id}_line_description",
+        "Item “Test Widget” has a description with no English letters, so the file would leave it empty. "
+        "Type this in English letters on the invoice.",
+    )]
+
+
+def test_hindi_line_description_on_a_challan_says_to_edit_the_challan(db_session, invoice, product_with_hsn):
+    item = _item(invoice, product_with_hsn)
+    item.description = "बासमती चावल"
+    db_session.add(item)
+    db_session.flush()
+    challan = SimpleNamespace(challan_number="DC-1", items=[item])
+    errors = validate_invoice(challan, [item], {product_with_hsn.id: product_with_hsn})
+    assert [(e.field, e.message) for e in errors] == [(
+        f"item_{item.id}_line_description",
+        "Item “Test Widget” has a description with no English letters, so the file would leave it empty. "
+        "Type this in English letters on the challan.",
+    )]
+
+
+def test_hindi_product_description_still_says_catalogue(db_session, invoice, product_with_hsn):
+    product_with_hsn.description = "बासमती चावल"
+    item = _item(invoice, product_with_hsn)
+    item.description = None
     db_session.add(item)
     db_session.flush()
     errors = validate_invoice(invoice, [item], {product_with_hsn.id: product_with_hsn})

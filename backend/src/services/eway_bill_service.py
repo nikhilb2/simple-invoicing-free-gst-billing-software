@@ -278,7 +278,8 @@ def validate_invoice(
         goods_found = goods_found or (bool(hsn) and not hsn.startswith("99"))
 
         # A Hindi-only name or description would be written to the file as "".
-        description = _s(inv_item.description) or (_s(product.description) if product else "") or product_name
+        line_description = _s(inv_item.description)
+        description = line_description or (_s(product.description) if product else "") or product_name
         if _has_no_english_letter(product_name, MAX_DESC_LENGTH):
             errors.append(EwayBillValidationError(
                 field=f"item_{inv_item.id}_name",
@@ -286,11 +287,19 @@ def validate_invoice(
                         "Change the item’s name in Catalogue.",
             ))
         elif _has_no_english_letter(description, MAX_DESC_LENGTH):
-            errors.append(EwayBillValidationError(
-                field=f"item_{inv_item.id}_description",
-                message=f"Item “{product_name}” has a description with no English letters, so the file would "
-                        "leave it empty. Change the description in Catalogue.",
-            ))
+            if line_description:
+                # Typed on the bill itself: Catalogue cannot change it, so no Open Catalogue button (other field key).
+                errors.append(EwayBillValidationError(
+                    field=f"item_{inv_item.id}_line_description",
+                    message=f"Item “{product_name}” has a description with no English letters, so the file would "
+                            f"leave it empty. Type this in English letters on the {noun}.",
+                ))
+            else:
+                errors.append(EwayBillValidationError(
+                    field=f"item_{inv_item.id}_description",
+                    message=f"Item “{product_name}” has a description with no English letters, so the file would "
+                            "leave it empty. Change the description in Catalogue.",
+                ))
 
     if items and not goods_found:
         errors.append(EwayBillValidationError(
