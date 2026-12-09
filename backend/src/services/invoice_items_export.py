@@ -1,10 +1,10 @@
 """Full invoice details as an Excel file (#1579): one row per bill item.
 
-The file has one sheet per kind of document ("Sales", "Purchases"). Each sheet
-is a :class:`Sheet`: a title and its columns, where a column knows its heading,
-its width, how its cells are stored and how to read its value off a row. The
-writer knows nothing about invoices, so another sheet (credit notes) is one more
-``Sheet`` with its own row type.
+The file has one sheet per kind of document ("Sales", "Purchases", "Credit
+notes"). Each sheet is a :class:`Sheet`: a title and its columns, where a column
+knows its heading, its width, how its cells are stored and how to read its value
+off a row. The writer knows nothing about invoices, so the credit notes sheet is
+one more ``Sheet`` with its own row type.
 
 Amounts are the ones saved on the bill, never Quantity x Rate worked out again:
 they differ when there is a discount or the rate includes GST. Invoice Total and
@@ -31,6 +31,7 @@ from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Alignment, Border, Font, Side
 from openpyxl.utils import get_column_letter
 
+from src.models.credit_note import CreditNote, CreditNoteItem
 from src.models.invoice import Invoice, InvoiceItem
 from src.services.invoice_discounts import item_discount_amount
 
@@ -127,6 +128,78 @@ def item_rows(invoices: Iterable[Invoice], products: dict[int, tuple[str | None,
             )
 
 
+@dataclass(frozen=True)
+class CreditNoteRow:
+    """One credit note item, with what its row needs from the note and the bill it reverses."""
+
+    note: CreditNote
+    item: CreditNoteItem
+    first: bool
+    item_name: str
+    hsn: str
+    original_number: str
+    party_name: str
+    party_gstin: str
+    cgst: Decimal
+    sgst: Decimal
+    igst: Decimal
+
+    @property
+    def cancelled(self) -> bool:
+        return self.note.status == "cancelled"
+
+    @property
+    def item_total(self) -> Decimal:
+        """The line and the TCS it reverses, so a note's rows add up to its total."""
+        return _dec(self.item.line_total) + _dec(self.item.tcs_amount)
+
+
+def _split_tax(note: CreditNote, item: CreditNoteItem) -> tuple[Decimal, Decimal, Decimal]:
+    """The item's tax as (CGST, SGST, IGST). Only the item's total tax is saved.
+
+    A note follows the bill it reverses: all IGST on an interstate one, else half
+    and half. The second half is what is left, so the two always add up to the tax.
+    """
+    tax = _dec(item.tax_amount)
+    if _dec(note.igst_amount):
+        return Decimal("0"), Decimal("0"), tax
+    cgst = (tax / 2).quantize(Decimal("0.01"))
+    return cgst, tax - cgst, Decimal("0")
+
+
+def credit_note_rows(
+    notes: Iterable[CreditNote],
+    invoices: dict[int, Invoice],
+    products: dict[int, tuple[str | None, str | None]],
+) -> Iterator[CreditNoteRow]:
+    """The rows of ``notes``, in the order given, items in the order they are on the note.
+
+    ``invoices`` maps an invoice id to the bill a note item reverses; ``products``
+    maps a product id to its (name, unit).
+    """
+    for note in notes:
+        items = sorted(note.items or [], key=lambda item: item.id)
+        for index, item in enumerate(items):
+            original = invoices.get(item.invoice_id)
+            source = item.invoice_item
+            name, _ = products.get(item.product_id, (None, None))
+            cgst, sgst, igst = _split_tax(note, item)
+            yield CreditNoteRow(
+                note=note,
+                item=item,
+                first=index == 0,
+                item_name=name or (source.description if source else None) or "",
+                hsn=((source.hsn_sac if source else None) or "").strip(),
+                original_number=original.invoice_number if original else "",
+                # The party as it was written on the bill, as the GSTR-1 CSV does.
+                party_name=(original.ledger_name if original else None) or (note.ledger.name if note.ledger else "") or "",
+                party_gstin=(original.ledger_gst if original else None) or "",
+                cgst=cgst,
+                sgst=sgst,
+                igst=igst,
+            )
+
+
 # ---------------------------------------------------------------------------
 # Sheets
 # ---------------------------------------------------------------------------
@@ -140,6 +213,12 @@ def _amount(value) -> float:
 def _number(value) -> int | float:
     number = _dec(value)
     return int(number) if number == number.to_integral_value() else float(number)
+
+
+def _negative(value) -> float:
+    """A credit note's amount, minus: like the GSTR-1 CSV, so a column adds up to what is filed."""
+    # 0.0 - 0.0, not -0.0: a zero must not show as "-0.00".
+    return 0.0 - float(_dec(value))
 
 
 def _invoice_date(row: ItemRow) -> date | None:
@@ -188,6 +267,29 @@ PURCHASES_SHEET = Sheet(
         Column("Supplier Name", 26, TEXT, lambda row: row.invoice.ledger_name),
         Column("Supplier GSTIN", 18, TEXT, lambda row: row.invoice.ledger_gst),
         *_item_columns(),
+    ),
+)
+
+CREDIT_NOTES_SHEET = Sheet(
+    "Credit notes",
+    (
+        Column("Credit Note Date", 12, DATE, lambda row: row.note.credit_note_date.date() if row.note.credit_note_date else None),
+        Column("Credit Note Number", 18, TEXT, lambda row: row.note.credit_note_number),
+        Column("Original Invoice Number", 17, TEXT, lambda row: row.original_number),
+        Column("Customer Name", 26, TEXT, lambda row: row.party_name),
+        Column("Customer GSTIN", 18, TEXT, lambda row: row.party_gstin),
+        Column("Item Name", 28, TEXT, lambda row: row.item_name),
+        Column("HSN/SAC", 10, TEXT, lambda row: row.hsn),
+        # Like every amount on the sheet, minus: the units that came back.
+        Column("Quantity", 10, NUMBER, lambda row: -_number(row.item.quantity) if _dec(row.item.quantity) else 0),
+        Column("GST Rate (%)", 8, NUMBER, lambda row: _number(row.item.gst_rate)),
+        Column("Taxable Value", 13, MONEY, lambda row: _negative(row.item.taxable_amount)),
+        Column("CGST", 11, MONEY, lambda row: _negative(row.cgst)),
+        Column("SGST", 11, MONEY, lambda row: _negative(row.sgst)),
+        Column("IGST", 11, MONEY, lambda row: _negative(row.igst)),
+        Column("Item Total", 13, MONEY, lambda row: _negative(row.item_total)),
+        # On the note's first row only, like Invoice Total on the other sheets.
+        Column("Credit Note Total", 13, MONEY, lambda row: _negative(row.note.total_amount) if row.first else None),
     ),
 )
 

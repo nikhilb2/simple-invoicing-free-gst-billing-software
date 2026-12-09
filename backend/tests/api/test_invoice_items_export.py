@@ -38,6 +38,11 @@ PURCHASE_HEADINGS = [
     "Invoice Date", "Invoice Number", "Supplier Invoice Number", "Supplier Name", "Supplier GSTIN",
     *SALES_HEADINGS[4:],
 ]
+CREDIT_NOTE_HEADINGS = [
+    "Credit Note Date", "Credit Note Number", "Original Invoice Number", "Customer Name", "Customer GSTIN",
+    "Item Name", "HSN/SAC", "Quantity", "GST Rate (%)", "Taxable Value", "CGST", "SGST", "IGST",
+    "Item Total", "Credit Note Total",
+]
 MONEY_HEADINGS = [
     "Rate", "Discount", "Taxable Value", "CGST", "SGST", "IGST", "Item Total", "Invoice Total", "Adjustment",
 ]
@@ -132,7 +137,7 @@ def test_intrastate_bill_has_one_row_per_item_with_the_saved_amounts(client, sho
     bill = _bill(client, shop["local"], [_line(shop["rice"], 10, 420), _line(shop["milk"], 24, 150)])
 
     workbook = _workbook(client.get(URL))
-    assert workbook.sheetnames == ["Sales", "Purchases"]
+    assert workbook.sheetnames == ["Sales", "Purchases", "Credit notes"]
     rows = _rows(workbook["Sales"])
     assert len(rows) == 2
 
@@ -267,7 +272,7 @@ def test_a_sheet_the_voucher_type_rules_out_is_left_out(client, shop):
     _bill(client, shop["local"], [_line(shop["rice"], 1, 420)])
     _bill(client, shop["other_state"], [_line(shop["rice"], 1, 380)], voucher_type="purchase")
 
-    assert _workbook(client.get(URL, params={"voucher_type": "sales"})).sheetnames == ["Sales"]
+    assert _workbook(client.get(URL, params={"voucher_type": "sales"})).sheetnames == ["Sales", "Credit notes"]
     purchases = _workbook(client.get(URL, params={"voucher_type": "purchase"}))
     assert purchases.sheetnames == ["Purchases"]
     assert len(_rows(purchases["Purchases"])) == 1
@@ -332,6 +337,7 @@ def test_only_the_active_companys_bills(client, tenants, act_as):
     act_as(tenants.user_b)
     workbook = _workbook(client.get(URL))
     assert _rows(workbook["Sales"]) == [] and _rows(workbook["Purchases"]) == []
+    assert _rows(workbook["Credit notes"]) == []
     # Another tenant's company is not reachable by naming it.
     assert client.get(URL, headers={"X-Company-Id": str(tenants.company_a)}).status_code == 403
 
@@ -339,6 +345,9 @@ def test_only_the_active_companys_bills(client, tenants, act_as):
     rows = _rows(_workbook(client.get(URL))["Sales"])
     assert [row["Invoice Number"] for row in rows] == [tenants.invoice["invoice_number"]]
     assert rows[0]["Customer Name"] == "Alpha Customer"
+    notes = _rows(_workbook(client.get(URL))["Credit notes"])
+    assert {row["Credit Note Number"] for row in notes} == {tenants.credit_note["credit_note_number"]}
+    assert {row["Original Invoice Number"] for row in notes} == {tenants.invoice["invoice_number"]}
 
 
 # ---------------------------------------------------------------------------
@@ -350,9 +359,10 @@ def test_empty_period_gives_the_headings_only(client, shop):
 
     response = client.get(URL, params={"date_from": "2027-01-01", "date_to": "2027-01-31"})
     workbook = _workbook(response)
-    assert workbook.sheetnames == ["Sales", "Purchases"]
+    assert workbook.sheetnames == ["Sales", "Purchases", "Credit notes"]
     assert [cell.value for cell in workbook["Sales"][1]] == SALES_HEADINGS
-    assert workbook["Sales"].max_row == 1 and workbook["Purchases"].max_row == 1
+    assert [cell.value for cell in workbook["Credit notes"][1]] == CREDIT_NOTE_HEADINGS
+    assert all(workbook[name].max_row == 1 for name in workbook.sheetnames)
     assert response.headers["content-disposition"] == (
         'attachment; filename="invoice-items_kumar-traders-sons_2027-01-01_2027-01-31.xlsx"'
     )
@@ -471,3 +481,236 @@ def test_company_slug_is_ascii_lower_case_with_dashes():
     assert company_slug("  Café Déjà Vu (Pune) ") == "cafe-deja-vu-pune"
     assert company_slug("शर्मा स्टोर्स") == "company"
     assert company_slug(None) == "company"
+
+
+# ---------------------------------------------------------------------------
+# Credit notes sheet
+# ---------------------------------------------------------------------------
+
+def _note(client, invoice, lines, *, note_type="return", when=None):
+    """``lines``: (index of the bill's item, quantity) pairs."""
+    return ok(client.post("/api/credit-notes/", json={
+        "ledger_id": invoice["ledger_id"],
+        "invoice_ids": [invoice["id"]],
+        "credit_note_type": note_type,
+        "direction": "outward",
+        **({"credit_note_date": when} if when else {}),
+        "items": [
+            {"invoice_id": invoice["id"], "invoice_item_id": invoice["items"][index]["id"], "quantity": quantity}
+            for index, quantity in lines
+        ],
+    }), 201)
+
+
+def _note_rows(client, **params):
+    return _rows(_workbook(client.get(URL, params=params))["Credit notes"])
+
+
+def test_intrastate_note_has_one_negative_row_per_item(client, shop):
+    bill = _bill(client, shop["local"], [_line(shop["rice"], 10, 420), _line(shop["milk"], 24, 150)])
+    note = _note(client, bill, [(0, 4), (1, 2.5)], when="2026-12-06")
+
+    workbook = _workbook(client.get(URL))
+    assert workbook.sheetnames == ["Sales", "Purchases", "Credit notes"]
+    assert [cell.value for cell in workbook["Credit notes"][1]] == CREDIT_NOTE_HEADINGS
+    first, second = _rows(workbook["Credit notes"])
+
+    assert first["Credit Note Date"] == datetime(2026, 12, 6)
+    assert first["Credit Note Number"] == second["Credit Note Number"] == note["credit_note_number"]
+    assert first["Original Invoice Number"] == second["Original Invoice Number"] == bill["invoice_number"]
+    assert first["Customer Name"] == "Sharma Stores" and first["Customer GSTIN"] == COMPANY_GSTIN
+    assert (first["Item Name"], first["HSN/SAC"], first["Quantity"], first["GST Rate (%)"]) == ("Basmati Rice 5 kg", "1006", -4, 5)
+    assert (first["Taxable Value"], first["CGST"], first["SGST"], first["IGST"], first["Item Total"]) == (-1680, -42, -42, 0, -1764)
+    assert (second["Item Name"], second["HSN/SAC"], second["Quantity"]) == ("Milk Powder", "0402", -2.5)
+    assert (second["Taxable Value"], second["CGST"], second["SGST"], second["Item Total"]) == (-375, -9.38, -9.38, -393.76)
+    # The note's total on its first row only.
+    assert (first["Credit Note Total"], second["Credit Note Total"]) == (-note["total_amount"], None)
+
+
+def test_interstate_note_is_igst_only_and_a_zero_is_not_negative(client, shop):
+    bill = _bill(client, shop["other_state"], [_line(shop["fan"], 4, 1850)])
+    _note(client, bill, [(0, 1)])
+
+    (row,) = _note_rows(client)
+    assert (row["Taxable Value"], row["CGST"], row["SGST"], row["IGST"], row["Item Total"]) == (-1850, 0, 0, -333, -2183)
+    assert row["Customer GSTIN"] == OTHER_STATE_GSTIN
+    cgst = _cells(_workbook(client.get(URL))["Credit notes"])[0]["CGST"]
+    assert str(cgst.value) == "0" or str(cgst.value) == "0.0"
+    assert not str(cgst.value).startswith("-")
+
+
+def test_note_rows_add_up_to_the_note_and_to_the_gstr1_csv(client, db_session, shop):
+    local = _bill(client, shop["walk_in"], [_line(shop["rice"], 10, 420, discount_type="percentage", discount_value=10), _line(shop["fan"], 3, 999)], tax_inclusive=True)
+    other = _bill(client, shop["other_state"], [_line(shop["fan"], 2, 1849.5), _line(shop["rice"], 7, 420)], discount_type="net", discount_value=100)
+    tcs = _bill(client, shop["walk_in"], [_line(shop["fan"], 1, 100000)], tcs_section_id=_section_id(db_session, SCRAP_2025))
+    notes = [
+        _note(client, local, [(0, 3), (1, 1)], when="2026-12-02"),
+        _note(client, other, [(0, 1), (1, 7)], when="2026-12-03"),
+        _note(client, tcs, [(0, 1)], when="2026-12-04"),
+    ]
+    assert Decimal(str(notes[2]["tcs_amount"])) > 0
+
+    rows = _note_rows(client)
+    by_note = defaultdict(list)
+    for row in rows:
+        by_note[row["Credit Note Number"]].append(row)
+    assert set(by_note) == {note["credit_note_number"] for note in notes}
+    for note in notes:
+        mine = by_note[note["credit_note_number"]]
+        for heading, field in (("Taxable Value", "taxable_amount"), ("CGST", "cgst_amount"), ("SGST", "sgst_amount"), ("IGST", "igst_amount")):
+            assert sum(_dec(row[heading]) for row in mine) == -_dec(note[field]), (note["credit_note_number"], heading)
+        assert _dec(mine[0]["Credit Note Total"]) == -_dec(note["total_amount"])
+        assert sum(_dec(row["Item Total"]) for row in mine) == _dec(mine[0]["Credit Note Total"])
+        assert [row["Credit Note Total"] for row in mine[1:]] == [None] * (len(mine) - 1)
+
+    # The same figures as the GSTR-1 CSV: a column adds up to what is filed.
+    response = client.get(
+        "/api/ledgers/tax-ledger/gstr1/export-csv", params={"from_date": "2026-12-01", "to_date": "2026-12-31"},
+    )
+    assert response.status_code == 200, response.text
+    gstr1 = list(csv.DictReader(io.StringIO(response.content.decode("utf-8-sig"))))
+    csv_notes = {r["Invoice Number"]: r for r in gstr1 if r["Invoice Number"] in by_note}
+    assert set(csv_notes) == set(by_note)
+    for number, mine in by_note.items():
+        for heading in ("Taxable Value", "CGST", "SGST", "IGST"):
+            assert sum(_dec(row[heading]) for row in mine) == _dec(csv_notes[number][heading]), (number, heading)
+        assert _dec(mine[0]["Credit Note Total"]) == _dec(csv_notes[number]["Total Invoice Value"])
+
+
+def test_discount_note_row_has_the_saved_amounts(client, shop):
+    bill = _bill(client, shop["local"], [_line(shop["fan"], 2, 1850)])
+    note = ok(client.post("/api/credit-notes/", json={
+        "ledger_id": bill["ledger_id"], "invoice_ids": [bill["id"]], "credit_note_type": "discount", "direction": "outward",
+        "items": [{"invoice_id": bill["id"], "invoice_item_id": bill["items"][0]["id"], "discount_amount_inclusive": 118}],
+    }), 201)
+
+    (row,) = _note_rows(client)
+    assert (row["Taxable Value"], row["CGST"], row["SGST"], row["Item Total"]) == (-100, -9, -9, -118)
+    assert row["Credit Note Total"] == -note["total_amount"] == -118
+
+
+def test_cancelled_note_only_with_show_cancelled_grey_and_struck_through(client, shop):
+    bill = _bill(client, shop["local"], [_line(shop["rice"], 10, 420)])
+    kept = _note(client, bill, [(0, 1)])
+    cancelled = _note(client, bill, [(0, 2)])
+    ok(client.post(f"/api/credit-notes/{cancelled['id']}/cancel"))
+
+    assert [row["Credit Note Number"] for row in _note_rows(client)] == [kept["credit_note_number"]]
+
+    cells = _cells(_workbook(client.get(URL, params={"show_cancelled": True}))["Credit notes"])
+    assert [row["Status"].value if "Status" in row else None for row in cells] == [None, None]
+    struck = next(row for row in cells if row["Credit Note Number"].value == cancelled["credit_note_number"])
+    # The amounts stay, so the row still matches the note.
+    assert struck["Credit Note Total"].value == -cancelled["total_amount"]
+    assert struck["Taxable Value"].value == -840
+    for cell in struck.values():
+        assert cell.font.strike and cell.font.color.rgb == "FF808080", cell.coordinate
+    active = next(row for row in cells if row["Credit Note Number"].value == kept["credit_note_number"])
+    assert not active["Credit Note Number"].font.strike
+
+
+def test_notes_are_chosen_by_their_own_date_and_oldest_first(client, shop):
+    bill = _bill(client, shop["local"], [_line(shop["rice"], 20, 420)], when="2026-11-20")
+    november = _note(client, bill, [(0, 1)], when="2026-11-25")
+    late = _note(client, bill, [(0, 1)], when="2026-12-05")
+    early = _note(client, bill, [(0, 1)], when="2026-12-02")
+
+    # The bill is from November; the notes are what the period asks for.
+    params = {"date_from": "2026-12-01", "date_to": "2026-12-07"}
+    assert [row["Credit Note Number"] for row in _note_rows(client, **params)] == [
+        early["credit_note_number"], late["credit_note_number"],
+    ]
+    assert _rows(_workbook(client.get(URL, params=params))["Sales"]) == []
+    assert [row["Credit Note Number"] for row in _note_rows(client)] == [
+        november["credit_note_number"], early["credit_note_number"], late["credit_note_number"],
+    ]
+    # The last day counts whole.
+    assert len(_note_rows(client, date_from="2026-12-05", date_to="2026-12-05")) == 1
+
+
+def test_note_filters_follow_search_and_product(client, shop):
+    sharma = _bill(client, shop["local"], [_line(shop["rice"], 5, 420), _line(shop["fan"], 2, 1850)])
+    gupta = _bill(client, shop["other_state"], [_line(shop["milk"], 5, 150)])
+    first = _note(client, sharma, [(0, 1), (1, 1)])
+    second = _note(client, gupta, [(0, 1)])
+
+    def numbers(**params):
+        return sorted({row["Credit Note Number"] for row in _note_rows(client, **params)})
+
+    both = sorted([first["credit_note_number"], second["credit_note_number"]])
+    assert numbers() == both
+    assert numbers(search=first["credit_note_number"]) == [first["credit_note_number"]]
+    assert numbers(search="gupta") == [second["credit_note_number"]]
+    assert numbers(search=gupta["invoice_number"]) == [second["credit_note_number"]]
+    assert numbers(search="milk") == [second["credit_note_number"]]
+    assert numbers(search="nothing like it") == []
+    # A product matches the note; all of its items are listed.
+    rows = _note_rows(client, product_id=shop["fan"])
+    assert {row["Item Name"] for row in rows} == {"Basmati Rice 5 kg", "Table Fan 400 mm"}
+    # The financial year the list is limited to.
+    assert numbers(financial_year_id=shop["fy"]["id"]) == both
+    assert numbers(financial_year_id=shop["fy"]["id"] + 999) == []
+
+
+def test_the_credit_notes_sheet_follows_the_voucher_type(client, shop):
+    sale = _bill(client, shop["local"], [_line(shop["rice"], 5, 420)])
+    _note(client, sale, [(0, 1)])
+    purchase = _bill(client, shop["other_state"], [_line(shop["rice"], 5, 380)], voucher_type="purchase", supplier_invoice_number="GW/1")
+    supplier_note = ok(client.post("/api/credit-notes/", json={
+        "ledger_id": purchase["ledger_id"], "invoice_ids": [purchase["id"]], "direction": "inward",
+        "supplier_credit_note_number": "GW-CN-1", "supplier_credit_note_date": DAY,
+        "items": [{"invoice_id": purchase["id"], "invoice_item_id": purchase["items"][0]["id"], "quantity": 1}],
+    }), 201)
+
+    assert supplier_note["direction"] == "inward"
+    # A note against a purchase is the supplier's: not on our sheet.
+    assert {row["Original Invoice Number"] for row in _note_rows(client)} == {sale["invoice_number"]}
+    assert _workbook(client.get(URL, params={"voucher_type": "sales"})).sheetnames == ["Sales", "Credit notes"]
+    assert "Credit notes" not in _workbook(client.get(URL, params={"voucher_type": "purchase"})).sheetnames
+
+
+def test_note_cells_are_dates_numbers_and_text(client, shop):
+    bill = _bill(client, shop["local"], [_line(shop["milk"], 24, 150)])
+    _note(client, bill, [(0, 2.5)])
+
+    (cells,) = _cells(_workbook(client.get(URL))["Credit notes"])
+    assert cells["Credit Note Date"].is_date and cells["Credit Note Date"].number_format == "DD-MM-YYYY"
+    for heading in ("Credit Note Number", "Original Invoice Number", "Customer Name", "Customer GSTIN", "Item Name", "HSN/SAC"):
+        assert cells[heading].data_type == "s", heading
+    assert cells["HSN/SAC"].value == "0402"
+    for heading in ("Taxable Value", "CGST", "SGST", "IGST", "Item Total", "Credit Note Total"):
+        assert cells[heading].number_format == "0.00" and cells[heading].alignment.horizontal == "right", heading
+        assert isinstance(cells[heading].value, (int, float)), heading
+    assert cells["Quantity"].value == -2.5 and cells["GST Rate (%)"].value == 5
+    assert cells["Quantity"].number_format == "General"
+
+
+def test_a_walk_in_customers_note_has_an_empty_gstin(client, shop):
+    bill = _bill(client, shop["walk_in"], [_line(shop["rice"], 2, 420)])
+    _note(client, bill, [(0, 1)])
+
+    (row,) = _note_rows(client)
+    assert row["Customer Name"] == "Walk-in customer"
+    assert row["Customer GSTIN"] is None
+
+
+def test_a_note_for_a_name_starting_with_a_formula_sign_stays_text(client, shop):
+    ledger = _ledger(client, '=HYPERLINK("http://example.com","pay")')
+    bill = _bill(client, ledger, [_line(shop["rice"], 2, 420)])
+    _note(client, bill, [(0, 1)])
+
+    (cells,) = _cells(_workbook(client.get(URL))["Credit notes"])
+    assert cells["Customer Name"].data_type == "s" and cells["Customer Name"].quotePrefix
+    assert cells["Customer Name"].value.startswith("=HYPERLINK")
+
+
+def test_notes_of_another_company_are_not_in_the_file(client, tenants, act_as):
+    act_as(tenants.user_b)
+    assert _note_rows(client) == []
+    # Even when the search names A's note and bill.
+    assert _note_rows(client, search=tenants.credit_note["credit_note_number"]) == []
+    assert _note_rows(client, search=tenants.invoice["invoice_number"]) == []
+    assert _note_rows(client, product_id=tenants.product) == []
+
+    act_as(tenants.user_a)
+    assert len(_note_rows(client)) == len(tenants.credit_note["items"])
