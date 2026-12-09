@@ -291,8 +291,8 @@ def validate_invoice(
                 # Typed on the bill itself: Catalogue cannot change it, so no Open Catalogue button (other field key).
                 errors.append(EwayBillValidationError(
                     field=f"item_{inv_item.id}_line_description",
-                    message=f"Item “{product_name}” has a description with no English letters, so the file would "
-                            f"leave it empty. Type this in English letters on the {noun}.",
+                    message=f"Item “{product_name}”: the description “{line_description}” has no English letters, "
+                            f"so the file would leave it empty. Edit the {noun} and type the description in English.",
                 ))
             else:
                 errors.append(EwayBillValidationError(

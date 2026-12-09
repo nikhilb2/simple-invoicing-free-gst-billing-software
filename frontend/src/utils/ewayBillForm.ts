@@ -127,3 +127,8 @@ export function ewayTextProblems(form: TextFields): EwayTextProblem[] {
 export function isCatalogueProblem(field: string): boolean {
   return /^item_\d+_(name|description)$/.test(field);
 }
+
+/** An item name or description the file would leave empty, wherever the owner fixes it (Catalogue or the bill line). */
+export function isItemTextProblem(field: string): boolean {
+  return /^item_\d+_(name|description|line_description)$/.test(field);
+}

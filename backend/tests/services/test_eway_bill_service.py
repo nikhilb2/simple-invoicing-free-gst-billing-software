@@ -1165,8 +1165,8 @@ def test_hindi_line_description_says_to_edit_the_invoice(db_session, invoice, pr
     errors = validate_invoice(invoice, [item], {product_with_hsn.id: product_with_hsn})
     assert [(e.field, e.message) for e in errors] == [(
         f"item_{item.id}_line_description",
-        "Item “Test Widget” has a description with no English letters, so the file would leave it empty. "
-        "Type this in English letters on the invoice.",
+        "Item “Test Widget”: the description “बासमती चावल” has no English letters, so the file would leave it empty. "
+        "Edit the invoice and type the description in English.",
     )]
 
 
@@ -1179,8 +1179,8 @@ def test_hindi_line_description_on_a_challan_says_to_edit_the_challan(db_session
     errors = validate_invoice(challan, [item], {product_with_hsn.id: product_with_hsn})
     assert [(e.field, e.message) for e in errors] == [(
         f"item_{item.id}_line_description",
-        "Item “Test Widget” has a description with no English letters, so the file would leave it empty. "
-        "Type this in English letters on the challan.",
+        "Item “Test Widget”: the description “बासमती चावल” has no English letters, so the file would leave it empty. "
+        "Edit the challan and type the description in English.",
     )]
 
 

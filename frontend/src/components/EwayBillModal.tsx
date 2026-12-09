@@ -12,6 +12,7 @@ import {
   ewayBillPayload,
   ewayTextProblems,
   isCatalogueProblem,
+  isItemTextProblem,
   showDispatchState,
   showShipToState,
   showTransportDoc,
@@ -387,7 +388,7 @@ export default function EwayBillModal({ invoice, challan, onClose }: Props) {
     ...fieldNotes,
     ...Object.fromEntries(textProblems.map(p => [p.field, { message: 'Type this in English letters.', isError: true }])),
   };
-  const itemTextProblems = invoiceErrors.filter(e => isCatalogueProblem(e.field));
+  const itemTextProblems = invoiceErrors.filter(e => isItemTextProblem(e.field));
   const shownTexts = new Set(textProblems.map(p => p.message));
   const errors = [
     // A server answer for text the form now fixes is stale; one already listed below is a duplicate.
