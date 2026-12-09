@@ -8265,6 +8265,12 @@ a.ledger-chip:focus-visible {
   background: rgb(var(--rgb-accent) / 0.16);
 }
 
+/* The row whose tickbox has the cursor looks like a focused .input (#1649). */
+.credit-serials .serial-picker__row:has(input:focus) {
+  border-color: rgb(var(--rgb-accent) / 0.55);
+  box-shadow: 0 0 0 4px rgb(var(--rgb-accent) / 0.12);
+}
+
 .serial-picker__check {
   display: inline-flex;
   align-items: center;

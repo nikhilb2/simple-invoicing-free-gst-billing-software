@@ -35,6 +35,8 @@ export function CreditNoteSerialList({ idPrefix, state, rows, picked, error, onT
   const listId = `${idPrefix}-list`;
   const errorId = `${idPrefix}-error`;
   const tickable = rows.filter((row) => row.tickable).length;
+  // The greyed Create button sends the cursor here when nothing is ticked yet (#1649).
+  const firstTickable = rows.find((row) => row.tickable)?.serialNumber;
 
   let hint: React.ReactNode = null;
   // A refusal takes the hint's place under the list, as in the mock-ups.
@@ -49,7 +51,7 @@ export function CreditNoteSerialList({ idPrefix, state, rows, picked, error, onT
   }
 
   return (
-    <fieldset className="credit-serials">
+    <fieldset className="credit-serials" id={idPrefix} tabIndex={-1}>
       <legend className="credit-serials__legend">{SERIALS_HEADING}</legend>
       {state === 'ready' ? <span className="credit-serials__count">{tickedCounter(picked, rows)}</span> : null}
 
@@ -65,6 +67,7 @@ export function CreditNoteSerialList({ idPrefix, state, rows, picked, error, onT
         <ul
           id={listId}
           className="serial-picker__list credit-serials__list"
+          tabIndex={-1}
           aria-describedby={error ? errorId : undefined}
         >
           {rows.map((row) => {
@@ -76,6 +79,7 @@ export function CreditNoteSerialList({ idPrefix, state, rows, picked, error, onT
                 >
                   <input
                     type="checkbox"
+                    id={row.serialNumber === firstTickable ? `${idPrefix}-first` : undefined}
                     checked={isPicked}
                     disabled={!row.tickable}
                     onChange={() => onToggle(row.serialNumber)}

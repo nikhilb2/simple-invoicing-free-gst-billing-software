@@ -558,6 +558,7 @@ export default function CreditNotesPage() {
     hasAmount: selectedLineItems.length > 0 && payloadItems.length > 0,
     creditNoteType,
     direction,
+    firstLineSerial: selectedLineItems[0]?.serialLine ?? false,
   });
 
   // What each selected line billed, which is the most notes can credit against it.
@@ -734,7 +735,9 @@ export default function CreditNotesPage() {
     if (submitting) return;
 
     if (createBlocker) {
-      const target = document.getElementById(createBlocker.targetId);
+      const target = [createBlocker.targetId, ...(createBlocker.fallbackIds ?? [])]
+        .map((id) => document.getElementById(id))
+        .find((element) => element !== null);
       target?.scrollIntoView({ block: 'center' });
       target?.focus();
       return;

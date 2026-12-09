@@ -65,3 +65,40 @@ describe('creditNoteCreateBlocker (issue 1582)', () => {
     expect(creditNoteCreateBlocker(ready)).toBeNull();
   });
 });
+
+describe('creditNoteCreateBlocker on a serial-numbered return line (issue 1649)', () => {
+  const nothingEntered = {
+    hasLedger: true,
+    hasAvailableInvoices: true,
+    hasInvoice: true,
+    hasLineItems: true,
+    hasAmount: false,
+    creditNoteType: 'return' as const,
+    direction: 'outward' as const,
+  };
+
+  it('asks for serial numbers and targets the first tickable one when the first line is a serial line', () => {
+    expect(creditNoteCreateBlocker({ ...nothingEntered, firstLineSerial: true })).toEqual({
+      message: 'Tick the serial numbers coming back.',
+      targetId: 'credit-line-serials-0-first',
+      fallbackIds: ['credit-line-serials-0-list', 'credit-line-serials-0'],
+    });
+  });
+
+  it('still asks for a quantity when the first line is a normal line', () => {
+    expect(creditNoteCreateBlocker({ ...nothingEntered, firstLineSerial: false })).toEqual({
+      message: 'Enter how many items are coming back.',
+      targetId: 'credit-line-input-0',
+    });
+  });
+
+  it('leaves a discount note unchanged even on a serial line', () => {
+    expect(
+      creditNoteCreateBlocker({ ...nothingEntered, creditNoteType: 'discount', firstLineSerial: true }),
+    ).toEqual({ message: 'Enter how much discount to give.', targetId: 'credit-line-input-0' });
+  });
+
+  it('has nothing to say once a serial is ticked', () => {
+    expect(creditNoteCreateBlocker({ ...nothingEntered, hasAmount: true, firstLineSerial: true })).toBeNull();
+  });
+});
