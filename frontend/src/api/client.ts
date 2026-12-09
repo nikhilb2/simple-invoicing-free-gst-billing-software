@@ -270,6 +270,8 @@ export type ApiErrorDetails = {
   message: string;
   /** The same problems by field, when the API named the fields. */
   fieldErrors: ApiFieldError[];
+  /** The machine code of a `detail: {code, message}` error, so a caller can act on it without matching text. */
+  code?: string;
 };
 
 // Pydantic's wording for the mistakes a form can make. Anything else keeps its own text.
@@ -309,10 +311,26 @@ function fieldLabel(field: string) {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-/** "Invalid GSTIN format" already names the field; "Gst: Invalid GSTIN format" says it twice. */
+/**
+ * "Invalid GSTIN format" already names the field; "Gst: Invalid GSTIN format"
+ * says it twice. A full sentence from the server ("Choose a product from the
+ * list for every line.") also stands on its own: "Product ID:" in front of it
+ * only adds a code name the form never shows. Short messages such as
+ * "Field required" or "Invalid format" still need the field name.
+ */
 function describeFieldError(field: string, text: string) {
   const label = fieldLabel(field);
-  return text.toLowerCase().includes(label.toLowerCase()) ? text : `${label}: ${text}`;
+  const trimmed = text.trim();
+  const isFullSentence = /^[A-Z]/.test(trimmed) && trimmed.endsWith('.');
+  return isFullSentence || text.toLowerCase().includes(label.toLowerCase()) ? text : `${label}: ${text}`;
+}
+
+/** The 1-based line number in a loc like ['body', 'items', 1, 'product_id'], or null. */
+function lineNumber(loc: unknown[] | undefined): number | null {
+  if (!loc) return null;
+  const itemsAt = loc.indexOf('items');
+  const index = itemsAt >= 0 ? loc[itemsAt + 1] : undefined;
+  return typeof index === 'number' && Number.isInteger(index) && index >= 0 ? index + 1 : null;
 }
 
 /** FastAPI's own 422: `detail` is a list of {loc, msg, type}. */
@@ -325,8 +343,11 @@ function readValidationList(detail: unknown[]): ApiFieldError[] {
     const field = path[path.length - 1] ?? '';
     const text = item.msg.replace(/^Value error, /, '');
     const plain = typeof item.type === 'string' ? PLAIN_VALIDATION_MESSAGES[item.type] : undefined;
-    if (!field) return [{ field: '', message: text }];
-    return [{ field, message: plain ? `${fieldLabel(field)} ${plain}.` : describeFieldError(field, text) }];
+    // A line error says which line, so the user knows which one to fix.
+    const line = lineNumber(item.loc);
+    const prefix = line === null ? '' : `Line ${line}: `;
+    if (!field) return [{ field: '', message: `${prefix}${text}` }];
+    return [{ field, message: `${prefix}${plain ? `${fieldLabel(field)} ${plain}.` : describeFieldError(field, text)}` }];
   });
 }
 
@@ -340,7 +361,7 @@ function readDetail(detail: unknown): ApiErrorDetails | null {
     return fieldErrors.length ? { message: fieldErrors.map((e) => e.message).join(' '), fieldErrors } : null;
   }
   if (detail && typeof detail === 'object') {
-    const { message, errors } = detail as { message?: unknown; errors?: unknown };
+    const { message, errors, code } = detail as { message?: unknown; errors?: unknown; code?: unknown };
     // {message, errors: [{field, message}]}: the list is the useful part.
     const fieldErrors = Array.isArray(errors)
       ? errors.filter((e): e is ApiFieldError => typeof e?.field === 'string' && typeof e?.message === 'string')
@@ -348,9 +369,10 @@ function readDetail(detail: unknown): ApiErrorDetails | null {
     if (fieldErrors.length) {
       return { message: fieldErrors.map((e) => e.message).join(' '), fieldErrors };
     }
-    // Coded errors carry {code, message}; show the message.
+    // Coded errors carry {code, message}; show the message, and keep the code for
+    // callers that act on it. With responseType: 'blob', getApiErrorCode cannot see it.
     if (typeof message === 'string' && message) {
-      return { message, fieldErrors: [] };
+      return typeof code === 'string' ? { message, fieldErrors: [], code } : { message, fieldErrors: [] };
     }
   }
   return null;
@@ -385,6 +407,50 @@ export function getApiErrorCode(error: unknown): string | null {
     }
   }
   return null;
+}
+
+export type InvoiceCancelPaymentBlocker = {
+  id: number;
+  number: string;
+  kind: 'receipt' | 'payment';
+  ledger_id: number | null;
+};
+
+export type InvoiceCancelCreditNoteBlocker = {
+  id: number;
+  number: string;
+};
+
+export type InvoiceCancelBlockers = {
+  payments: InvoiceCancelPaymentBlocker[];
+  creditNotes: InvoiceCancelCreditNoteBlocker[];
+};
+
+/** Blockers returned with `invoice_cancel_blocked` when cancelling an invoice is refused. */
+export function getInvoiceCancelBlockers(error: unknown): InvoiceCancelBlockers | null {
+  if (!axios.isAxiosError(error)) return null;
+  const detail = error.response?.data?.detail;
+  if (!detail || typeof detail !== 'object' || detail.code !== 'invoice_cancel_blocked') {
+    return null;
+  }
+  const rawPayments = Array.isArray(detail.payments) ? detail.payments : [];
+  const rawNotes = Array.isArray(detail.credit_notes) ? detail.credit_notes : [];
+  const payments: InvoiceCancelPaymentBlocker[] = rawPayments.filter(
+    (p: unknown): p is InvoiceCancelPaymentBlocker =>
+      Boolean(p) &&
+      typeof p === 'object' &&
+      typeof (p as { id?: unknown }).id === 'number' &&
+      typeof (p as { number?: unknown }).number === 'string' &&
+      ((p as { kind?: unknown }).kind === 'receipt' || (p as { kind?: unknown }).kind === 'payment'),
+  );
+  const creditNotes: InvoiceCancelCreditNoteBlocker[] = rawNotes.filter(
+    (n: unknown): n is InvoiceCancelCreditNoteBlocker =>
+      Boolean(n) &&
+      typeof n === 'object' &&
+      typeof (n as { id?: unknown }).id === 'number' &&
+      typeof (n as { number?: unknown }).number === 'string',
+  );
+  return { payments, creditNotes };
 }
 
 /**
