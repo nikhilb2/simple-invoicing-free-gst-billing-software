@@ -51,6 +51,7 @@ import { toIsoDate } from '../utils/dateRanges';
 import { exportCreditNotesCsv } from './credit-notes/exports';
 import { numericParam, useDeepLinkScroll } from '../utils/deepLink';
 import FirstBillEmptyState from '../components/FirstBillEmptyState';
+import { fetchAllPages } from '../utils/pagination';
 import { useCompanyHasInvoice } from '../features/firstInvoiceTour/useCompanyHasInvoice';
 import { isFirstRun } from '../utils/getStarted';
 
@@ -286,9 +287,13 @@ export default function CreditNotesPage() {
   // stock and GSTR-1 each read differently.
   const expectedVoucherType = direction === 'inward' ? 'purchase' : 'sales';
 
+  // Every bill, across all pages: one page of 500 left later bills out of the picker (#1641).
   const fetchInvoices = useCallback(
-    () => api.get<PaginatedInvoices>('/invoices/', {
-      params: { page_size: 500, show_cancelled: false, voucher_type: expectedVoucherType },
+    () => fetchAllPages<Invoice>(async (page, pageSize) => {
+      const res = await api.get<PaginatedInvoices>('/invoices/', {
+        params: { page, page_size: pageSize, show_cancelled: false, voucher_type: expectedVoucherType },
+      });
+      return res.data;
     }),
     [expectedVoucherType],
   );
@@ -311,7 +316,7 @@ export default function CreditNotesPage() {
         setCompany(companyRes.data);
         setLedgers(ledgersRes.data.items);
         setProducts(productsRes.data.items);
-        setAllInvoices(invoicesRes.data.items);
+        setAllInvoices(invoicesRes);
 
         // This load runs again when the voucher type changes; keep the ledger
         // the user already picked and only default to the first one.
@@ -806,7 +811,7 @@ export default function CreditNotesPage() {
       next.delete('ledger');
       next.delete('invoice');
       setSearchParams(next, { replace: true });
-      setAllInvoices((await fetchInvoices()).data.items);
+      setAllInvoices(await fetchInvoices());
     } catch (err) {
       const message = getApiErrorMessage(err, 'Unable to create credit note');
       // A refused serial of a line on screen shows under that line's list, which
@@ -838,7 +843,7 @@ export default function CreditNotesPage() {
       setSuccess('Credit note cancelled.');
       setRefreshKey((value) => value + 1);
       setPreviewCreditNote(null);
-      setAllInvoices((await fetchInvoices()).data.items);
+      setAllInvoices(await fetchInvoices());
     } catch (err) {
       setError(getApiErrorMessage(err, 'Unable to cancel credit note'));
     } finally {

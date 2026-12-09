@@ -315,3 +315,13 @@ describe('reloading a credit note opened from a bill keeps invoice= (issue 1614)
     expect(clearInvoiceSearchParam(unchanged)).toBe(unchanged);
   });
 });
+
+describe('credit-note bill picker past 500 bills (issue 1641)', () => {
+  const source = readFileSync(new URL('./CreditNotesPage.tsx', import.meta.url), 'utf8');
+
+  it('pages through every bill instead of asking for one page of 500', () => {
+    expect(source).toMatch(/fetchAllPages<Invoice>\(async \(page, pageSize\)/);
+    expect(source).toContain('params: { page, page_size: pageSize, show_cancelled: false, voucher_type: expectedVoucherType }');
+    expect(source).not.toMatch(/'\/invoices\/', \{\s*params: \{ page_size: 500/);
+  });
+});
