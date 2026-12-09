@@ -280,3 +280,41 @@ def test_a_default_home_state_follows_a_gstin_the_customer_gets_later(setup):
     assert "tax_split_changed" in {warning["code"] for warning in draft["warnings"]}
     invoice = ok(client.post(f"/api/quotations/{quote['id']}/convert", json=draft["invoice"]))
     assert invoice["igst_amount"] == 180
+
+
+@pytest.mark.parametrize("document_type", ["quotation", "proforma"])
+def test_a_duplicate_follows_a_new_gstin_when_the_place_was_only_the_default(setup, document_type):
+    """#1629: the copy takes today's default and its tax heads, as Convert does."""
+    client, _, product = setup
+    registered = create_ledger(client, "Registered Buyer", gst=GST_KA)
+    quote = _quote(client, registered["id"], product["id"], document_type=document_type)
+    assert quote["place_of_supply"] == "29"
+    _assert_igst(quote)
+    _set_gstin(client, registered, "27AADCB2230M1ZT")
+
+    copy = ok(client.post(f"/api/quotations/{quote['id']}/duplicate"))
+    assert copy["place_of_supply"] == "27"
+    _assert_cgst_sgst(copy)
+
+
+@pytest.mark.parametrize("document_type", ["quotation", "proforma"])
+def test_a_duplicate_keeps_a_picked_place_when_the_gstin_changes(setup, document_type):
+    client, walk_in, product = setup
+    quote = _quote(client, walk_in["id"], product["id"], document_type=document_type, place_of_supply="29")
+    _set_gstin(client, walk_in, "27AADCB2230M1ZT")
+
+    copy = ok(client.post(f"/api/quotations/{quote['id']}/duplicate"))
+    assert copy["place_of_supply"] == "29"
+    _assert_igst(copy)
+
+
+@pytest.mark.parametrize("document_type", ["quotation", "proforma"])
+def test_a_duplicate_of_an_old_quote_takes_todays_default(setup, db_session, document_type):
+    client, walk_in, product = setup
+    quote = _quote(client, walk_in["id"], product["id"], document_type=document_type)
+    _make_old(db_session, quote["id"])
+    _set_gstin(client, walk_in, GST_KA)
+
+    copy = ok(client.post(f"/api/quotations/{quote['id']}/duplicate"))
+    assert copy["place_of_supply"] == "29"
+    _assert_igst(copy)

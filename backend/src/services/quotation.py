@@ -505,8 +505,11 @@ def duplicate_quotation(db: Session, original: Quotation, *, created_by: int, co
         "document_type": original.document_type,
         "quotation_date": today,
         "valid_until": valid_until,
-        # None on a quote saved before #1583: the copy then takes the default.
-        "place_of_supply": original.place_of_supply,
+        # Taken as convert takes it (#1589): a place that was only the default follows today's
+        # default, a picked one is kept. None (a quote saved before #1583) takes the default.
+        "place_of_supply": _carried_place_of_supply(
+            original, company.gst, original.ledger.gst if original.ledger else None
+        ),
         "reference_notes": original.reference_notes,
         "tax_inclusive": original.tax_inclusive,
         "apply_round_off": original.apply_round_off,
