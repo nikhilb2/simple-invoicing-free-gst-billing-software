@@ -5124,6 +5124,9 @@ a.invoice-row {
 .invoice-compact-card__item {
   font-size: 0.8rem;
   color: var(--text);
+  /* A one-word item name (a pasted code) breaks inside the list instead of
+     widening it past the card and cutting every name off (#1638). */
+  overflow-wrap: anywhere;
 }
 
 .invoice-compact-card__side {
