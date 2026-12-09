@@ -8,6 +8,7 @@ import { runExport } from '../features/invoices/exportRun';
 import {
   EXPORT_FAILED,
   EXPORT_PERIODS,
+  exportFiltersFor,
   billCountLine,
   initialExportPeriod,
   periodLabel,
@@ -197,11 +198,7 @@ export default function ExportBillsDialog({ filters, activeFY, onClose, onDone }
   const [error, setError] = useState('');
 
   const rangeInvalid = Boolean(period.from && period.to && period.from > period.to);
-  const exportFilters: InvoiceExportFilters = {
-    ...filters,
-    dateFrom: period.from || undefined,
-    dateTo: period.to || undefined,
-  };
+  const exportFilters = exportFiltersFor(filters, period);
 
   const countQuery = useQuery({
     queryKey: ['invoices', 'export-count', exportFilters],

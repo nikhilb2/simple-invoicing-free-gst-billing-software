@@ -1,6 +1,6 @@
 import { formatDate } from './formatting';
 import { toIsoDate } from './dateRanges';
-import type { VoucherTypeFilter } from '../features/invoices/api';
+import type { InvoiceExportFilters, VoucherTypeFilter } from '../features/invoices/api';
 
 /** The export dialog's period (#1579). Weeks run Monday to Sunday. */
 export type ExportPeriodKey = 'this_week' | 'last_week' | 'this_month' | 'last_month' | 'this_fy' | 'custom';
@@ -59,6 +59,20 @@ export function rangeForPeriod(key: ExportPeriodKey, fy: FinancialYearDates, tod
 }
 
 export type ExportPeriodState = { key: ExportPeriodKey; from: string; to: string };
+
+/**
+ * The filters the count and the download use. Once the period has dates it is the only scope:
+ * the screen's financial year would AND with it and cut off e.g. Last month in April.
+ */
+export function exportFiltersFor(filters: InvoiceExportFilters, period: ExportPeriodState): InvoiceExportFilters {
+  const dated = Boolean(period.from || period.to);
+  return {
+    ...filters,
+    financialYearId: dated ? undefined : filters.financialYearId,
+    dateFrom: period.from || undefined,
+    dateTo: period.to || undefined,
+  };
+}
 
 /**
  * Where the dialog opens: the period the list already shows. The matching chip if the list's

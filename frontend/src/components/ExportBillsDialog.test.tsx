@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import { ExportBillsForm, type ExportBillsFormProps } from './ExportBillsDialog';
 import { runExport } from '../features/invoices/exportRun';
-import { EXPORT_FAILED } from '../utils/exportPeriod';
+import { EXPORT_FAILED, exportFiltersFor } from '../utils/exportPeriod';
 
 const noop = () => {};
 const props: ExportBillsFormProps = {
@@ -138,5 +138,25 @@ describe('runExport', () => {
   it('fails when the download fails, so the dialog can stay open', async () => {
     const deps = { csv: vi.fn(), xlsx: vi.fn().mockRejectedValue(new Error('Network Error')) };
     await expect(runExport('excel', filters, deps)).rejects.toThrow('Network Error');
+  });
+});
+
+describe('exportFiltersFor', () => {
+  const screen = { search: 'abc', showCancelled: false, financialYearId: 7, dateFrom: '2026-04-01', dateTo: '2027-03-31' };
+
+  it('drops the financial year for a range outside the active one, so the count and file use only the dates', () => {
+    const out = exportFiltersFor(screen, { key: 'custom', from: '2025-05-01', to: '2025-05-31' });
+    expect(out.financialYearId).toBeUndefined();
+    expect(out.dateFrom).toBe('2025-05-01');
+    expect(out.dateTo).toBe('2025-05-31');
+    expect(out.search).toBe('abc');
+  });
+
+  it('drops it for Last month in April too', () => {
+    expect(exportFiltersFor(screen, { key: 'last_month', from: '2027-03-01', to: '2027-03-31' }).financialYearId).toBeUndefined();
+  });
+
+  it('keeps it when the period has no dates', () => {
+    expect(exportFiltersFor(screen, { key: 'custom', from: '', to: '' }).financialYearId).toBe(7);
   });
 });
