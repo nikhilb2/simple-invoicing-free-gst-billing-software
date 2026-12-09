@@ -2,6 +2,7 @@ import api from '../../api/client';
 import type { InvoiceDueSort } from '../../utils/invoiceDuesSorting';
 import type { CompanyProfile, DueToRepeat, DuesAgeing, Invoice, InvoiceRepeat, Ledger, LedgerAddress, LedgerAddressCreate, LedgerAddressUpdate, OutstandingInvoice, PaginatedInvoices, Product, TaxWithholdingSection } from '../../types/api';
 import { toIsoDate } from '../../utils/dateRanges';
+import { parseContentDispositionFilename } from '../../utils/contentDisposition';
 
 export type VoucherTypeFilter = 'all' | 'sales' | 'purchase';
 
@@ -65,19 +66,41 @@ function buildInvoiceParams(filters: InvoiceFilters) {
   return params;
 }
 
-export async function exportInvoicesCsv(filters: InvoiceExportFilters): Promise<void> {
+function saveBlob(blob: Blob, fileName: string): void {
+  const url = window.URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName;
+  link.click();
+  window.URL.revokeObjectURL(url);
+}
+
+function exportParams(filters: InvoiceExportFilters) {
   const params = buildInvoiceParams({ ...filters, page: 1, pageSize: 1 });
   delete params.page;
   delete params.page_size;
+  return params;
+}
 
-  const res = await api.get('/invoices/export', { params, responseType: 'blob' });
+export async function exportInvoicesCsv(filters: InvoiceExportFilters): Promise<void> {
+  const res = await api.get('/invoices/export', { params: exportParams(filters), responseType: 'blob' });
+  saveBlob(res.data as Blob, `invoices_${toIsoDate(new Date())}.csv`);
+}
 
-  const url = window.URL.createObjectURL(res.data as Blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `invoices_${toIsoDate(new Date())}.csv`;
-  link.click();
-  window.URL.revokeObjectURL(url);
+export const INVOICE_ITEMS_FALLBACK_NAME = 'invoice-items.xlsx';
+
+/** Full invoice details (#1579): one row per bill item, in an Excel file named by the server. */
+export async function exportInvoiceItemsXlsx(filters: InvoiceExportFilters): Promise<void> {
+  const res = await api.get('/invoices/export-items', { params: exportParams(filters), responseType: 'blob' });
+  const header = (res.headers as Record<string, unknown> | undefined)?.['content-disposition'];
+  const fileName = parseContentDispositionFilename(typeof header === 'string' ? header : null) ?? INVOICE_ITEMS_FALLBACK_NAME;
+  saveBlob(res.data as Blob, fileName);
+}
+
+/** How many bills the filters match, from the list endpoint with a page of one: no file is made. */
+export async function fetchInvoiceCount(filters: InvoiceExportFilters): Promise<number> {
+  const page = await fetchInvoicePage({ ...filters, page: 1, pageSize: 1 });
+  return page.total;
 }
 
 export async function fetchInvoiceById(invoiceId: number): Promise<Invoice> {

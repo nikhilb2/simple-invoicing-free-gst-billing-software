@@ -1342,6 +1342,83 @@ input[type='radio'] {
   font-size: 0.95rem;
 }
 
+/* ── Export bills dialog (#1579) ──────────────────────────────────── */
+/* The two cards that pick the file: a radio, a title and a line under it. */
+.export-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+.export-choice--on {
+  border-color: rgb(var(--rgb-accent) / 0.42);
+  background: rgb(var(--rgb-accent) / 0.1);
+}
+
+/* `.field label` sets 0.92rem bold on a label; the title and hint below set their own. */
+.export-choice input {
+  width: 18px;
+  height: 18px;
+  margin: 1px 0 0;
+  flex-shrink: 0;
+  accent-color: var(--accent);
+}
+
+.export-choice__text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.export-choice__title,
+.export-choice__hint {
+  font-size: 1rem;
+}
+
+.export-choice__title {
+  font-weight: 700;
+}
+
+.export-choice__hint {
+  font-weight: 400;
+}
+
+.modal-panel.modal-panel--export {
+  width: min(520px, 100%);
+}
+
+/* The 44px chip is for a thumb; on a wide screen the dialog uses the small chip. */
+@media (min-width: 721px) {
+  .modal-panel--export .scope-preset--tap {
+    min-height: 0;
+    padding: 5px 12px;
+    font-size: 0.78rem;
+  }
+}
+
+/* From and To side by side, also on a phone where .field-grid is one column. */
+.export-dialog__dates {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+/* Download and Cancel stay side by side, even on a phone where .button-row stacks. */
+.export-dialog__actions {
+  display: flex;
+  gap: 8px;
+}
+
+@media (max-width: 720px) {
+  .export-dialog__actions .button {
+    flex: 1 1 auto;
+  }
+}
+
 /* ── Step rail ────────────────────────────────────────────────────── */
 /* Where you are in a multi-step return. As a tab inside the tax ledger the
    GSTR-1 wizard had no such marker at all: each step replaced the one before
