@@ -224,6 +224,13 @@ describe('Share button', () => {
     expect(texts(actions(undefined), 'button')).toEqual(['Export PDF', 'Export CSV']);
   });
 
+  it('has a Public links button beside it, never disabled, only when given', () => {
+    const html = renderToStaticMarkup(<ReportActions downloading={null} disabled onExportPdf={() => {}} onExportCsv={() => {}} onShare={() => {}} onShowLinks={() => {}} />);
+    expect(texts(html, 'button')).toEqual(['Share', 'Public links', 'Export PDF', 'Export CSV']);
+    expect(html.match(/disabled=""/g)).toHaveLength(3);
+    expect(texts(actions(() => {}), 'button')).not.toContain('Public links');
+  });
+
   it('is off while there is nothing to share', () => {
     const html = renderToStaticMarkup(<ReportActions downloading={null} disabled onExportPdf={() => {}} onExportCsv={() => {}} onShare={() => {}} />);
     expect(html.match(/disabled=""/g)).toHaveLength(3);

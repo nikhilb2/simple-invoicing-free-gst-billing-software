@@ -11,6 +11,7 @@ import pytest
 
 from src.api.routes.public_share import reset_rate_limits
 from src.models.company import CompanyProfile
+from src.models.share_link import ShareLink
 from src.models.user import UserRole
 from src.services import sales_report_share
 from src.services.company_access import add_membership
@@ -151,12 +152,13 @@ def _pdf_text(response) -> str:
     return " ".join(" ".join(page.extract_text().split()) for page in pages)
 
 
-def test_the_page_has_a_download_pdf_button_with_the_reports_file_name(client, ravi_with_bills):
+def test_the_page_has_a_download_pdf_button_without_the_file_name(client, ravi_with_bills):
     token = _ok(_link(client, ravi_with_bills[0]["id"], "unpaid"))["token"]
     page = client.get(f"/s/{token}").text
     assert "Download PDF" in page
     assert f'href="/s/{token}/pdf?download=1"' in page
-    assert "sales-report-ravi-kumar-2026-12-01-to-2026-12-07-unpaid.pdf" in page
+    # The download names itself; the long name is not printed under the button.
+    assert "sales-report-ravi-kumar-2026-12-01-to-2026-12-07-unpaid.pdf" not in page
     # Still no embedded document preview for a report.
     assert client.get(f"/s/{token}/document.html").status_code == 404
 
@@ -232,8 +234,6 @@ def test_the_public_pdf_is_refused_when_share_links_are_off_or_the_person_is_gon
 def test_the_public_pdf_reads_only_the_links_own_company(client, db_session, two_shops, act_as):
     """A link row naming another company's sales person draws nothing from it."""
     import secrets
-
-    from src.models.share_link import ShareLink
 
     alice, bob, alpha, beta, parts, alices_person, bobs_person = two_shops
     _sale(client, parts, 4321, "2026-12-02", alices_person["id"])
@@ -320,3 +320,59 @@ def test_other_documents_are_not_gated_by_the_report_rule(client, db_session, tw
     act_as(bob)
     body = {"resource_type": "ledger_statement", "resource_id": parts[0], "from_date": "2026-04-01", "to_date": "2026-06-30"}
     assert client.post("/api/share/", json=body, headers=iso._headers(alpha)).status_code == 200
+
+
+def test_deactivating_a_sales_person_revokes_their_report_links_only(client, ravi_with_bills):
+    ravi, sita = ravi_with_bills[0], ravi_with_bills[1]
+    unpaid = _ok(_link(client, ravi["id"], "unpaid"))
+    everything = _ok(_link(client, ravi["id"], "all"))
+    sitas = _ok(_link(client, sita["id"], "all"))
+    assert client.get(f"/s/{unpaid['token']}").status_code == 200
+
+    # A save that leaves them active changes nothing.
+    assert client.put(f"/api/sales-persons/{ravi['id']}", json={"phone": "9800000000"}).status_code == 200
+    assert client.get(f"/s/{unpaid['token']}").status_code == 200
+
+    assert client.put(f"/api/sales-persons/{ravi['id']}", json={"is_active": False}).status_code == 200
+    for link in (unpaid, everything):
+        assert client.get(f"/s/{link['token']}").status_code == 404
+        assert client.get(f"/s/{link['token']}/pdf").status_code == 404
+    assert client.get("/api/share/", params={"resource_type": "sales_report", "resource_id": ravi["id"]}).json() == []
+    # Another person's link is untouched.
+    assert client.get(f"/s/{sitas['token']}").status_code == 200
+
+
+def test_deactivating_in_one_company_leaves_another_companys_links(client, db_session, two_shops):
+    alice, bob, alpha, beta, parts, alices_person, bobs_person = two_shops
+    mine = _ok(_link(client, alices_person["id"], "all", headers=iso._headers(alpha)))
+    # A link in the other company that happens to point at the same id number.
+    other = ShareLink(company_id=beta, token="beta-same-id", resource_type="sales_report",
+                      resource_id=alices_person["id"], status_filter="all")
+    db_session.add(other)
+    db_session.commit()
+
+    resp = client.put(f"/api/sales-persons/{alices_person['id']}", json={"is_active": False}, headers=iso._headers(alpha))
+    assert resp.status_code == 200, resp.text
+    db_session.expire_all()
+    assert client.get(f"/s/{mine['token']}").status_code == 404
+    assert db_session.query(ShareLink).filter(ShareLink.token == "beta-same-id").one().revoked_at is None
+
+
+def test_a_cancelled_bill_stays_off_the_page_and_the_pdf(client, ravi_with_bills):
+    ravi, _, early, late, paid = ravi_with_bills
+    token = _ok(_link(client, ravi["id"], "all"))["token"]
+    assert late["invoice_number"] in client.get(f"/s/{token}").text
+
+    assert client.delete(f"/api/invoices/{late['id']}").status_code == 200
+    page = client.get(f"/s/{token}").text
+    pdf = _pdf_text(client.get(f"/s/{token}/pdf"))
+    assert late["invoice_number"] not in page and late["invoice_number"] not in pdf
+    assert early["invoice_number"] in page and early["invoice_number"] in pdf
+
+
+def test_the_truncation_note_sits_under_the_bill_count_and_received_does_not_split(client, ravi_with_bills, monkeypatch):
+    ravi = ravi_with_bills[0]
+    monkeypatch.setattr(sales_report_share, "MAX_BILLS", 2)
+    text = client.get(f"/s/{_ok(_link(client, ravi['id'], 'all'))['token']}").text
+    assert text.index("Showing the latest 2 of 3 bills") < text.index('class="recap-bills"')
+    assert "Received&nbsp;" in text and "Received " not in text

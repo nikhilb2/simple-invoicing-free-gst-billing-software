@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
-import { Download, FileSpreadsheet, Share2 } from 'lucide-react';
+import { Download, FileSpreadsheet, Link2, Share2 } from 'lucide-react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import api, { getApiErrorMessage } from '../api/client';
 import type { CompanyProfile } from '../types/api';
@@ -12,6 +12,7 @@ import EmptyState from '../components/EmptyState';
 import Pagination from '../components/Pagination';
 import ReceiptModal from '../components/ReceiptModal';
 import ShareModal from '../components/ShareModal';
+import PublicLinksDialog from '../components/PublicLinksDialog';
 import StatusToasts from '../components/StatusToasts';
 import useMediaQuery, { NARROW_QUERY } from '../hooks/useMediaQuery';
 import formatCurrency, { formatDate, plural } from '../utils/formatting';
@@ -94,6 +95,7 @@ export function ReportActions({
   onExportPdf,
   onExportCsv,
   onShare,
+  onShowLinks,
 }: {
   downloading: 'pdf' | 'csv' | null;
   disabled: boolean;
@@ -101,6 +103,8 @@ export function ReportActions({
   onExportCsv: () => void;
   /** Only given to an admin or manager looking at one sales person. */
   onShare?: () => void;
+  /** Lists the live links to this person's reports, to revoke one. Same audience as Share. */
+  onShowLinks?: () => void;
 }) {
   return (
     <div className="sales-person-report__actions">
@@ -113,6 +117,12 @@ export function ReportActions({
         >
           <Share2 size={16} aria-hidden="true" />
           Share
+        </button>
+      ) : null}
+      {onShowLinks ? (
+        <button type="button" className="button button--ghost button--small" onClick={onShowLinks}>
+          <Link2 size={16} aria-hidden="true" />
+          Public links
         </button>
       ) : null}
       <button
@@ -397,6 +407,7 @@ export default function SalesByPersonPage() {
   const [error, setError] = useState('');
   const [downloading, setDownloading] = useState<'pdf' | 'csv' | null>(null);
   const [sharing, setSharing] = useState(false);
+  const [showingLinks, setShowingLinks] = useState(false);
 
   const presets = useMemo(() => salesReportPresets(activeFY), [activeFY]);
   const fyPreset = presets.find((preset) => preset.key === 'fy');
@@ -680,6 +691,7 @@ export default function SalesByPersonPage() {
               onExportPdf={() => { void exportFile('pdf'); }}
               onExportCsv={() => { void exportFile('csv'); }}
               onShare={canShare && typeof person === 'number' ? () => setSharing(true) : undefined}
+              onShowLinks={canShare && typeof person === 'number' ? () => setShowingLinks(true) : undefined}
             />
           ) : null}
           {body}
@@ -699,6 +711,15 @@ export default function SalesByPersonPage() {
           phone={sharedPerson?.phone}
           recipient={{ name: sharedPerson?.name ?? '', settingsPath: SALES_PERSONS_SETTINGS_PATH }}
           onClose={() => setSharing(false)}
+        />
+      ) : null}
+
+      {showingLinks && typeof person === 'number' ? (
+        <PublicLinksDialog
+          resourceType="sales_report"
+          resourceId={person}
+          title={sharedPerson?.name ?? ''}
+          onClose={() => setShowingLinks(false)}
         />
       ) : null}
 

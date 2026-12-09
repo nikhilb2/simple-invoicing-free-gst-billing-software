@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { describeShareLinkPeriod, describeViews } from './describe';
+import { describeReportLink, describeShareLinkPeriod, describeViews } from './describe';
 import type { ShareLink } from '../../types/api';
 
 function link(overrides: Partial<ShareLink>): ShareLink {
@@ -82,5 +82,15 @@ describe('describeViews', () => {
       const elapsed = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' }).format(-21, 'hour');
       expect(describeViews(4, '2026-11-22')).toBe(`Opened 4 times · last ${elapsed}`);
     });
+  });
+});
+
+describe('describeReportLink', () => {
+  it('names the fixed period and the bill filter', () => {
+    const base = { resource_type: 'sales_report' as const };
+    expect(describeReportLink(link({ ...base, from_date: '2026-12-01', to_date: '2026-12-07', status_filter: 'unpaid' })))
+      .toBe('01-12-2026 to 07-12-2026 · Unpaid bills');
+    expect(describeReportLink(link({ ...base, status_filter: 'paid' }))).toBe('All dates · Paid bills');
+    expect(describeReportLink(link({ ...base, from_date: '2026-12-01', status_filter: null }))).toBe('From 01-12-2026 · All bills');
   });
 });

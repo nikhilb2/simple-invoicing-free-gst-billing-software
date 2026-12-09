@@ -488,10 +488,12 @@
           <path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4 17.5V19a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-1.5"/>
         </svg>Download PDF
       </a>
-      <p class="recap-hint">{{ summary.pdf_filename }}</p>
+      {# No file name under the button here: a 58-character name breaks mid-date
+         on a phone, and the download names itself (Naina on #1625). #}
       {% endif %}
       {% if report.bills %}
       <p class="recap-count">{{ report.heading }}</p>
+      {% if report.truncated_note %}<p class="recap-note">{{ report.truncated_note }}</p>{% endif %}
       <ul class="recap-bills">
         {% for bill in report.bills %}
         <li class="recap-bill">
@@ -501,13 +503,12 @@
           </div>
           <p class="recap-bill-meta">{{ bill.number }} · {{ bill.date }}</p>
           <div class="recap-bill-amounts">
-            <p>Bill {{ bill.billed }} · Received {{ bill.received }}{% if bill.credit_notes %} · Credit notes {{ bill.credit_notes }}{% endif %}{% if bill.tds %} · TDS {{ bill.tds }}{% endif %}</p>
+            <p>Bill {{ bill.billed }} · Received&nbsp;{{ bill.received }}{% if bill.credit_notes %} · Credit notes {{ bill.credit_notes }}{% endif %}{% if bill.tds %} · TDS {{ bill.tds }}{% endif %}</p>
             <strong>{{ bill.due }} due</strong>
           </div>
         </li>
         {% endfor %}
       </ul>
-      {% if report.truncated_note %}<p class="recap-note">{{ report.truncated_note }}</p>{% endif %}
       {% else %}
       <p class="recap-note">No bills for {{ report.person_name }} in this period.</p>
       {% endif %}
