@@ -103,7 +103,8 @@ describe('credit-note create guidance (issue 1582)', () => {
   });
 
   it('scrolls to and focuses the first missing field before returning from submit', () => {
-    expect(source).toMatch(/if \(createBlocker\) \{\s*const target = document\.getElementById\(createBlocker\.targetId\);\s*target\?\.scrollIntoView\(\{ block: 'center' \}\);\s*target\?\.focus\(\);\s*return;/);
+    // The list is the fallback when the serial target is not on the page (yet).
+    expect(source).toMatch(/if \(createBlocker\) \{\s*(?:\/\/[^\n]*\n\s*)*const target = document\.getElementById\(createBlocker\.targetId\)\s*\?\? \(createBlocker\.fallbackTargetId \? document\.getElementById\(createBlocker\.fallbackTargetId\) : null\);\s*target\?\.scrollIntoView\(\{ block: 'center' \}\);\s*target\?\.focus\(\);\s*return;/);
   });
 
   it('routes customers without invoices back to the customer field', () => {

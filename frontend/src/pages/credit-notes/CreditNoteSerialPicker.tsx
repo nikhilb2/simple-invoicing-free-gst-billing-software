@@ -35,6 +35,9 @@ export function CreditNoteSerialList({ idPrefix, state, rows, picked, error, onT
   const listId = `${idPrefix}-list`;
   const errorId = `${idPrefix}-error`;
   const tickable = rows.filter((row) => row.tickable).length;
+  // The create-note blocker focuses this one, or the list when nothing can be
+  // ticked yet (#1649).
+  const firstTickable = rows.find((row) => row.tickable)?.serialNumber ?? null;
 
   let hint: React.ReactNode = null;
   // A refusal takes the hint's place under the list, as in the mock-ups.
@@ -61,10 +64,13 @@ export function CreditNoteSerialList({ idPrefix, state, rows, picked, error, onT
         </p>
       ) : null}
 
-      {state === 'ready' ? (
+      {state !== 'error' ? (
         <ul
           id={listId}
           className="serial-picker__list credit-serials__list"
+          // Focusable so the create-note blocker has somewhere to land while the
+          // units load, or when none of them can be ticked (#1649).
+          tabIndex={-1}
           aria-describedby={error ? errorId : undefined}
         >
           {rows.map((row) => {
@@ -76,6 +82,7 @@ export function CreditNoteSerialList({ idPrefix, state, rows, picked, error, onT
                 >
                   <input
                     type="checkbox"
+                    id={row.serialNumber === firstTickable ? `${idPrefix}-first` : undefined}
                     checked={isPicked}
                     disabled={!row.tickable}
                     onChange={() => onToggle(row.serialNumber)}

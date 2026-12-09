@@ -10,6 +10,7 @@ describe('creditNoteCreateBlocker (issue 1582)', () => {
     hasAmount: true,
     creditNoteType: 'return' as const,
     direction: 'outward' as const,
+    firstLineIsSerial: false,
   };
 
   it('asks for the customer or supplier first', () => {
@@ -56,6 +57,28 @@ describe('creditNoteCreateBlocker (issue 1582)', () => {
 
   it('asks for a discount amount for discount notes', () => {
     expect(creditNoteCreateBlocker({ ...ready, hasAmount: false, creditNoteType: 'discount' })).toEqual({
+      message: 'Enter how much discount to give.',
+      targetId: 'credit-line-input-0',
+    });
+  });
+
+  it('asks for serial numbers when the first return line is serial (issue 1649)', () => {
+    expect(creditNoteCreateBlocker({ ...ready, hasAmount: false, firstLineIsSerial: true })).toEqual({
+      message: 'Tick the serial numbers coming back.',
+      targetId: 'credit-line-serials-0-first',
+      fallbackTargetId: 'credit-line-serials-0-list',
+    });
+  });
+
+  it('keeps the quantity wording when the first line is not serial', () => {
+    expect(creditNoteCreateBlocker({ ...ready, hasAmount: false, firstLineIsSerial: false })).toEqual({
+      message: 'Enter how many items are coming back.',
+      targetId: 'credit-line-input-0',
+    });
+  });
+
+  it('keeps the discount wording on a discount note', () => {
+    expect(creditNoteCreateBlocker({ ...ready, hasAmount: false, creditNoteType: 'discount', firstLineIsSerial: true })).toEqual({
       message: 'Enter how much discount to give.',
       targetId: 'credit-line-input-0',
     });

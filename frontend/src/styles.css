@@ -11525,6 +11525,13 @@ a.ledger-chip:focus-visible {
   cursor: not-allowed;
 }
 
+/* The create-note button puts the cursor on a serial row (#1649). The
+   checkbox's own ring is faint, so the row gets the focused-field look. */
+.credit-serials .serial-picker__row:has(input:focus) {
+  border-color: rgb(var(--rgb-accent) / 0.55);
+  box-shadow: 0 0 0 4px rgb(var(--rgb-accent) / 0.12);
+}
+
 @media (max-width: 720px) {
   /* The picker's rows stack to one column on a phone; here the checkbox keeps
      its column and the reason goes on a second line under the number. */

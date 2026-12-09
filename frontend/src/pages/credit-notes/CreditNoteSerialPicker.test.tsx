@@ -36,7 +36,7 @@ describe('CreditNoteSerialList (issue 1603)', () => {
     const html = render();
     expect(html).toMatch(/<label class="serial-picker__row is-disabled"><input type="checkbox" disabled=""\/><span class="serial-picker__number">DEMO-IMEI-0003<\/span><span class="serial-picker__meta">Returned on CN-2026-002<\/span>/);
     expect(html).toMatch(/<label class="serial-picker__row is-disabled"><input type="checkbox" disabled=""\/><span class="serial-picker__number">DEMO-IMEI-0006<\/span><span class="serial-picker__meta">Now sold on INV-2026-009<\/span>/);
-    expect(html).toContain('<label class="serial-picker__row"><input type="checkbox"/><span class="serial-picker__number">DEMO-IMEI-0004</span></label>');
+    expect(html).toContain('<label class="serial-picker__row"><input type="checkbox" id="credit-line-serials-0-first"/><span class="serial-picker__number">DEMO-IMEI-0004</span></label>');
   });
 
   it('marks a ticked row and swaps the amber hint for the muted one', () => {
@@ -66,10 +66,28 @@ describe('CreditNoteSerialList (issue 1603)', () => {
 
   it('puts a refusal under the list as an alert the list points at', () => {
     const html = render({ error: 'DEMO-IMEI-0004 can\'t be returned: it was already returned on another note. The list is updated; tick the ones coming back.' });
-    expect(html).toContain('<ul id="credit-line-serials-0-list" class="serial-picker__list credit-serials__list" aria-describedby="credit-line-serials-0-error">');
+    expect(html).toContain('<ul id="credit-line-serials-0-list" class="serial-picker__list credit-serials__list" tabindex="-1" aria-describedby="credit-line-serials-0-error">');
     expect(html).toContain('<p class="field-error credit-serials__error" id="credit-line-serials-0-error" role="alert">DEMO-IMEI-0004 can&#x27;t be returned');
     // The refusal stands in for the hint, so the two never stack.
     expect(html).not.toContain('Tick at least one');
     expect(html).not.toContain('serial-line__message');
+  });
+
+  it('puts the create-note target on the first tickable serial and keeps the list as the fallback (issue 1649)', () => {
+    const html = render();
+    expect(html).toContain('<input type="checkbox" id="credit-line-serials-0-first"/>');
+    expect(html).toContain('<ul id="credit-line-serials-0-list" class="serial-picker__list credit-serials__list" tabindex="-1">');
+  });
+
+  it('leaves only the list target when no serial can be ticked', () => {
+    const html = render({ rows: [rows[0]] });
+    expect(html).not.toContain('credit-line-serials-0-first');
+    expect(html).toContain('<ul id="credit-line-serials-0-list" class="serial-picker__list credit-serials__list" tabindex="-1">');
+  });
+
+  it('keeps the list focusable while the serials load', () => {
+    const html = render({ state: 'loading', rows: [] });
+    expect(html).toContain('Loading serials');
+    expect(html).toContain('<ul id="credit-line-serials-0-list" class="serial-picker__list credit-serials__list" tabindex="-1"></ul>');
   });
 });
