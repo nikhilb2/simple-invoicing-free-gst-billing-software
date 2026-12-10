@@ -571,6 +571,8 @@ export type InvoiceItem = {
   serial_numbers?: string[];
   /** false: billed before serial tracking was on, so an edit takes no serials for it. null: no record. */
   serials_applied?: boolean | null;
+  /** Units active credit notes (not discounts) already took back (#1600). Missing in an older response: 0. */
+  returned_quantity?: number;
 };
 
 export type QuotationDocumentType = 'quotation' | 'proforma';

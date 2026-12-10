@@ -60,6 +60,7 @@ from src.services.invoice_cancellation import cancel_invoice_record
 from src.services.invoice_creation import create_invoice_record
 from src.services import invoice_items_export, invoice_repeat
 from src.services.invoice_processor import InvoiceProcessor, detach_cancelled_credit_notes, invoice_has_credit_notes
+from src.services.credit_note import returned_quantities
 from src.services.delivery_challan import (
     close_challan_after_invoice_restored,
     lock_source_challan,
@@ -116,6 +117,17 @@ def _enrich_items_with_serials(invoices: list[Invoice], db: Session) -> None:
         items = list(inv.items or [])
         for item, codes in zip(items, serials_by_line(items, by_product)):
             setattr(item, "serial_numbers", codes)
+
+
+def _enrich_items_with_returned_quantity(invoices: list[Invoice], db: Session, active_company_id: int) -> None:
+    """Attach returned_quantity to each InvoiceItem: units active credit notes took back (#1600).
+
+    The credit note form caps a return at what is left. One grouped query for the page.
+    """
+    items = [item for inv in invoices for item in (inv.items or [])]
+    returned = returned_quantities(db, [item.id for item in items], active_company_id)
+    for item in items:
+        setattr(item, "returned_quantity", returned[item.id])
 
 
 def _to_invoice_out(
@@ -375,6 +387,7 @@ def list_invoices(
       payment_summaries = build_invoice_payment_summaries(db, invoices)
       _enrich_items_with_product_names(invoices, db, active_company.id)
       _enrich_items_with_serials(invoices, db)
+      _enrich_items_with_returned_quantity(invoices, db, active_company.id)
       items = [_to_invoice_out(invoice, payment_summary=payment_summaries.get(invoice.id)) for invoice in invoices]
 
       visible_page_total = sum((Decimal(str(item.total_amount or 0)) for item in items), Decimal("0"))
@@ -950,6 +963,7 @@ def get_invoice(
         raise HTTPException(status_code=404, detail=f"Invoice {invoice_id} not found")
     _enrich_items_with_product_names([invoice], db, active_company.id)
     _enrich_items_with_serials([invoice], db)
+    _enrich_items_with_returned_quantity([invoice], db, active_company.id)
     summary = build_invoice_payment_summaries(db, [invoice]).get(invoice.id)
     return _to_invoice_out(invoice, payment_summary=summary)
 

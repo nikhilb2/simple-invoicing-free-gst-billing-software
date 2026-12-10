@@ -1381,3 +1381,88 @@ def test_a_two_line_supplier_return_of_the_whole_stock_succeeds(client, db_sessi
     assert len(notes) == 1
     assert [item.quantity for item in notes[0].items] == [3, 2]
     assert _stock(db_session, product_id) == 0
+
+
+# ── What already came back on each line (#1600) ───────────────────────────────
+
+
+def _fan_sale(client, quantity):
+    product = _create_product(client, f"SKU-{uuid4().hex[:8]}", "Table fan")
+    return _sale(client, {"quantity": quantity, "unit_price": 500, "gst_rate": 18}, product_id=product)
+
+
+def _returned(client, invoice):
+    """returned_quantity of the bill's line, read from the single bill and from the list."""
+    single = client.get(f"/api/invoices/{invoice['id']}").json()["items"][0]["returned_quantity"]
+    listed = client.get("/api/invoices/", params={"ledger_id": invoice["ledger_id"], "page_size": 500}).json()
+    [row] = [row for row in listed["items"] if row["id"] == invoice["id"]]
+    assert row["items"][0]["returned_quantity"] == single
+    return single
+
+
+def test_each_line_says_how_many_came_back(client, gst_seller):
+    invoice = _fan_sale(client, 3)
+    assert invoice["items"][0]["returned_quantity"] == 0
+    assert _returned(client, invoice) == 0
+
+    first = _note(client, invoice, quantity=1)
+    assert first.status_code == 201, first.text
+    assert _returned(client, invoice) == 1
+
+    # A discount note lowers the value, the goods stay with the customer.
+    assert _note(client, invoice, note_type="discount", discount_amount_inclusive="100").status_code == 201
+    assert _returned(client, invoice) == 1
+
+    assert _note(client, invoice, quantity=2).status_code == 201
+    assert _returned(client, invoice) == 3
+
+    # A cancelled note gives its units back.
+    assert client.post(f"/api/credit-notes/{first.json()['id']}/cancel").status_code == 200
+    assert _returned(client, invoice) == 2
+
+
+def test_a_discount_covering_the_whole_bill_returns_no_goods(client, gst_seller):
+    invoice = _fan_sale(client, 2)
+    discount = _note(client, invoice, note_type="discount", discount_amount_inclusive=str(invoice["total_amount"]))
+    assert discount.status_code == 201, discount.text
+
+    assert _credit_status(client, invoice) == "fully_credited"
+    assert _returned(client, invoice) == 0
+
+
+def test_returning_more_than_is_left_names_the_item_and_the_bill(client, gst_seller):
+    invoice = _fan_sale(client, 2)
+    assert _note(client, invoice, quantity=2).status_code == 201
+
+    response = _note(client, invoice, quantity=1)
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == (
+        f"Only 0 Table fan left to return on {invoice['invoice_number']} (2 sold, 2 already returned)."
+    )
+
+
+def test_asking_for_more_than_was_sold_names_the_item_and_the_bill(client, gst_seller):
+    invoice = _fan_sale(client, 2)
+
+    response = _note(client, invoice, quantity=3)
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == (
+        f"Only 2 Table fan left to return on {invoice['invoice_number']} (2 sold, 0 already returned)."
+    )
+    assert "item " not in response.json()["detail"]
+
+
+def test_a_partly_returned_line_counts_what_already_came_back(client, gst_seller):
+    invoice = _fan_sale(client, 3)
+    assert _note(client, invoice, quantity=1).status_code == 201
+
+    # Over what was sold (the single-line check) and over what is left (the total check).
+    over_sold = _note(client, invoice, quantity=4)
+    over_left = _note(client, invoice, quantity=3)
+
+    expected = f"Only 2 Table fan left to return on {invoice['invoice_number']} (3 sold, 1 already returned)."
+    assert (over_sold.status_code, over_sold.json()["detail"]) == (400, expected)
+    assert (over_left.status_code, over_left.json()["detail"]) == (400, expected)
+    assert _note(client, invoice, quantity=2).status_code == 201

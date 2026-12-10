@@ -31,7 +31,8 @@ import {
   returnLineQuantity,
   returnPayloadItems,
 } from '../utils/creditNoteSerials';
-import { invoiceCreditStatusMeta } from '../common/invoiceCreditStatus';
+import { fullyReturnedMeta, invoiceCreditStatusMeta } from '../common/invoiceCreditStatus';
+import { isFullyReturned, leftToReturn, soldReturnedText, withLeftDefaults } from '../utils/creditNoteReturns';
 import type {
   CompanyProfile,
   CreditNote,
@@ -533,6 +534,20 @@ export default function CreditNotesPage() {
 
   const selectedInvoiceMap = useMemo(() => new Set(selectedInvoiceIds), [selectedInvoiceIds]);
 
+  // A goods return can't take a bill with nothing left to return (#1600). A bill
+  // ticked for a discount note, or opened from a link, is unticked here.
+  const fullyReturnedIds = useMemo(() => new Set(
+    creditNoteType === 'return' ? filteredInvoices.filter(isFullyReturned).map((invoice) => invoice.id) : [],
+  ), [creditNoteType, filteredInvoices]);
+  const firstPickableInvoiceId = filteredInvoices.find((invoice) => !fullyReturnedIds.has(invoice.id))?.id;
+  useEffect(() => {
+    if (loadingBootstrap || fullyReturnedIds.size === 0) return;
+    setSelectedInvoiceIds((current) => {
+      const next = current.filter((invoiceId) => !fullyReturnedIds.has(invoiceId));
+      return next.length === current.length ? current : next;
+    });
+  }, [fullyReturnedIds, loadingBootstrap]);
+
   const selectedLineItems = useMemo<SelectedLineItem[]>(() => {
     return filteredInvoices
       .filter((invoice) => selectedInvoiceMap.has(invoice.id))
@@ -556,6 +571,12 @@ export default function CreditNotesPage() {
       );
   }, [creditNoteType, direction, filteredInvoices, products, selectedInvoiceMap]);
 
+  // A typed return line starts at what is left of it (#1600); a cleared field stays empty.
+  const returnQuantities = useMemo(
+    () => (creditNoteType === 'return' ? withLeftDefaults(quantities, selectedLineItems) : quantities),
+    [creditNoteType, quantities, selectedLineItems],
+  );
+
   const payloadItems = useMemo(() => {
     if (creditNoteType === 'discount') {
       return selectedLineItems
@@ -575,14 +596,14 @@ export default function CreditNotesPage() {
         quantityKey: line.quantityKey,
         serialLine: line.serialLine,
       })),
-      quantities,
+      returnQuantities,
       serialTicks,
     );
-  }, [creditNoteType, discountAmounts, quantities, selectedLineItems, serialTicks]);
+  }, [creditNoteType, discountAmounts, returnQuantities, selectedLineItems, serialTicks]);
 
   const createBlocker = creditNoteCreateBlocker({
     hasLedger: Boolean(selectedLedgerId),
-    hasAvailableInvoices: filteredInvoices.length > 0,
+    hasAvailableInvoices: filteredInvoices.length > fullyReturnedIds.size,
     hasInvoice: selectedInvoiceIds.length > 0,
     hasLineItems: selectedLineItems.length > 0,
     hasAmount: selectedLineItems.length > 0 && payloadItems.length > 0,
@@ -611,8 +632,8 @@ export default function CreditNotesPage() {
       const billed = billedLineTotals.get(line.quantityKey) ?? line.item.line_total;
       return creditLineError('discount', discountAmounts[line.quantityKey] ?? '', billed, (n) => formatCurrency(n, currencyCode), { maxDecimals: 2 });
     }
-    return creditLineError('quantity', returnLineQuantity(line, quantities, serialTicks), line.item.quantity, String, line.wholeQuantity ? { whole: true } : { maxDecimals: 3 });
-  }, [billedLineTotals, creditNoteType, currencyCode, discountAmounts, quantities, serialTicks]);
+    return creditLineError('quantity', returnLineQuantity(line, returnQuantities, serialTicks), leftToReturn(line.item), String, line.wholeQuantity ? { whole: true } : { maxDecimals: 3 });
+  }, [billedLineTotals, creditNoteType, currencyCode, discountAmounts, returnQuantities, serialTicks]);
 
   const previewTotal = useMemo(() => {
     if (creditNoteType === 'discount') {
@@ -637,9 +658,9 @@ export default function CreditNotesPage() {
       .map((line) => ({
         invoice: line.invoice,
         item: line.item,
-        quantity: Number(returnLineQuantity(line, quantities, serialTicks) || 0),
+        quantity: Number(returnLineQuantity(line, returnQuantities, serialTicks) || 0),
       })));
-  }, [creditNoteType, discountAmounts, lineError, quantities, selectedLineItems, serialTicks]);
+  }, [creditNoteType, discountAmounts, lineError, returnQuantities, selectedLineItems, serialTicks]);
 
   const discountPreviewSplit = useMemo(() => {
     if (creditNoteType !== 'discount') {
@@ -1191,8 +1212,10 @@ export default function CreditNotesPage() {
                   ) : null}
 
                   <div className="stack" style={{ gap: '10px' }}>
-                    {filteredInvoices.map((invoice, invoiceIndex) => {
-                      const creditStatus = invoiceCreditStatusMeta[invoice.credit_status];
+                    {filteredInvoices.map((invoice) => {
+                      // Nothing left to return (#1600): greyed, can't be ticked, its own badge.
+                      const fullyReturned = fullyReturnedIds.has(invoice.id);
+                      const creditStatus = fullyReturned ? fullyReturnedMeta : invoiceCreditStatusMeta[invoice.credit_status];
                       const checked = selectedInvoiceMap.has(invoice.id);
                       return (
                         <label
@@ -1204,12 +1227,14 @@ export default function CreditNotesPage() {
                             border: checked ? '1px solid var(--accent)' : '1px solid var(--border)',
                             borderRadius: '12px',
                             alignItems: 'flex-start',
-                            cursor: 'pointer',
+                            cursor: fullyReturned ? 'not-allowed' : 'pointer',
+                            ...(fullyReturned ? { opacity: 0.6, background: 'var(--bg-soft)' } : {}),
                           }}
                         >
                           <input
                             type="checkbox"
-                            id={invoiceIndex === 0 ? 'credit-note-first-invoice' : undefined}
+                            id={invoice.id === firstPickableInvoiceId ? 'credit-note-first-invoice' : undefined}
+                            disabled={fullyReturned}
                             checked={checked}
                             onChange={() => handleToggleInvoice(invoice.id)}
                             style={{ marginTop: '4px' }}
@@ -1219,6 +1244,9 @@ export default function CreditNotesPage() {
                               <div>
                                 <strong>{invoice.invoice_number || `#${invoice.id}`}</strong>
                                 <p style={{ margin: '4px 0 0', color: 'var(--text-muted)' }}>Date {formatDate(invoice.invoice_date)} • {plural(invoice.items.length, 'item')}</p>
+                                {fullyReturned ? (
+                                  <p style={{ margin: '4px 0 0', color: 'var(--text-muted)', fontSize: '0.8rem' }}>Nothing left to return.</p>
+                                ) : null}
                               </div>
                               <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                                 <span style={{ padding: '4px 10px', borderRadius: '999px', background: creditStatus.background, color: creditStatus.color, fontSize: '0.8rem', fontWeight: 600 }}>
@@ -1270,14 +1298,26 @@ export default function CreditNotesPage() {
                       // The inline error shows on blur and on submit (#1089).
                       const error = lineError(line);
                       const errorShown = Boolean(error && (submitAttempted || lineTouched[line.quantityKey]));
+                      // A goods return shows what came back and caps at what is left (#1600).
+                      const left = leftToReturn(line.item);
+                      const allReturned = creditNoteType === 'return' && left === 0;
 
                       return (
-                      <div key={line.quantityKey} className="credit-line">
+                      <div
+                        key={line.quantityKey}
+                        className="credit-line"
+                        style={allReturned ? { opacity: 0.6, background: 'var(--bg-soft)' } : undefined}
+                      >
                         <div className="credit-line__name">
                           <strong>{line.productName}</strong>
                           <p className="credit-line__meta">
-                            Invoice {line.invoice.invoice_number || `#${line.invoice.id}`} • Qty {line.item.quantity} • GST {line.item.gst_rate}%
+                            Invoice {line.invoice.invoice_number || `#${line.invoice.id}`} • {creditNoteType === 'discount' ? `Qty ${line.item.quantity} • ` : null}GST {line.item.gst_rate}%
                           </p>
+                          {creditNoteType === 'return' ? (
+                            <p className="credit-line__meta">
+                              {soldReturnedText(line.item)}<strong>Left {left}</strong>
+                            </p>
+                          ) : null}
                         </div>
                         <div className="credit-line__total">
                           <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '0.85rem' }}>Line total</p>
@@ -1288,6 +1328,12 @@ export default function CreditNotesPage() {
                             </p>
                           ) : null}
                         </div>
+                        {allReturned ? (
+                          <div>
+                            <span style={{ display: 'block', marginBottom: '4px' }}>Credit qty</span>
+                            <strong>All returned</strong>
+                          </div>
+                        ) : (
                         <label>
                           <span style={{ display: 'block', marginBottom: '4px' }}>
                             {creditNoteType === 'discount' ? 'Discount (incl tax)' : 'Credit qty'}
@@ -1297,7 +1343,7 @@ export default function CreditNotesPage() {
                             className="input"
                             type="number"
                             min={0}
-                            max={creditNoteType === 'discount' ? billedLineTotal : line.item.quantity}
+                            max={creditNoteType === 'discount' ? billedLineTotal : left}
                             step={creditNoteType === 'discount' ? '0.01' : line.wholeQuantity ? '1' : '0.001'}
                             id={`credit-line-input-${lineIndex}`}
                             // A serial line's quantity is the serials ticked below (#1603).
@@ -1305,7 +1351,7 @@ export default function CreditNotesPage() {
                             title={line.serialLine ? 'Credit qty follows the serial numbers you tick' : undefined}
                             value={creditNoteType === 'discount'
                               ? (discountAmounts[line.quantityKey] || '')
-                              : returnLineQuantity(line, quantities, serialTicks)}
+                              : returnLineQuantity(line, returnQuantities, serialTicks)}
                             aria-invalid={errorShown ? 'true' : undefined}
                             aria-describedby={errorShown ? `credit-line-error-${lineIndex}` : undefined}
                             onBlur={() => setLineTouched((current) => ({ ...current, [line.quantityKey]: true }))}
@@ -1326,12 +1372,13 @@ export default function CreditNotesPage() {
                             placeholder="0"
                           />
                         </label>
+                        )}
                         {errorShown && error ? (
                           <p className="field-error credit-line__error" id={`credit-line-error-${lineIndex}`} role="alert">
                             {error}
                           </p>
                         ) : null}
-                        {line.serialLine ? (
+                        {line.serialLine && !allReturned ? (
                           <CreditNoteSerialPicker
                             idPrefix={`credit-line-serials-${lineIndex}`}
                             productId={line.item.product_id}

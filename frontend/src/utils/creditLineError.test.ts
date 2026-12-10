@@ -2,11 +2,13 @@ import { describe, expect, test } from 'vitest';
 import { creditLineError } from './creditLineError.ts';
 
 describe('creditLineError (issue 1089)', () => {
-  test('a quantity above what was sold', () => {
-    expect(creditLineError('quantity', '99', 10)).toBe('You sold 10. Enter 10 or less.');
+  test('a quantity above what is left to return (issue 1600)', () => {
+    expect(creditLineError('quantity', '99', 10)).toBe('Only 10 left to return. Enter 10 or less.');
+    expect(creditLineError('quantity', '3', 2)).toBe('Only 2 left to return. Enter 2 or less.');
+    expect(creditLineError('quantity', '1', 0)).toBe('Only 0 left to return. Enter 0 or less.');
   });
 
-  test('a quantity at and below what was sold, including an empty field', () => {
+  test('a quantity at and below what is left, including an empty field', () => {
     expect(creditLineError('quantity', '10', 10)).toBeNull();
     expect(creditLineError('quantity', '1', 10)).toBeNull();
     expect(creditLineError('quantity', '0', 10)).toBeNull();
@@ -27,7 +29,7 @@ describe('creditLineError (issue 1089)', () => {
   });
 
   test('fractions pass through the limit formatter', () => {
-    expect(creditLineError('quantity', '2.6', 2.5)).toBe('You sold 2.5. Enter 2.5 or less.');
+    expect(creditLineError('quantity', '2.6', 2.5)).toBe('Only 2.5 left to return. Enter 2.5 or less.');
   });
 
   test('a whole-number item refuses a fraction', () => {

@@ -174,6 +174,9 @@ class InvoiceItemOut(BaseModel):
     # billed before "Track serials" was on and takes none on an edit. None: no
     # record, so the product's current setting decides (#1104).
     serials_applied: bool | None = None
+    # Units active credit notes (not discounts) already took back (#1600). Only
+    # the list and the single-invoice read fill it; elsewhere it stays 0.
+    returned_quantity: float = 0
 
     class Config:
         from_attributes = True
