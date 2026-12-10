@@ -17,6 +17,7 @@ from src.models.product import Product
 
 from .builders import (
     _build_pdf_payment_details_html,
+    terms_flow_after_signature,
     _e,
     _pdf_display_quantity,
     _pdf_display_unit,
@@ -163,6 +164,9 @@ def _css(accent: str, tint: str, rule: str) -> str:
   .pay-qr__hint {{ font-size: 8px; color: #6b7280; line-height: 1.35; }}
   .terms {{ margin-top: 12px; border-top: 1px solid #e5e7eb; padding-top: 8px; }}
   .terms .i {{ font-size: 9px; color: #4b5563; line-height: 1.6; overflow-wrap: anywhere; }}
+  /* The heading must not be the last thing on a page, with all the terms it
+     introduces on the next one (#1418). */
+  .terms--flow .eyebrow {{ break-after: avoid; page-break-after: avoid; }}
   .totals {{ background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; padding: 11px 14px; }}
   .totals .row {{ display: flex; justify-content: space-between; font-size: 9.5px; color: #4b5563; padding: 1.5px 0; }}
   .totals .row b {{ color: #1f2937; font-weight: 600; white-space: nowrap; margin-left: 8px; }}
@@ -368,11 +372,21 @@ def build_modern_invoice_html(
         f'<p class="eyebrow" style="margin-bottom: 5px;">Payment details</p>{payment}' if payment else ""
     )
     terms = terms_lines(invoice)
+    # Very long terms flow after the footer instead of growing its left column,
+    # so payment details, totals and signature stay on page 1 (#1418).
+    terms_flow_html = ""
+    if terms_flow_after_signature(terms):
+        terms_flow_html = (
+            '<div class="terms terms--flow"><p class="eyebrow">Terms &amp; Conditions</p>'
+            + "".join(f'<div class="i">{_e(line)}</div>' for line in terms)
+            + "</div>"
+        )
     terms_html = (
         '<div class="terms"><p class="eyebrow">Terms &amp; Conditions</p>'
         + "".join(f'<div class="i">{_e(line)}</div>' for line in terms)
         + "</div>"
-        if terms else ""
+        if terms and not terms_flow_html
+        else ""
     )
     if not payment_html and terms_html:
         terms_html = terms_html.replace('class="terms"', 'class="terms" style="margin-top: 0; border-top: 0; padding-top: 0;"', 1)
@@ -417,6 +431,7 @@ def build_modern_invoice_html(
   {items_table}
   {hsn_section}
   {footer}
+  {terms_flow_html}
 </div>
 </body>
 </html>"""

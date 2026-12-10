@@ -2,10 +2,12 @@ import calendar
 import csv
 import logging
 import re
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from io import BytesIO, StringIO
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
@@ -19,6 +21,7 @@ from src.api.deps import get_active_company, get_current_user, require_company_r
 from src.api.pagination import MAX_PAGE
 from src.api.search import contains_pattern
 from src.core.analytics import distinct_id_for, track
+from src.core.csv_safety import csv_text
 from src.db.session import get_db
 from src.models.buyer import Buyer as Ledger
 from src.models.company import CompanyProfile
@@ -49,7 +52,8 @@ from src.services.pdf_templates.builders import _e, _fmt_rate
 from src.services.share_documents import get_ledger as get_shared_ledger, render_statement_pdf
 from src.services.gst_tax_service import b2cl_limit, gstr1_section, india_now, invoice_filing_pos, is_b2cl_invoice, is_interstate_pos, needs_place_of_supply
 from src.services.uqc import hsn_uqc
-from src.core.validation import GSTIN_REGEX, GSTR1_DOCUMENT_NUMBER_RULE, HSN_SAC_REGEX, is_gst_rate_slab, is_gstr1_document_number, is_known_hsn_sac
+from src.core.currency import format_inr
+from src.core.validation import GSTIN_REGEX, GST_STATE_NAMES, GSTR1_DOCUMENT_NUMBER_RULE, HSN_SAC_REGEX, is_gst_rate_slab, is_gstr1_document_number, is_known_hsn_sac
 from src.services.company_access import company_scope, legacy_default_company
 
 logger = logging.getLogger(__name__)
@@ -369,7 +373,11 @@ def _build_day_book_data(
         voucher_type=invoice.voucher_type.title(),
         reference_number=invoice.invoice_number,
         ledger_name=invoice.ledger_name or "Unknown ledger",
-        particulars=f"{invoice.voucher_type.title()} Invoice #{invoice.id}",
+        # The bill's own number, not the database id: the id also counts other
+        # companies' bills, cancelled ones and purchases, so it meant nothing
+        # to the owner ("Sales Invoice #117" while the bill was INV-2026-004).
+        # A bill without a number (drafts, old rows) falls back to the id (#1249).
+        particulars=f"{invoice.voucher_type.title()} Invoice {invoice.invoice_number or f'#{invoice.id}'}",
         debit=float(invoice.total_amount) if invoice.voucher_type == "sales" else 0.0,
         credit=float(invoice.total_amount) if invoice.voucher_type == "purchase" else 0.0,
       ))
@@ -387,7 +395,8 @@ def _build_day_book_data(
         voucher_type=_format_voucher_label(payment.voucher_type),
         reference_number=payment.payment_number,
         ledger_name=ledger_name,
-        particulars=f"{_format_voucher_label(payment.voucher_type)} #{payment.id}" + (f" ({payment.mode})" if payment.mode else ""),
+        # The payment's own number when it has one, the id only as a fallback (#1249).
+        particulars=f"{_format_voucher_label(payment.voucher_type)} {payment.payment_number or f'#{payment.id}'}" + (f" ({payment.mode})" if payment.mode else ""),
         debit=debit,
         credit=credit,
         account_display_name=payment.account.display_name if payment.account else None,
@@ -639,9 +648,9 @@ def _build_tax_liability(entries: list[TaxLedgerEntry]) -> TaxLiability:
     """What actually has to be paid, after input credit is set off.
 
     Output tax is what sales collected and input credit what purchases paid,
-    each net of its own credit notes. A head whose net runs backwards crosses
-    over: an output reversal beyond the output itself becomes credit, and an
-    input reversal beyond the input becomes liability.
+    each net of its own credit notes. A sales credit note beyond a head's
+    output leaves that output negative: it stays visible but is not input
+    credit. An input reversal beyond the input becomes liability.
 
     Set-off follows s.49(5), 49A, 49B and r.88A and is done by
     `compute_setoff`: IGST credit pays IGST first, then CGST or SGST in
@@ -949,10 +958,10 @@ def download_day_book_csv(
     for entry in day_book_data.entries:
       writer.writerow([
         entry.date.date().isoformat(),
-        entry.voucher_type,
-        entry.reference_number or "",
-        entry.ledger_name,
-        entry.particulars,
+        csv_text(entry.voucher_type),
+        csv_text(entry.reference_number),
+        csv_text(entry.ledger_name),
+        csv_text(entry.particulars),
         f"{entry.debit:.2f}" if entry.debit > 0 else "",
         f"{entry.credit:.2f}" if entry.credit > 0 else "",
       ])
@@ -970,6 +979,50 @@ def download_day_book_csv(
     )
 
 
+def _tax_ledger_csv(entries: list[TaxLedgerEntry]) -> str:
+    """Tax ledger CSV. Existing columns stay in order; Direction is appended."""
+    csv_buffer = StringIO(newline="")
+    writer = csv.writer(csv_buffer)
+    writer.writerow([
+        "Date", "Voucher Number", "Voucher Type", "Party Name", "GSTIN",
+        "Taxable Value", "CGST", "SGST", "IGST", "CESS", "Total Amount", "Direction",
+    ])
+    for entry in entries:
+        total_amount = (
+            entry.taxable_amount
+            + entry.debit_cgst + entry.debit_sgst + entry.debit_igst
+            + entry.credit_cgst + entry.credit_sgst + entry.credit_igst
+        )
+        writer.writerow([
+            entry.date.date().isoformat(),
+            csv_text(entry.reference_number),
+            csv_text(entry.voucher_type),
+            csv_text(entry.ledger_name),
+            csv_text(entry.ledger_gst),
+            f"{entry.taxable_amount:.2f}",
+            f"{entry.debit_cgst + entry.credit_cgst:.2f}",
+            f"{entry.debit_sgst + entry.credit_sgst:.2f}",
+            f"{entry.debit_igst + entry.credit_igst:.2f}",
+            "0.00",
+            f"{total_amount:.2f}",
+            _tax_ledger_direction(entry.source_voucher_type, entry.entry_type),
+        ])
+    return csv_buffer.getvalue()
+
+
+def _note_voucher_type(source_voucher_type: str) -> str:
+    """A note against a sale reduces output tax. A note against a purchase reduces input tax."""
+    return "Credit Note" if source_voucher_type == "sales" else "Debit Note"
+
+
+def _tax_ledger_direction(source_voucher_type: str, entry_type: str) -> str:
+    """Debit is output tax (or a purchase note that reverses input). Credit is the other way."""
+    on_debit = source_voucher_type == "sales"
+    if entry_type == "credit_note":
+        on_debit = not on_debit
+    return "Debit" if on_debit else "Credit"
+
+
 @router.get("/tax-ledger", response_model=TaxLedgerOut, include_in_schema=False)
 @router.get("/tax-ledger/", response_model=TaxLedgerOut)
 def get_tax_ledger(
@@ -977,6 +1030,8 @@ def get_tax_ledger(
     to_date: date | None = Query(None),
     voucher_type: str | None = Query(None, pattern="^(sales|purchase)$"),
     gst_rate: float | None = Query(None, ge=0, allow_inf_nan=False),
+    page: Annotated[int | None, Query(ge=1, le=MAX_PAGE, description="Page of entries; omit page and page_size for all.")] = None,
+    page_size: Annotated[int | None, Query(ge=1, le=500, description="Entries per page (default 50).")] = None,
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
@@ -1155,12 +1210,12 @@ def get_tax_ledger(
             entry_id=row.entry_id,
             entry_type="credit_note",
             date=row.entry_date,
-            voucher_type="Credit Note",
+            voucher_type=_note_voucher_type(row.source_voucher_type),
             source_voucher_type=row.source_voucher_type,
             reference_number=row.reference_number or f"CN-{row.entry_id}",
             ledger_name=row.ledger_name or "Unknown ledger",
             ledger_gst=row.ledger_gst,
-            particulars=f"Credit Note against {row.source_voucher_type.title()} Invoice",
+            particulars=f"{_note_voucher_type(row.source_voucher_type)} against {row.source_voucher_type.title()} Invoice",
             gst_rate=float(row.gst_rate or 0),
             taxable_amount=float(row.taxable_amount or 0),
             debit_taxable=0.0 if source_is_sales else float(row.taxable_amount or 0),
@@ -1177,16 +1232,33 @@ def get_tax_ledger(
 
     entries.sort(key=lambda entry: (*_entry_order(entry), entry.entry_id, entry.gst_rate))
 
+    # Totals and liability always cover every entry; only the rows are paged.
+    totals = _build_tax_ledger_totals(entries)
+    liability = _build_tax_liability(entries)
+    paging: dict = {}
+    if page is not None or page_size is not None:
+        size = page_size or 50
+        current = page or 1
+        total_entries = len(entries)
+        paging = {
+            "page": current,
+            "page_size": size,
+            "total": total_entries,
+            "total_pages": (total_entries + size - 1) // size if total_entries > 0 else 1,
+        }
+        entries = entries[(current - 1) * size: current * size]
+
     return TaxLedgerOut(
         from_date=from_date,
         to_date=to_date,
         voucher_type=voucher_type,
         gst_rate=gst_rate,
         entries=entries,
-        totals=_build_tax_ledger_totals(entries),
-        liability=_build_tax_liability(entries),
+        totals=totals,
+        liability=liability,
         fy_label=fy_label,
         financial_year_id=financial_year_id,
+        **paging,
     )
 
 
@@ -1552,9 +1624,9 @@ def download_ledger_statement_csv(
         balance += Decimal(str(entry.debit)) - Decimal(str(entry.credit))
         writer.writerow([
             entry.date.date().isoformat(),
-            entry.voucher_type,
-            entry.reference_number or "",
-            entry.particulars,
+            csv_text(entry.voucher_type),
+            csv_text(entry.reference_number),
+            csv_text(entry.particulars),
             f"{entry.debit:.2f}" if entry.debit > 0 else "",
             f"{entry.credit:.2f}" if entry.credit > 0 else "",
             *_statement_balance_cells(balance),
@@ -1712,31 +1784,7 @@ def download_tax_ledger_csv(
 
     result = _build_full_tax_ledger(db, from_date, to_date, voucher_type, gst_rate, company_id)
 
-    csv_buffer = StringIO(newline="")
-    writer = csv.writer(csv_buffer)
-    writer.writerow([
-        "Date", "Voucher Number", "Voucher Type", "Party Name", "GSTIN",
-        "Taxable Value", "CGST", "SGST", "IGST", "CESS", "Total Amount",
-    ])
-
-    for entry in result.entries:
-        total_amount = entry.taxable_amount + entry.debit_cgst + entry.debit_sgst + entry.debit_igst + \
-            entry.credit_cgst + entry.credit_sgst + entry.credit_igst
-        writer.writerow([
-            entry.date.date().isoformat(),
-            entry.reference_number,
-            entry.voucher_type,
-            entry.ledger_name,
-            entry.ledger_gst or "",
-            f"{entry.taxable_amount:.2f}",
-            f"{entry.debit_cgst + entry.credit_cgst:.2f}",
-            f"{entry.debit_sgst + entry.credit_sgst:.2f}",
-            f"{entry.debit_igst + entry.credit_igst:.2f}",
-            "0.00",
-            f"{total_amount:.2f}",
-        ])
-
-    csv_bytes = csv_buffer.getvalue().encode("utf-8-sig")
+    csv_bytes = _tax_ledger_csv(result.entries).encode("utf-8-sig")
     filename = f"tax_ledger_{from_date}_{to_date}.csv"
 
     return StreamingResponse(
@@ -1915,12 +1963,12 @@ def _build_full_tax_ledger(
             entry_id=row.entry_id,
             entry_type="credit_note",
             date=row.entry_date,
-            voucher_type="Credit Note",
+            voucher_type=_note_voucher_type(row.source_voucher_type),
             source_voucher_type=row.source_voucher_type,
             reference_number=row.reference_number or f"CN-{row.entry_id}",
             ledger_name=row.ledger_name or "Unknown ledger",
             ledger_gst=row.ledger_gst,
-            particulars=f"Credit Note against {row.source_voucher_type.title()} Invoice",
+            particulars=f"{_note_voucher_type(row.source_voucher_type)} against {row.source_voucher_type.title()} Invoice",
             gst_rate=float(row.gst_rate or 0),
             taxable_amount=float(row.taxable_amount or 0),
             debit_taxable=0.0 if source_is_sales else float(row.taxable_amount or 0),
@@ -1952,7 +2000,7 @@ _A5_PLAIN_REPORT_CSS = """
     th, td { padding: 3px 2px; font-size: 7px; }
     td { white-space: nowrap; }
 """
-# The party name wraps; the nine columns do not fit on A5 otherwise.
+# The party name wraps; the eleven columns do not fit on A5 otherwise.
 _A5_TAX_LEDGER_CSS = """
     .party { white-space: normal; }
 """
@@ -1982,6 +2030,8 @@ def _build_tax_ledger_pdf_html(
         <tr>
             <td>{entry.date.date().isoformat()}</td>
             <td>{_e(entry.reference_number)}</td>
+            <td>{_e(entry.voucher_type)}</td>
+            <td>{_e(_tax_ledger_direction(entry.source_voucher_type, entry.entry_type))}</td>
             <td class="party">{_e(entry.ledger_name)}</td>
             <td>{_e(entry.ledger_gst or '')}</td>
             <td>{_fmt_rate(entry.gst_rate)}%</td>
@@ -1992,6 +2042,10 @@ def _build_tax_ledger_pdf_html(
         </tr>"""
 
     a5_style = f"<style>{_A5_PLAIN_REPORT_CSS}{_A5_TAX_LEDGER_CSS}</style>" if paper == "a5" else ""
+    a4_style = """
+    @page { size: A4 landscape; margin: 12mm; }
+    body { margin: 0; }
+    """ if paper == "a4" else ""
 
     return f"""<!DOCTYPE html>
 <html><head><meta charset="utf-8">
@@ -2005,6 +2059,7 @@ def _build_tax_ledger_pdf_html(
     th {{ background: #f5f5f5; text-align: left; }}
     .totals {{ margin-top: 16px; }}
     .totals table {{ width: 60%; }}
+    {a4_style}
 </style>
 {a5_style}</head><body>
 <h1>Tax Ledger</h1>
@@ -2014,7 +2069,7 @@ def _build_tax_ledger_pdf_html(
 </p>
 <table>
     <thead><tr>
-        <th>Date</th><th>Voucher No.</th><th>Party</th><th>GSTIN</th>
+        <th>Date</th><th>Voucher No.</th><th>Type</th><th>Direction</th><th>Party</th><th>GSTIN</th>
         <th>Rate</th><th>Taxable</th><th>CGST</th><th>SGST</th><th>IGST</th>
     </tr></thead>
     <tbody>{rows_html}</tbody>
@@ -2055,20 +2110,46 @@ def _derive_place_of_supply(company_gst: str | None) -> str:
 HSN_DESC_LIMIT = 30
 
 
+def _gstr1_period_type(from_date: date, to_date: date) -> str:
+    """Return 'month', 'quarter', or 'custom' for GSTR-1 analytics events."""
+    month_ends = to_date == to_date.replace(day=calendar.monthrange(to_date.year, to_date.month)[1])
+    if from_date.day == 1 and month_ends and from_date.year == to_date.year:
+        if from_date.month == to_date.month:
+            return "month"
+        if from_date.month in (1, 4, 7, 10) and to_date.month == from_date.month + 2:
+            return "quarter"
+    return "custom"
+
+
 def _gstr1_period_error(from_date: date, to_date: date) -> str | None:
     """Why a date range cannot be one GSTR-1 file, or None if it can."""
     # A return covers one month, or one quarter under QRMP. Anything else would
     # file the whole range under a single return period.
-    month_ends = to_date == to_date.replace(day=calendar.monthrange(to_date.year, to_date.month)[1])
-    if from_date.day == 1 and month_ends and from_date.year == to_date.year:
-        if from_date.month == to_date.month:
-            return None
-        if from_date.month in (1, 4, 7, 10) and to_date.month == from_date.month + 2:
-            return None
+    if _gstr1_period_type(from_date, to_date) != "custom":
+        return None
     return (
         f"{from_date} to {to_date} is not a return period. "
         "A GSTR-1 file covers one whole month, or one whole quarter if you file quarterly."
     )
+
+
+def _active_credit_note_numbers_by_invoice(db: Session, invoice_ids: list[int]) -> dict[int, list[str]]:
+    """Numbers of the active credit notes against each invoice (`CN-<id>` when unnumbered)."""
+    if not invoice_ids:
+        return {}
+    rows = (
+        db.query(CreditNoteItem.invoice_id, CreditNote.id, CreditNote.credit_note_number)
+        .join(CreditNote, CreditNote.id == CreditNoteItem.credit_note_id)
+        .filter(CreditNoteItem.invoice_id.in_(invoice_ids))
+        .filter(CreditNote.status == "active")
+        .distinct()
+        .order_by(CreditNote.id)
+        .all()
+    )
+    numbers: dict[int, list[str]] = {}
+    for invoice_id, note_id, number in rows:
+        numbers.setdefault(invoice_id, []).append(number or f"CN-{note_id}")
+    return numbers
 
 
 def _gstr1_credit_notes(
@@ -2274,29 +2355,51 @@ def _buyer_gstin_filing_error(gstin: str | None) -> str | None:
     )
 
 
-def _note_filing_errors(cn: CreditNote, invoices_by_id: dict[int, Invoice], company_pos: str) -> list[tuple[str, str]]:
-    """What stops an outward credit note being filed, as (field, message)."""
-    errors: list[tuple[str, str]] = []
+def _note_item_name(item: CreditNoteItem, product_names: dict[int, str] | None = None) -> str:
+    """Display name for a credit note line, matching how invoice rows name items."""
+    pid = item.product_id or (item.invoice_item.product_id if item.invoice_item else None)
+    desc = (item.invoice_item.description if item.invoice_item else None) or ""
+    product_name = (product_names or {}).get(pid, "").strip() if pid is not None else ""
+    return product_name or desc.strip() or "an unnamed item"
+
+
+def _note_filing_errors(
+    cn: CreditNote,
+    invoices_by_id: dict[int, Invoice],
+    company_pos: str,
+    product_names: dict[int, str] | None = None,
+    bill_lines_missing_hsn: Collection[int] = (),
+) -> list[tuple[str, str, str | None]]:
+    """What stops an outward credit note being filed, as (field, message, code).
+
+    A line whose missing HSN is already reported on its bill line (an id in
+    `bill_lines_missing_hsn`) gets the code `credit_note_missing_hsn` (#1670).
+    """
+    errors: list[tuple[str, str, str | None]] = []
     cn_num = cn.credit_note_number or f"CN-{cn.id}"
     if not is_gstr1_document_number(cn_num):
-        errors.append(("Credit Note Number", f"GSTR-1 needs a number of {GSTR1_DOCUMENT_NUMBER_RULE}"))
+        errors.append(("Credit Note Number", f"GSTR-1 needs a number of {GSTR1_DOCUMENT_NUMBER_RULE}", None))
 
     # Only its number reaches the file, so nothing else on it can block one.
     if _is_zero_value_note(cn) or _note_deadline_warnings(cn, invoices_by_id):
         return errors
 
     for item in cn.items:
+        item_name = _note_item_name(item, product_names)
         hsn_error = _validate_hsn(_note_item_hsn(item))
         if hsn_error:
+            on_bill = hsn_error == "Missing HSN" and item.invoice_item_id in bill_lines_missing_hsn
             errors.append((
-                f"HSN (item #{item.id})",
+                f"HSN ({item_name})",
                 f"{hsn_error}, which Table 12 needs. {_note_line_fix(cn_num, item, invoices_by_id, 'correct the HSN')}",
+                "credit_note_missing_hsn" if on_bill else None,
             ))
         if not is_gst_rate_slab(item.gst_rate):
             errors.append((
-                f"GST Rate (item #{item.id})",
+                f"GST Rate ({item_name})",
                 f"{float(item.gst_rate or 0):g}% is not a GST rate. "
                 f"{_note_line_fix(cn_num, item, invoices_by_id, 'correct the rate')}",
+                None,
             ))
 
     originals = {item.invoice_id: invoices_by_id.get(item.invoice_id) for item in cn.items if item.invoice_id}
@@ -2310,6 +2413,7 @@ def _note_filing_errors(cn: CreditNote, invoices_by_id: dict[int, Invoice], comp
                 f"Cancel credit note {cn_num}, correct the customer's GSTIN on the ledger, "
                 "save the original invoice again, then raise the note again with the same date "
                 "(it takes a new number)",
+                None,
             ))
 
     without_state = [inv for inv in originals.values() if inv and needs_place_of_supply(inv)]
@@ -2319,6 +2423,7 @@ def _note_filing_errors(cn: CreditNote, invoices_by_id: dict[int, Invoice], comp
             f"Invoice {without_state[0].invoice_number} has no place of supply, and its buyer's GSTIN starts "
             "with a code that isn't a state. Cancel this note, edit the invoice to choose one, and raise the "
             "note again with the same date",
+            None,
         ))
         return errors
 
@@ -2327,7 +2432,7 @@ def _note_filing_errors(cn: CreditNote, invoices_by_id: dict[int, Invoice], comp
         float(cn.igst_amount or 0), float(cn.cgst_amount or 0), float(cn.sgst_amount or 0), pos, company_pos,
     )
     if heads_error:
-        errors.append(("Place of Supply", heads_error))
+        errors.append(("Place of Supply", heads_error, None))
     return errors
 
 
@@ -2596,24 +2701,75 @@ def _hsn_section(
     return {"data": rows_of(merged)}
 
 
-def _negative_row_warnings(b2cs_rows: list[dict], hsn_section: dict[str, list[dict]]) -> list[Gstr1ValidationError]:
+def _join_prose(items: list[str]) -> str:
+    if len(items) == 1:
+        return items[0]
+    if len(items) == 2:
+        return f"{items[0]} and {items[1]}"
+    return f"{', '.join(items[:-1])} and {items[-1]}"
+
+
+def _format_return_period(from_date: date, to_date: date) -> str:
+    from_month = calendar.month_name[from_date.month]
+    to_month = calendar.month_name[to_date.month]
+    if from_date.year == to_date.year and from_date.month == to_date.month:
+        return f"{from_month} {from_date.year}"
+    if from_date.year == to_date.year:
+        return f"{from_month} to {to_month} {to_date.year}"
+    return f"{from_month} {from_date.year} to {to_month} {to_date.year}"
+
+
+def _negative_fields(row: dict, fields: tuple[tuple[str, str, bool], ...]) -> list[str]:
+    parts: list[str] = []
+    for key, label, is_money in fields:
+        value = row[key]
+        if value < 0:
+            formatted = format_inr(value) if is_money else f"{value:g}"
+            parts.append(f"{label} ({formatted})")
+    return parts
+
+
+def _negative_row_warnings(
+    b2cs_rows: list[dict],
+    hsn_section: dict[str, list[dict]],
+    from_date: date,
+    to_date: date,
+) -> list[Gstr1ValidationError]:
     """A warning for each row in the file that a period's credit notes took below zero."""
-    advice = "Credit notes outweigh this period's sales there, and the portal may refuse a negative row. Check it before filing."
+    period = _format_return_period(from_date, to_date)
+    b2cs_fields = (
+        ("txval", "taxable value", True),
+        ("iamt", "IGST", True),
+        ("camt", "CGST", True),
+        ("samt", "SGST", True),
+    )
+    hsn_fields = (
+        ("qty", "quantity", False),
+        *b2cs_fields,
+    )
     warnings: list[Gstr1ValidationError] = []
     for row in b2cs_rows:
-        if min(row["txval"], row["iamt"], row["camt"], row["samt"]) < 0:
+        negatives = _negative_fields(row, b2cs_fields)
+        if negatives:
+            code = str(row["pos"])
+            state_name = GST_STATE_NAMES.get(code)
+            state_label = f"state {code} ({state_name})" if state_name else f"state {code}"
             warnings.append(Gstr1ValidationError(
                 invoice_number="", field="B2CS", severity="warning",
-                message=f"The row for state {row['pos']} at {row['rt']:g}% is negative (taxable {row['txval']:.2f}). {advice}",
+                message=(
+                    f"The {state_label} row at {row['rt']:g}% has negative {_join_prose(negatives)}. "
+                    f"Check the credit notes for this state in {period}. The portal may refuse a negative row."
+                ),
             ))
     for rows in hsn_section.values():
         for row in rows:
-            if min(row["qty"], row["txval"], row["iamt"], row["camt"], row["samt"]) < 0:
+            negatives = _negative_fields(row, hsn_fields)
+            if negatives:
                 warnings.append(Gstr1ValidationError(
                     invoice_number="", field="HSN summary", severity="warning",
                     message=(
-                        f"The row for HSN {row['hsn_sc']} at {row['rt']:g}% is negative "
-                        f"(quantity {row['qty']:g}, taxable {row['txval']:.2f}). {advice}"
+                        f"The HSN {row['hsn_sc']} row at {row['rt']:g}% has negative {_join_prose(negatives)}. "
+                        f"Check the credit notes for this HSN in {period}. The portal may refuse a negative row."
                     ),
                 ))
     return warnings
@@ -2632,14 +2788,53 @@ def _zero_rate_sales(sales: list[Invoice]) -> tuple[int, float]:
 
 
 def _company_gstin_error(company_gstin: str | None) -> str | None:
-    """The company-level prerequisite shared by validation and JSON export."""
+    """The company-level prerequisite shared by validation and the JSON and CSV exports.
+
+    The app shows these with an "Open company settings" link (#1103), so they say
+    what is wrong, not where to fix it.
+    """
     if not company_gstin or not company_gstin.strip():
-        return "Company GSTIN is required to generate GSTR-1 export. Please set your company GSTIN in Settings."
+        return "Your company GSTIN is missing. GSTR-1 needs it to work out your state."
     if not GSTIN_REGEX.fullmatch(company_gstin.strip().upper()):
-        return f"Company GSTIN '{company_gstin}' is invalid. Please set a valid 15-character GSTIN in Settings."
+        return f"Your company GSTIN '{company_gstin}' is not valid. A GSTIN has 15 characters."
     if _derive_place_of_supply(company_gstin) == "00":
-        return "Cannot determine Place of Supply from company GSTIN. Please set a valid company GSTIN in Settings."
+        return "We can't tell your state from your company GSTIN. Check its first two digits."
     return None
+
+
+def _raise_for_company_gstin(company_gstin: str | None) -> None:
+    """Refuse an export the company GSTIN can't support, with a code the app reads, not text."""
+    company_error = _company_gstin_error(company_gstin)
+    if company_error:
+        raise HTTPException(status_code=400, detail={"code": "company_gstin", "message": company_error})
+
+
+def _gstr1_product_names(
+    db: Session,
+    invoices: list[Invoice],
+    credit_notes: list[CreditNote] = (),
+) -> dict[int, str]:
+    """Look up product names once for invoice and credit-note lines in a GSTR-1 period."""
+    product_ids = {
+        item.product_id
+        for inv in invoices
+        if inv.voucher_type == "sales"
+        for item in inv.items
+        if item.product_id is not None
+    }
+    product_ids.update(
+        pid
+        for cn in credit_notes
+        for item in cn.items
+        for pid in (item.product_id or (item.invoice_item.product_id if item.invoice_item else None),)
+        if pid is not None
+    )
+    if not product_ids:
+        return {}
+    return {
+        product_id: (name or "").strip()
+        for product_id, name in db.query(Product.id, Product.name).filter(Product.id.in_(product_ids)).all()
+    }
 
 
 def _validate_gstr1_export(
@@ -2659,6 +2854,8 @@ def _validate_gstr1_export(
     if company_error:
         errors.append(company_error)
     company_pos = _derive_place_of_supply(company_gstin)
+    product_names = _gstr1_product_names(db, invoices)
+    missing_hsn_by_product: dict[int, tuple[str, list[str]]] = {}
 
     # Check each invoice
     seen_numbers: set[str] = set()
@@ -2690,27 +2887,52 @@ def _validate_gstr1_export(
         # Check for HSN codes. A malformed code is as fatal as a missing one —
         # the portal drops the whole HSN summary over a single bad row.
         missing_hsn = [item for item in inv.items if not item.hsn_sac or not item.hsn_sac.strip()]
-        if missing_hsn:
-            item_ids = ", ".join(str(item.id) for item in missing_hsn)
-            errors.append(f"Invoice {inv_num}: Missing HSN/SAC code for item(s) #{item_ids}.")
+        for item in missing_hsn:
+            product_id = item.product_id if item.product_id is not None else -item.id
+            product_name = product_names.get(item.product_id, "").strip() or "an unnamed item"
+            if product_id not in missing_hsn_by_product:
+                missing_hsn_by_product[product_id] = (product_name, [])
+            bills = missing_hsn_by_product[product_id][1]
+            if inv_num not in bills:
+                bills.append(inv_num)
         for item in inv.items:
+            product_name = product_names.get(item.product_id, "").strip() or "an unnamed item"
             hsn = (item.hsn_sac or "").strip()
             if hsn and not HSN_SAC_REGEX.fullmatch(hsn):
                 errors.append(
-                    f"Invoice {inv_num}: HSN/SAC '{hsn}' on item #{item.id} is not a valid "
+                    f"Invoice {inv_num}: HSN/SAC '{hsn}' on {product_name} is not a valid "
                     f"4, 6 or 8 digit code."
                 )
             if not is_gst_rate_slab(item.gst_rate):
                 errors.append(
-                    f"Invoice {inv_num}: {float(item.gst_rate or 0):g}% on item #{item.id} is not a GST rate."
+                    f"Invoice {inv_num}: {float(item.gst_rate or 0):g}% on {product_name} is not a GST rate."
                 )
 
         for _, message in _invoice_filing_errors(inv, company_gstin, company_pos):
             errors.append(f"Invoice {inv_num}: {message}.")
 
+    if missing_hsn_by_product:
+        listed_products = []
+        products = list(missing_hsn_by_product.values())
+        for product_name, bills in products[:5]:
+            listed_bills = bills[:3]
+            bill_text = ", ".join(listed_bills)
+            if len(bills) > 3:
+                bill_text += f" and {len(bills) - 3} more"
+            listed_products.append(f"{product_name} ({bill_text})")
+        remaining = len(products) - 5
+        if remaining == 1:
+            listed_products.append("and 1 more item")
+        elif remaining > 1:
+            listed_products.append(f"and {remaining} more items")
+        errors.append(
+            "Add the HSN/SAC code to these items: " + ", ".join(listed_products)
+            + ". Save the code on the product in Products & Stock, then open each bill and save it again."
+        )
+
     for cn in credit_notes:
         cn_num = cn.credit_note_number or f"CN-{cn.id}"
-        for _, message in _note_filing_errors(cn, invoices_by_id or {}, company_pos):
+        for _, message, _ in _note_filing_errors(cn, invoices_by_id or {}, company_pos):
             errors.append(f"Credit note {cn_num}: {message}.")
 
     return errors
@@ -2780,10 +3002,17 @@ def gstr1_validate(
     # GSTR-1 reports outward supplies only. Purchase invoices are reported
     # through the inward-supply workflow and must not block this filing.
     invoices = [inv for inv in invoices if inv.voucher_type == "sales"]
+    product_names = _gstr1_product_names(db, invoices)
     errors: list[Gstr1ValidationError] = []
     seen_numbers: dict[str, list[int]] = {}
     company_gstin = active_company.gst if active_company else None
     company_pos = _derive_place_of_supply(company_gstin)
+    # A bill with an active credit note cannot be saved again (#1670), so the
+    # missing-HSN rows carry the note numbers. One lookup for the whole period.
+    credit_notes_by_invoice = _active_credit_note_numbers_by_invoice(db, [inv.id for inv in invoices])
+    # Bill lines with a missing-HSN row here. A credit note line on one of them
+    # is the same problem; a line on a bill from another period is not (#1670).
+    bill_lines_missing_hsn: set[int] = set()
 
     # Not about any one document, so it has no number to show against it.
     company_error = _company_gstin_error(company_gstin)
@@ -2835,20 +3064,28 @@ def gstr1_validate(
 
         # HSN checks
         for item in inv.items:
+            product_name = product_names.get(item.product_id, "").strip() or (item.description or "").strip() or "an unnamed item"
             hsn_err = _validate_hsn(item.hsn_sac)
             if hsn_err:
+                is_missing_hsn = hsn_err == "Missing HSN"
                 errors.append(Gstr1ValidationError(
                     invoice_number=inv_num,
-                    field=f"HSN (item #{item.id})",
+                    field=f"HSN ({product_name})",
                     message=hsn_err,
                     severity="error",
+                    product_id=item.product_id if is_missing_hsn else None,
+                    item_name=product_name if is_missing_hsn else None,
+                    code="missing_hsn" if is_missing_hsn else None,
+                    credit_note_numbers=(credit_notes_by_invoice.get(inv.id) or None) if is_missing_hsn else None,
                 ))
+                if is_missing_hsn:
+                    bill_lines_missing_hsn.add(item.id)
 
             off_list = _hsn_off_gst_list(item.hsn_sac)
             if off_list:
                 errors.append(Gstr1ValidationError(
                     invoice_number=inv_num,
-                    field=f"HSN (item #{item.id})",
+                    field=f"HSN ({product_name})",
                     # The line keeps its own copy of the code, so fixing the product isn't enough.
                     message=f"{off_list}. Correct it on the product, then save this invoice again",
                     severity="error",
@@ -2859,7 +3096,7 @@ def gstr1_validate(
             if not is_gst_rate_slab(item.gst_rate):
                 errors.append(Gstr1ValidationError(
                     invoice_number=inv_num,
-                    field=f"GST Rate (item #{item.id})",
+                    field=f"GST Rate ({product_name})",
                     message=f"{float(item.gst_rate or 0):g}% is not a GST slab — the portal rejects the HSN summary",
                     severity="error",
                 ))
@@ -2886,6 +3123,7 @@ def gstr1_validate(
 
     credit_notes = _gstr1_credit_notes(db, from_date, to_date, company_id, include_expired=True)
     invoices_by_id = _note_invoices(db, credit_notes, company_id)
+    note_product_names = _gstr1_product_names(db, [], credit_notes)
     for cn in credit_notes:
         cn_num = cn.credit_note_number or f"CN-{cn.id}"
         deadline_warnings = _note_deadline_warnings(cn, invoices_by_id)
@@ -2893,15 +3131,19 @@ def gstr1_validate(
             errors.append(Gstr1ValidationError(
                 invoice_number=cn_num, field="Section 34 deadline", message=message, severity="warning",
             ))
-        for field, message in _note_filing_errors(cn, invoices_by_id, company_pos):
-            errors.append(Gstr1ValidationError(invoice_number=cn_num, field=field, message=message, severity="error"))
+        for field, message, code in _note_filing_errors(
+            cn, invoices_by_id, company_pos, note_product_names, bill_lines_missing_hsn,
+        ):
+            errors.append(Gstr1ValidationError(
+                invoice_number=cn_num, field=field, message=message, severity="error", code=code,
+            ))
         if not _is_zero_value_note(cn) and not deadline_warnings:
             for item in cn.items:
                 off_list = _hsn_off_gst_list(_note_item_hsn(item))
                 if off_list:
                     errors.append(Gstr1ValidationError(
                         invoice_number=cn_num,
-                        field=f"HSN (item #{item.id})",
+                        field=f"HSN ({_note_item_name(item, note_product_names)})",
                         message=f"{off_list}. {_note_line_fix(cn_num, item, invoices_by_id, 'correct the HSN')}",
                         severity="error",
                     ))
@@ -2939,6 +3181,8 @@ def gstr1_validate(
     errors.extend(_negative_row_warnings(
         _b2cs_rows(filed_sales, credit_notes, invoices_by_id, company_pos),
         _hsn_section(db, filed_sales, credit_notes, invoices_by_id, to_date),
+        from_date,
+        to_date,
     ))
 
     invalid_set = {e.invoice_number for e in errors if e.severity == "error"} & seen_numbers.keys()
@@ -3089,7 +3333,7 @@ def gstr1_export_json(
     from_date: date = Query(...),
     to_date: date = Query(...),
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
     """Export GSTR-1 data in GSTN-compatible JSON format."""
@@ -3101,9 +3345,11 @@ def gstr1_export_json(
     if period_error:
         raise HTTPException(status_code=400, detail=period_error)
 
+    company_gstin = (active_company.gst or "").strip().upper() if active_company else ""
+    _raise_for_company_gstin(company_gstin)
+
     invoices = _gstr1_invoice_query(db, from_date, to_date, company_id)
     credit_notes = _gstr1_credit_notes(db, from_date, to_date, company_id, include_expired=True)
-    company_gstin = (active_company.gst or "").strip().upper() if active_company else ""
 
     # Validate before export
     invoices_by_id = _note_invoices(db, credit_notes, company_id)
@@ -3328,6 +3574,12 @@ def gstr1_export_json(
     json_bytes = _json.dumps(result, indent=2, default=str).encode("utf-8")
     filename = f"gstr1_{from_date}_{to_date}.json"
 
+    track(
+        "gstr1_exported",
+        distinct_id_for(current_user),
+        {"format": "json", "period_type": _gstr1_period_type(from_date, to_date)},
+    )
+
     from fastapi.responses import Response
     return Response(
         content=json_bytes,
@@ -3341,7 +3593,7 @@ def gstr1_export_csv(
     from_date: date = Query(...),
     to_date: date = Query(...),
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
     """Export GSTR-1 data as CSV for review and reconciliation."""
@@ -3349,14 +3601,21 @@ def gstr1_export_csv(
     if from_date > to_date:
         raise HTTPException(status_code=400, detail="from_date must be before or equal to to_date")
 
-    invoices = _gstr1_invoice_query(db, from_date, to_date, company_id)
     company_gstin = (active_company.gst or "").strip().upper() if active_company else ""
+    _raise_for_company_gstin(company_gstin)
 
-    # Validate company GSTIN
-    if not company_gstin:
+    invoices = _gstr1_invoice_query(db, from_date, to_date, company_id)
+
+    # Refuse like the JSON export: a file with a blank HSN/SAC (or any other
+    # filing error) is rejected by the portal, so it must not be handed out.
+    validation_notes = _gstr1_credit_notes(db, from_date, to_date, company_id, include_expired=True)
+    validation_errors = _validate_gstr1_export(
+        db, company_gstin, invoices, validation_notes, _note_invoices(db, validation_notes, company_id)
+    )
+    if validation_errors:
         raise HTTPException(
             status_code=400,
-            detail="Company GSTIN is required to generate GSTR-1 CSV. Please set your company GSTIN in Settings.",
+            detail="GSTR-1 validation failed: " + "; ".join(validation_errors),
         )
 
     company_pos = _derive_place_of_supply(company_gstin)
@@ -3380,16 +3639,16 @@ def gstr1_export_csv(
         writer.writerow([
             "Table 13 only (zero value)" if _is_zero_value_invoice(inv) else section,
             inv.invoice_date.date().isoformat() if inv.invoice_date else "",
-            inv.invoice_number or f"INV-{inv.id}",
-            inv.ledger_name or "",
-            gstin,
-            hsns,
+            csv_text(inv.invoice_number or f"INV-{inv.id}"),
+            csv_text(inv.ledger_name),
+            csv_text(gstin),
+            csv_text(hsns),
             f"{float(inv.taxable_amount or 0):.2f}",
             f"{float(inv.cgst_amount or 0):.2f}",
             f"{float(inv.sgst_amount or 0):.2f}",
             f"{float(inv.igst_amount or 0):.2f}",
             f"{float(inv.total_amount or 0):.2f}",
-            pos,
+            csv_text(pos),
         ])
 
     # Notes are negative, so a column adds up to what the return files.
@@ -3401,20 +3660,26 @@ def gstr1_export_csv(
         writer.writerow([
             "B2CS (credit note)" if section == "B2CS" else section,
             cn.credit_note_date.date().isoformat() if cn.credit_note_date else "",
-            cn.credit_note_number or f"CN-{cn.id}",
-            (original.ledger_name if original else "") or "",
-            ctin,
-            _joined_hsns(_note_item_hsn(item) for item in cn.items),
+            csv_text(cn.credit_note_number or f"CN-{cn.id}"),
+            csv_text(original.ledger_name if original else ""),
+            csv_text(ctin),
+            csv_text(_joined_hsns(_note_item_hsn(item) for item in cn.items)),
             f"{_round_amount(-float(cn.taxable_amount or 0)):.2f}",
             f"{_round_amount(-float(cn.cgst_amount or 0)):.2f}",
             f"{_round_amount(-float(cn.sgst_amount or 0)):.2f}",
             f"{_round_amount(-float(cn.igst_amount or 0)):.2f}",
             f"{_round_amount(-float(cn.total_amount or 0)):.2f}",
-            pos,
+            csv_text(pos),
         ])
 
     csv_bytes = csv_buffer.getvalue().encode("utf-8-sig")
     filename = f"gstr1_{from_date}_{to_date}.csv"
+
+    track(
+        "gstr1_exported",
+        distinct_id_for(current_user),
+        {"format": "csv", "period_type": _gstr1_period_type(from_date, to_date)},
+    )
 
     return StreamingResponse(
         BytesIO(csv_bytes),
@@ -3429,7 +3694,7 @@ def gstr1_export_pdf(
     to_date: date = Query(...),
     paper: ReportPaper | None = Query(None),
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
     """Export GSTR-1 summary as PDF."""
@@ -3456,7 +3721,10 @@ def gstr1_export_pdf(
     b2cl_invoices = [inv for inv in sales if gstr1_section(inv, company_pos) == "B2CL"]
     b2cs_all = [inv for inv in sales if gstr1_section(inv, company_pos) == "B2CS"]
     b2cs_invoices = [inv for inv in b2cs_all if _invoice_tax(inv) > 0]
-    nil_rated_count = len(b2cs_all) - len(b2cs_invoices)
+    # Match the filing summary: mixed-rate invoices belong only to B2CS.
+    nil_rated_invoices = [inv for inv in b2cs_all if _invoice_tax(inv) <= 0]
+    nil_rated_count = len(nil_rated_invoices)
+    nil_rated_value = sum(float(inv.taxable_amount or 0) for inv in nil_rated_invoices)
     credit_notes = _gstr1_credit_notes(db, from_date, to_date, company_id)
 
     a5_style = f"<style>{_A5_PLAIN_REPORT_CSS}{_A5_GSTR1_CSS}</style>" if resolved_paper == "a5" else ""
@@ -3508,7 +3776,8 @@ def gstr1_export_pdf(
             <td class="right">₹{sum(_invoice_tax(inv) for inv in b2cs_invoices):,.2f}</td>
         </tr>
         <tr><td class="category">B2C sales with no tax (filed in B2CS at rate 0)</td><td>{nil_rated_count}</td>
-            <td colspan="5" class="right">-</td>
+            <td class="right">₹{nil_rated_value:,.2f}</td>
+            <td colspan="4" class="right">-</td>
         </tr>
         <tr><td class="category">Credit notes</td><td>{len(credit_notes)}</td>
             <td class="right">₹{sum(float(cn.taxable_amount or 0) for cn in credit_notes):,.2f}</td>
@@ -3525,6 +3794,12 @@ def gstr1_export_pdf(
     pdf_bytes = render_pdf(html, resolved_paper)
     buf = BytesIO(pdf_bytes)
     filename = f"gstr1_{from_date}_{to_date}.pdf"
+
+    track(
+        "gstr1_exported",
+        distinct_id_for(current_user),
+        {"format": "pdf", "period_type": _gstr1_period_type(from_date, to_date)},
+    )
 
     return StreamingResponse(
         buf,

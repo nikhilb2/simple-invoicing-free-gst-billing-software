@@ -26,6 +26,7 @@ MIGRATIONS = [
     # Later migrations that add quotation columns, so the shape still matches the models.
     "20261108000201_add_tcs_to_sales_documents",
     "20261128000001_bill_discount_before_gst",
+    "20261208000001_add_place_of_supply_to_quotations",
 ]
 
 pytestmark = pytest.mark.skipif(

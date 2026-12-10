@@ -23,7 +23,7 @@ def assert_balanced(result):
         assert h.payable >= -1e-9
         assert h.credit_carried_forward >= -1e-9
     credit = sum(
-        max(0.0, getattr(result, h).input_credit) + max(0.0, -getattr(result, h).output_tax)
+        max(0.0, getattr(result, h).input_credit)
         for h in HEADS
     )
     used = sum(getattr(result, h).credit_used for h in HEADS)
@@ -87,16 +87,16 @@ def test_input_surplus_with_no_output():
     assert_balanced(r)
 
 
-def test_negative_output_becomes_credit():
-    """Credit notes beyond the output turn that head into spendable credit."""
+def test_negative_output_is_visible_but_not_spendable_credit():
+    """Excess sales returns remain signed output, separate from actual ITC."""
     r = run(out=(-40, 0, 0), inp=(0, 0, 0))
-    assert r.cgst.credit_carried_forward == 40
+    assert r.cgst.output_tax == -40
+    assert r.cgst.credit_carried_forward == 0
     assert r.cgst.payable == 0
-    # ...which can then pay IGST, not SGST.
     r = run(out=(-40, 30, 30), inp=(0, 0, 0))
-    assert r.igst.payable == 0
+    assert r.igst.payable == 30
     assert r.sgst.payable == 30
-    assert r.cgst.credit_carried_forward == 10
+    assert r.cgst.credit_carried_forward == 0
     assert_balanced(r)
 
 
@@ -108,6 +108,17 @@ def test_negative_input_becomes_liability():
     assert r.igst.credit_carried_forward == 15
     r = run(out=(0, 0, 0), inp=(-25, 0, 0))
     assert r.cgst.payable == 25
+    assert_balanced(r)
+
+
+def test_negative_output_does_not_offset_negative_input_in_the_same_head():
+    r = run(out=(-40, 0, 0), inp=(-30, 0, 0))
+    assert r.cgst.output_tax == -40
+    assert r.cgst.input_credit == -30
+    assert r.cgst.payable == 30
+    assert r.cgst.credit_used == 0
+    assert sum(getattr(r, head).payable for head in HEADS) == 30
+    assert sum(getattr(r, head).credit_carried_forward for head in HEADS) == 0
     assert_balanced(r)
 
 
@@ -200,3 +211,13 @@ def test_tie_breaks_are_pinned():
     # IGST credit covers the head own credit cannot, so no cash is due.
     r = run(out=(100, 100, 0), inp=(100, 0, 100))
     assert r.cgst.payable == r.sgst.payable == 0
+
+
+@pytest.mark.parametrize("reversed_head,target", [(a, b) for a in HEADS for b in HEADS if a != b])
+@pytest.mark.parametrize("actual_itc", [0, 20])
+def test_negative_output_does_not_fund_another_head(reversed_head, target, actual_itc):
+    result = compute_setoff({reversed_head: -50, target: 100}, {"igst": actual_itc})
+    assert getattr(result, reversed_head).output_tax == -50
+    assert getattr(result, reversed_head).credit_carried_forward == 0
+    assert getattr(result, target).payable == 100 - actual_itc
+    assert sum(getattr(result, head).credit_used for head in HEADS) == actual_itc

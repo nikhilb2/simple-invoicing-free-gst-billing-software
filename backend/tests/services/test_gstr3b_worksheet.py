@@ -508,6 +508,22 @@ def test_notes_above_sales_are_reported_and_handled_as_setoff_defines():
     assert _warning(sheet, "negative_output") is not None
 
 
+def test_returned_sales_do_not_pay_tax_on_another_head():
+    sheet = _sheet(
+        [_invoice(_line(5000, inter=True))],
+        [_note(_note_line(10000, source_voucher="sales", source_status="active"))],
+    )
+    assert _head(sheet, "cgst").output_tax == _d("-900.00")
+    assert _head(sheet, "sgst").output_tax == _d("-900.00")
+    assert _head(sheet, "igst").payable == _d("900.00")
+    assert sheet.setoff.total_payable == _d("900.00")
+    assert sheet.setoff.total_credit_carried_forward == _d("0.00")
+    warning = _warning(sheet, "negative_output")
+    assert warning is not None
+    assert "not input tax credit" in warning.message
+    assert "tax head" in warning.message
+
+
 def test_supplier_notes_above_purchases_become_liability():
     sheet = _sheet(
         [_invoice(_line(100), voucher="purchase")],

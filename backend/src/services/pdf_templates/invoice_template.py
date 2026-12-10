@@ -10,6 +10,7 @@ from src.services.gst_tax_service import invoice_is_interstate
 from src.services.line_serials import serials_by_line
 
 from .builders import (
+    TERMS_FLOW_MIN_CHARS,
     terms_lines,
     _address_html,
     _build_invoice_discount_html,
@@ -283,7 +284,7 @@ def _build_invoice_html(invoice: Invoice, products: list[Product], invoice_bank_
     # terms keep the two columns.
     terms_html = ""
     terms_line_count = len([line for line in (invoice.company_terms_text or "").split("\n") if line.strip()])
-    max_lines, max_chars = (8, 400) if compact else (20, 2000)
+    max_lines, max_chars = (8, 400) if compact else (20, TERMS_FLOW_MIN_CHARS)
     signature_in_terms = terms_line_count <= max_lines and len(invoice.company_terms_text or "") <= max_chars
     if invoice.company_terms_text:
         shown_terms = terms_lines(invoice.company_terms_text)
@@ -659,7 +660,7 @@ def _build_invoice_html(invoice: Invoice, products: list[Product], invoice_bank_
     border-top: 1px solid #e5e7eb;
     margin-top: 16px;
     padding-top: 10px;
-    {'' if compact else 'break-inside: avoid; page-break-inside: avoid;'}
+    {'' if compact or not signature_in_terms else 'break-inside: avoid; page-break-inside: avoid;'}
   }}
   .invoice-sheet__terms .eyebrow {{
     break-after: avoid;

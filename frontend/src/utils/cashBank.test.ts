@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { accountForPaymentMode, buildCashBankEditPayload, defaultPaymentAccountId, inRegisterPeriod, openingBalanceAt } from './cashBank';
+import { accountBalanceToday, accountForPaymentMode, buildCashBankEditPayload, deactivateAccountMessage, defaultPaymentAccountId, groupCashBankAccounts, inRegisterPeriod, openingBalanceAt } from './cashBank';
 
 const account = { id: 3, account_type: 'bank' };
 const form = { entryType: 'credit' as const, amount: 500, date: '2026-10-29', description: 'Fixed date' };
@@ -192,4 +192,85 @@ test.each(['', '   '])('clearing an edited cash/bank description %j sends an exp
 
   expect(payload).toHaveProperty('notes', '');
   expect(JSON.parse(JSON.stringify(payload))).toHaveProperty('notes', '');
+});
+
+
+describe('accountBalanceToday (#1321)', () => {
+  test('opening plus receipts minus payments, for one account only', () => {
+    expect(accountBalanceToday(10000, [
+      { voucher_type: 'receipt', amount: 300, account_id: 3, date: '2026-12-01T12:00:00' },
+      { voucher_type: 'payment', amount: 200, account_id: 3, date: '2026-12-02T12:00:00' },
+      { voucher_type: 'receipt', amount: 9999, account_id: 4, date: '2026-12-01T12:00:00' },
+      { voucher_type: 'receipt', amount: 9999, account_id: null, date: '2026-12-01T12:00:00' },
+      { voucher_type: 'opening_balance', amount: 9999, account_id: 3, date: '2026-12-01T12:00:00' },
+    ], 3)).toBe(10100);
+  });
+
+  test('can go below zero and sums decimal amounts in paise', () => {
+    expect(accountBalanceToday(0.1, [
+      { voucher_type: 'payment', amount: 0.3, account_id: 3, date: '2026-12-01T12:00:00' },
+    ], 3)).toBe(-0.2);
+  });
+});
+
+describe('groupCashBankAccounts (#1321)', () => {
+  const active = (id: number) => ({ id, is_active: true });
+  const inactive = (id: number) => ({ id, is_active: false });
+
+  test('active first, inactive after, order kept inside each group', () => {
+    const grouped = groupCashBankAccounts([inactive(1), active(2), inactive(3), active(4)]);
+    expect(grouped.active.map((a) => a.id)).toEqual([2, 4]);
+    expect(grouped.inactive.map((a) => a.id)).toEqual([1, 3]);
+  });
+
+  test('no inactive group members when every account is active', () => {
+    const grouped = groupCashBankAccounts([active(1), active(2)]);
+    expect(grouped.active.map((a) => a.id)).toEqual([1, 2]);
+    expect(grouped.inactive).toEqual([]);
+  });
+
+  test('every account turned off leaves the active group empty', () => {
+    const grouped = groupCashBankAccounts([inactive(1)]);
+    expect(grouped.active).toEqual([]);
+    expect(grouped.inactive.map((a) => a.id)).toEqual([1]);
+  });
+});
+
+describe('deactivateAccountMessage (#1321)', () => {
+  const base = "You can't pick it on new bills or payments. Its past entries stay in your books, and you can activate it again any time.";
+
+  test('loading says the balance is being checked', () => {
+    expect(deactivateAccountMessage({ status: 'loading' }, true)).toBe('Checking its balance...');
+  });
+
+  test('a positive balance is named first', () => {
+    expect(deactivateAccountMessage({ status: 'ready', balance: 10300 }, false))
+      .toBe(`It still has \u20b910,300.00. ${base}`);
+  });
+
+  test('a USD company sees the balance in dollars, not rupees', () => {
+    expect(deactivateAccountMessage({ status: 'ready', balance: 10300 }, false, 'USD'))
+      .toBe(`It still has $10,300.00. ${base}`);
+    expect(deactivateAccountMessage({ status: 'ready', balance: -500 }, false, 'USD'))
+      .toBe(`Its balance is -$500.00. ${base}`);
+  });
+
+  test('zero has no balance sentence', () => {
+    expect(deactivateAccountMessage({ status: 'ready', balance: 0 }, false)).toBe(base);
+  });
+
+  test('a negative balance is stated plainly', () => {
+    expect(deactivateAccountMessage({ status: 'ready', balance: -500 }, false))
+      .toBe(`Its balance is -\u20b9500.00. ${base}`);
+  });
+
+  test('a failed balance check says so and still explains the rest', () => {
+    expect(deactivateAccountMessage({ status: 'failed' }, false))
+      .toBe(`We couldn't check its balance. It may still have money in it. ${base}`);
+  });
+
+  test('display on invoice adds the invoice sentence at the end', () => {
+    expect(deactivateAccountMessage({ status: 'ready', balance: 0 }, true))
+      .toBe(`${base} Its bank details will stop showing on your invoices.`);
+  });
 });

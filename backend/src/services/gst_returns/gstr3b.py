@@ -387,9 +387,9 @@ _WARNINGS: dict[str, _WarningSpec] = {
     "negative_output": _WarningSpec(
         "warning",
         "Credit notes exceed sales for a tax head",
-        "Net output tax is below zero for at least one head. Table 6.1 treats the excess as credit "
-        "this period, but the portal carries negative liability forward in its own statement "
-        "instead, so the cash payable there can be higher.",
+        "Net output tax is below zero for at least one tax head. The excess is not input tax credit "
+        "and is not used to pay another head in Table 6.1. The portal carries negative liability "
+        "forward separately for that tax head; this worksheet does not track that balance.",
     ),
     "negative_itc": _WarningSpec(
         "info",

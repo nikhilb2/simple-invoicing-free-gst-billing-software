@@ -11,6 +11,7 @@ import SidebarFYSwitcher from './SidebarFYSwitcher';
 import { SETTINGS_ENTRY, sectionHeaderTarget, sectionIdForPath, visiblePrimaryNav, type NavLeaf } from '../config/navigation';
 import { useAuth } from '../context/AuthContext';
 import { useSidebarStore } from '../store/useSidebarStore';
+import type { SalesPersonsSetting } from '../features/salesPersons/report';
 
 interface SidebarProps {
   isOpen?: boolean;
@@ -29,6 +30,8 @@ export default function Sidebar({ isOpen = false, onClose, onOpen }: SidebarProp
   const navigate = useNavigate();
   const currentSection = sectionIdForPath(location.pathname);
   const restoreDrawerAfterCompanyDialog = useRef(false);
+  const asideRef = useRef<HTMLElement>(null);
+  const navRef = useRef<HTMLElement>(null);
 
   // Same key as the route guard, so saving the company (which invalidates it)
   // flips this back without a reload.
@@ -38,9 +41,42 @@ export default function Sidebar({ isOpen = false, onClose, onOpen }: SidebarProp
     retry: false,
   });
   const setupRequired = isCompanySetupRequired(companyQuery.data, companyQuery.error, companyQuery.isLoading);
-  const entries = visiblePrimaryNav(isAdmin, canManagePlatform, companyQuery.data?.enable_tcs === true);
+  const entries = visiblePrimaryNav(
+    isAdmin,
+    canManagePlatform,
+    companyQuery.data?.enable_tcs === true,
+    (companyQuery.data as SalesPersonsSetting | undefined)?.enable_sales_persons === true,
+  );
 
   // Escape-to-close lives in Layout, which owns the drawer state.
+
+  // The drawer and the desktop rail are the same element: below 768px it is
+  // translated off screen and "closed", above it is always visible and `isOpen`
+  // stays false. So `inert` cannot follow `isOpen` alone — doing that would take
+  // the entire navigation out of the page on a laptop. It is applied only while
+  // the off-screen drawer is closed, which is what removes its 19 tab stops from
+  // the keyboard and from screen readers.
+  useEffect(() => {
+    const aside = asideRef.current;
+    if (!aside) return;
+    const mobile = window.matchMedia('(max-width: 767px)');
+    const sync = () => {
+      if (mobile.matches && !isOpen) aside.setAttribute('inert', '');
+      else aside.removeAttribute('inert');
+    };
+    sync();
+    mobile.addEventListener('change', sync);
+    return () => mobile.removeEventListener('change', sync);
+  }, [isOpen]);
+
+  // Opening the drawer puts focus on the first link (Overview), so the next Tab
+  // moves down the list. Focusing the close button instead would leave Tab going
+  // to the second link with Overview skipped — the issue asks for the first link.
+  useEffect(() => {
+    if (!isOpen) return;
+    if (!window.matchMedia('(max-width: 767px)').matches) return;
+    navRef.current?.querySelector('a')?.focus();
+  }, [isOpen]);
 
   // Arriving inside a section opens it. Manual toggles are left alone: this
   // only fires when the path changes, so a section the user opened by hand
@@ -99,6 +135,7 @@ export default function Sidebar({ isOpen = false, onClose, onOpen }: SidebarProp
 
   return (
     <aside
+      ref={asideRef}
       className={`sidebar${isOpen ? ' sidebar--open' : ''}`}
       {...(isOpen ? { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Navigation drawer' } : {})}
     >
@@ -132,7 +169,7 @@ export default function Sidebar({ isOpen = false, onClose, onOpen }: SidebarProp
         </button>
       </div>
 
-      <nav className="sidebar__nav" id="sidebar-nav" aria-label="Sidebar navigation">
+      <nav ref={navRef} className="sidebar__nav" id="sidebar-nav" aria-label="Sidebar navigation">
         {setupRequired && (
           <p className="sidebar__setup-note" role="note">
             Save your company details to open the rest of the app.
@@ -176,7 +213,9 @@ export default function Sidebar({ isOpen = false, onClose, onOpen }: SidebarProp
                   const target = sectionHeaderTarget(entry, currentSection);
                   if (target) {
                     navigate(target);
-                    onClose?.();
+                    if (entry.closeMenuOnHeaderTap) {
+                      onClose?.();
+                    }
                   } else {
                     toggleSection(entry.id);
                   }

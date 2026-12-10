@@ -23,6 +23,6 @@ describe('the flat line discount in the composer (#1277)', () => {
 
   it('shows the message under the discount field with the line amount', () => {
     expect(source).toContain("lineError('discount')");
-    expect(source).toMatch(/fieldProblemMessage\(kind, '', whole, kind === 'discount-line' \? lineAmountText\(item\) : ''\)/);
+    expect(source).toMatch(/fieldProblemMessage\(kind, '', whole, kind === 'discount-line' \? lineAmountText\(item\) : ''/);
   });
 });

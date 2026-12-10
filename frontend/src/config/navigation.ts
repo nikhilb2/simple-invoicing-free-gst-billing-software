@@ -30,6 +30,7 @@ import {
   Store,
   Tag,
   Truck,
+  Users,
   Wallet,
   type LucideIcon,
 } from 'lucide-react';
@@ -78,11 +79,15 @@ export type NavLeaf = {
   platformOnly?: boolean;
   /** Hide the link unless the active company has TCS switched on (`enable_tcs`). */
   tcsOnly?: boolean;
+  /** Hide the link from staff: admins and managers only. Visibility only; see file header. */
+  managerOnly?: boolean;
   shortcutAction?: ActionKey;
   /** Child paths that share this item's identity for titling purposes. */
   alsoTitles?: { path: string; title: string }[];
   /** One line of copy. Rendered on the settings overview cards. */
   description?: string;
+  /** Hide the link unless the active company has sales persons switched on (`enable_sales_persons`, #1484). */
+  salesPersonsOnly?: boolean;
 };
 
 /** A top-level rail row: either a leaf link, or a section that discloses one. */
@@ -93,6 +98,8 @@ export type NavEntry =
       id: string;
       label: string;
       icon: LucideIcon;
+      /** Close the mobile drawer when tapping this section's header from another section. */
+      closeMenuOnHeaderTap?: boolean;
       children: NavLeaf[];
     };
 
@@ -119,6 +126,7 @@ export const PRIMARY_NAV: NavEntry[] = [
     id: 'sales',
     label: 'Sales',
     icon: ReceiptText,
+    closeMenuOnHeaderTap: true,
     children: [
       { to: '/invoices', label: 'Invoice composer', icon: FileText, shortcutAction: 'go_invoices' },
       // Labelled for what the page calls itself in its own <h1>; the document
@@ -179,6 +187,7 @@ export const PRIMARY_NAV: NavEntry[] = [
       { to: '/gstr3b', label: 'GSTR-3B Worksheet', icon: ClipboardList, shortcutAction: 'go_gstr3b' },
       { to: '/tds', label: 'TDS', icon: Percent },
       { to: '/reports/tcs-collected', label: 'TCS Collected', icon: Percent, tcsOnly: true },
+      { to: '/reports/sales-persons', label: 'Sales by person', icon: Users, salesPersonsOnly: true },
     ],
   },
   {
@@ -230,6 +239,13 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
         title: 'Company Profile',
         icon: Building2,
         description: 'Legal name, GSTIN, address, logo, invoice series and default terms.',
+      },
+      {
+        to: '/settings/sales-persons',
+        label: 'Sales persons',
+        icon: Users,
+        managerOnly: true,
+        description: 'Pick who made each sale and see each person’s sales.',
       },
       {
         to: '/settings/marketplace',
@@ -351,28 +367,43 @@ export const NAV_ITEMS: NavLeaf[] = [
 ];
 
 /** Whether a nav item may be shown to a user with these capabilities. */
-export function isNavItemVisible(item: NavLeaf, isAdmin: boolean, canManagePlatform: boolean, tcsEnabled = false): boolean {
+export function isNavItemVisible(
+  item: NavLeaf,
+  isAdmin: boolean,
+  canManagePlatform: boolean,
+  tcsEnabled = false,
+  isManager = false,
+): boolean {
   if (item.tcsOnly && !tcsEnabled) return false;
   if (item.platformOnly) return canManagePlatform;
+  if (item.managerOnly) return isAdmin || isManager;
   return !item.adminOnly || isAdmin;
 }
 
 /** PRIMARY_NAV with unauthorised items — and any section thereby emptied — dropped. */
-export function visiblePrimaryNav(isAdmin: boolean, canManagePlatform = false, tcsEnabled = false): NavEntry[] {
+export function visiblePrimaryNav(
+  isAdmin: boolean,
+  canManagePlatform = false,
+  tcsEnabled = false,
+  salesPersonsEnabled = false,
+): NavEntry[] {
+  // `salesPersonsOnly` works like `tcsOnly`, checked here rather than in isNavItemVisible.
+  const visible = (item: NavLeaf) =>
+    isNavItemVisible(item, isAdmin, canManagePlatform, tcsEnabled) && (!item.salesPersonsOnly || salesPersonsEnabled);
   return PRIMARY_NAV.flatMap<NavEntry>((entry) => {
     if (entry.kind === 'link') {
-      return isNavItemVisible(entry, isAdmin, canManagePlatform, tcsEnabled) ? [entry] : [];
+      return visible(entry) ? [entry] : [];
     }
-    const children = entry.children.filter((item) => isNavItemVisible(item, isAdmin, canManagePlatform, tcsEnabled));
+    const children = entry.children.filter(visible);
     return children.length > 0 ? [{ ...entry, children }] : [];
   });
 }
 
 /** SETTINGS_GROUPS with unauthorised items — and any group thereby emptied — dropped. */
-export function visibleSettingsGroups(isAdmin: boolean, canManagePlatform = false): SettingsGroup[] {
+export function visibleSettingsGroups(isAdmin: boolean, canManagePlatform = false, isManager = false): SettingsGroup[] {
   return SETTINGS_GROUPS.map((group) => ({
     ...group,
-    items: group.items.filter((item) => isNavItemVisible(item, isAdmin, canManagePlatform)),
+    items: group.items.filter((item) => isNavItemVisible(item, isAdmin, canManagePlatform, false, isManager)),
   })).filter((group) => group.items.length > 0);
 }
 

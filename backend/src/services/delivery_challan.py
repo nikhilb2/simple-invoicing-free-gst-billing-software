@@ -25,7 +25,6 @@ which is why the invoice cancel and restore hooks take the challan before anythi
 
 from __future__ import annotations
 
-from collections import Counter
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from types import SimpleNamespace
@@ -325,7 +324,7 @@ def _apply_payload(
     *,
     creating: bool,
     kept_snapshot: tuple[str, str] | None = None,
-    previous_gst_lines: Counter | None = None,
+    saved_items: list[DeliveryChallanItem] | None = None,
 ) -> None:
     """Snapshot the parties and price the lines, with the arithmetic invoices use."""
     processor = InvoiceProcessor(db)
@@ -353,7 +352,14 @@ def _apply_payload(
 
     _apply_shipping(db, challan, payload, company.id, kept_snapshot=kept_snapshot)
 
-    validated = processor.resolve_items(payload.items, company.id, document_label="Delivery challan")
+    lines = payload.items
+    previous_gst_lines = None
+    if saved_items:
+        lines = processor.keep_billed_line_rates(
+            [InvoiceItemCreate(**line.model_dump()) for line in lines], saved_items, is_sale_voucher=True
+        )
+        previous_gst_lines = processor.legacy_gst_lines(saved_items)
+    validated = processor.resolve_items(lines, company.id, document_label="Delivery challan")
     processor.validate_gst_rates(validated, company, previous_lines=previous_gst_lines)
     # NUMERIC(12, 3) rounds before checking the bound, as in validate_items.
     for _, product, quantity in validated:
@@ -367,17 +373,18 @@ def _apply_payload(
     items: list[DeliveryChallanItem] = []
     for result in processor.calculate_totals(validated, False, currency_code=challan.company_currency_code):
         require_money_fits(
-            f"The amounts for {result['product'].name}",
             result["unit_price"],
             result["taxable_amount"],
             result["tax_amount"],
             result["line_total"],
+            item_name=result["product"].name,
+            currency_code=challan.company_currency_code,
         )
         items.append(
             DeliveryChallanItem(
                 product_id=result["product"].id,
                 quantity=float(result["quantity_value"]),
-                hsn_sac=result["product"].hsn_sac,
+                hsn_sac=getattr(result["item_schema"], "hsn_sac", None) or result["product"].hsn_sac,
                 unit_price=float(result["unit_price"]),
                 gst_rate=float(result["gst_rate"]),
                 taxable_amount=float(result["taxable_amount"]),
@@ -396,7 +403,13 @@ def _apply_payload(
     tax_total = assign_invoice_tax_totals(challan, items, interstate_supply=interstate)
     total = _money(taxable_total + tax_total)
     challan.total_amount = float(total)
-    require_money_fits("The total of this delivery challan", taxable_total, tax_total, total)
+    require_money_fits(
+        taxable_total,
+        tax_total,
+        total,
+        document_word="delivery challan",
+        currency_code=challan.company_currency_code,
+    )
 
 
 def create_challan(
@@ -495,12 +508,12 @@ def update_challan(
     kept_snapshot = _orphaned_snapshot(challan)
     # Clear first: a delete-orphan replacement would otherwise flush inserts and
     # deletes in whichever order suits the unit of work.
-    previous_gst_lines = InvoiceProcessor.legacy_gst_lines(challan.items)
+    saved_items = list(challan.items)
     challan.items = []
     db.flush()
     _apply_payload(
         db, challan, payload, company, creating=False, kept_snapshot=kept_snapshot,
-        previous_gst_lines=previous_gst_lines,
+        saved_items=saved_items,
     )
     challan.updated_at = datetime.utcnow()
     db.flush()

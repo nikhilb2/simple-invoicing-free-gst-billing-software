@@ -272,3 +272,51 @@ def test_renders_to_a_real_pdf():
 
     pdf = weasyprint.HTML(string=render(make_quotation()), url_fetcher=safe_url_fetcher).write_pdf()
     assert pdf.startswith(b"%PDF")
+
+
+# --- Place of supply (#1583) ------------------------------------------------
+
+def _karnataka_walk_in(**overrides):
+    """A customer with no GSTIN, quoted for Karnataka by a shop in Maharashtra."""
+    item = QuotationItem(
+        product_id=5, hsn_sac="84713010", quantity=2, unit_price=100, gst_rate=18,
+        taxable_amount=200, tax_amount=36, cgst_amount=0, sgst_amount=0, igst_amount=36, line_total=236,
+    )
+    fields = dict(buyer_gst=None, place_of_supply="29", cgst_amount=0, sgst_amount=0, igst_amount=36, items=[item])
+    fields.update(overrides)
+    return make_quotation(**fields)
+
+
+@pytest.mark.parametrize("document_type", ["quotation", "proforma"])
+def test_place_of_supply_prints_and_decides_the_tax_heads(document_type):
+    html = render(_karnataka_walk_in(document_type=document_type))
+    text = visible_text(html)
+    assert "Place of supply: Karnataka (29)" in text
+    assert "IGST" in text
+    assert "CGST" not in text and "SGST" not in text
+
+
+def test_the_shops_own_state_prints_cgst_and_sgst():
+    text = visible_text(render(make_quotation(buyer_gst=None, place_of_supply="27")))
+    assert "Place of supply: Maharashtra (27)" in text
+    assert "CGST" in text and "SGST" in text and "IGST" not in text
+
+
+def test_a_quote_saved_without_one_prints_none_and_follows_the_gstins():
+    text = visible_text(render(make_quotation(buyer_gst=None)))
+    assert "Place of supply" not in text
+    assert "CGST" in text and "IGST" not in text
+
+
+def test_thermal_prints_the_place_of_supply_and_igst():
+    from src.services.pdf_templates.thermal_template import build_thermal_copies, thermal_quotation_doc
+
+    doc = thermal_quotation_doc(_karnataka_walk_in(), [PRODUCT], today=TODAY)
+    assert ("Place of supply", "Karnataka (29)") in doc.meta
+    assert doc.interstate is True
+    page = build_thermal_copies([doc], "thermal80")[0]
+    assert "Karnataka (29)" in page and "IGST" in page
+
+    old = thermal_quotation_doc(make_quotation(buyer_gst=None), [PRODUCT], today=TODAY)
+    assert old.interstate is False
+    assert all(key != "Place of supply" or not value for key, value in old.meta)

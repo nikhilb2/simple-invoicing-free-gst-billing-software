@@ -50,7 +50,7 @@ Common **warnings**:
 After fixing, click **Re-run validation**. Once there are no errors, click **View summary**.
 
 ::: tip Skipping validation
-**Skip validation** in step 1 jumps straight to the summary, which is useful for a dry run. The JSON export still checks again and refuses to download while blocking errors exist.
+**Skip validation** in step 1 jumps straight to the summary, which is useful for a dry run. The JSON and CSV exports still check again. JSON refuses to download while blocking errors exist, and CSV refuses if any item is missing an HSN.
 :::
 
 ## 3. Review and export
@@ -71,7 +71,7 @@ The summary shows taxable value and tax for each category:
 There are three downloads:
 
 - **Export JSON** is the file to upload to the portal. It needs a valid company GSTIN in [Company settings](../getting-started/company-setup), and is refused if the period is not a whole month or quarter.
-- **Export CSV** is a copy for review and reconciliation, not for upload.
+- **Export CSV** is a copy for review and reconciliation, not for upload. It is refused if any item in the period has no HSN. Add the HSN on the product, then try again.
 - **Export PDF** is a report for your records.
 
 ## 4. Upload to the GST portal

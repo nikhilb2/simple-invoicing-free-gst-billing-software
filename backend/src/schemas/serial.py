@@ -24,6 +24,10 @@ class SerialOut(BaseModel):
     # scan bar into a warranty lookup for a handset carried back into the shop.
     purchase_invoice: Optional[SerialInvoiceRef] = None
     sales_invoice: Optional[SerialInvoiceRef] = None
+    # What last moved the unit outside an invoice, e.g. "Returned on credit
+    # note CN-2026-002": the credit note form reads the return's number off it
+    # to say which note took a unit back (#1603).
+    note: Optional[str] = None
     created_at: Optional[datetime] = None
 
     class Config:

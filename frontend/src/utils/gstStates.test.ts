@@ -5,6 +5,7 @@ import {
   placeOfSupplyOptions,
   resolvePlaceOfSupply,
   stalePlaceOfSupplyWarning,
+  takesPlaceOfSupply,
 } from './gstStates';
 
 const HOME = '29AAAAA0000A1Z5';
@@ -98,4 +99,27 @@ describe('stalePlaceOfSupplyWarning', () => {
 test('every state code is listed once', () => {
   const codes = GST_STATES.map((state) => state.code);
   expect(new Set(codes).size).toBe(codes.length);
+});
+
+describe('takesPlaceOfSupply (#1583)', () => {
+  test('a sales bill, a quotation and a proforma take one', () => {
+    expect(takesPlaceOfSupply('sales')).toBe(true);
+    expect(takesPlaceOfSupply('quotation')).toBe(true);
+    expect(takesPlaceOfSupply('proforma')).toBe(true);
+  });
+
+  test('a purchase, a receipt and a payment do not', () => {
+    expect(takesPlaceOfSupply('purchase')).toBe(false);
+    expect(takesPlaceOfSupply('receipt')).toBe(false);
+    expect(takesPlaceOfSupply('payment')).toBe(false);
+  });
+});
+
+describe('stalePlaceOfSupplyWarning on an offer (#1583)', () => {
+  test('names the document it is on', () => {
+    expect(stalePlaceOfSupplyWarning('29', '29', '33ABCDE1234F1Z0', 'proforma invoice'))
+      .toMatch(/^This proforma invoice was saved with 29 – Karnataka/);
+    expect(stalePlaceOfSupplyWarning('29', '29', '33ABCDE1234F1Z0'))
+      .toMatch(/^This invoice was saved with/);
+  });
 });

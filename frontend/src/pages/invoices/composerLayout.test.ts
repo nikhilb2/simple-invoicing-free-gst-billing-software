@@ -21,6 +21,8 @@ describe('moreOptionsSummary', () => {
 
   it('leaves out what a document does not have', () => {
     expect(moreOptionsSummary({ voucherType: 'quotation', inUse: [] }))
+      .toBe('Reference, shipping, round off, prices include GST');
+    expect(moreOptionsSummary({ voucherType: 'proforma', inUse: [] }))
       .toBe('Reference, shipping, round off, prices include GST, stock');
     expect(moreOptionsSummary({ voucherType: 'purchase', inUse: [] }))
       .toBe('Due date, reference, round off, prices include GST, stock');

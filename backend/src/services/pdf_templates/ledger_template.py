@@ -306,7 +306,7 @@ def _build_statement_html(
         ref_number = (
             _e(entry.reference_number)
             if entry.reference_number
-            else f"{_e(entry.voucher_type)} #{entry.entry_id}".strip()
+            else _e(entry.voucher_type)
         )
         note = f'<span class=\"entry-note\">{_e(entry.notes)}</span>' if entry.notes else ""
         ref = f' &middot; Ref: {_e(entry.payment_reference)}' if entry.payment_reference else ""

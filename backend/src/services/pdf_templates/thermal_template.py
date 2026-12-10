@@ -27,7 +27,6 @@ from src.services.gst_tax_service import india_today, invoice_is_interstate, to_
 from src.services.invoice_discounts import (
     bill_discount_total,
     invoice_discount_amount,
-    item_discount_amount,
     takes_discount_before_tax,
 )
 from src.services.line_serials import serials_by_line
@@ -44,6 +43,7 @@ from .builders import (
     _pdf_unit_price,
     bill_discount_label,
     invoice_cancellation_note,
+    line_discount_label,
     shows_discount_before_tax,
     tcs_label,
 )
@@ -396,16 +396,6 @@ def _adjustment_totals(doc_row, currency: str) -> list[tuple[str, float]]:
     return totals
 
 
-def _item_discount_line(item, currency: str, tax_inclusive: bool) -> str:
-    raw = float(item.discount_value or 0)
-    if not item.discount_type or raw <= 0:
-        return ""
-    amount = float(item_discount_amount(item, tax_inclusive=tax_inclusive))
-    if item.discount_type == "percentage":
-        return f"Disc: {_fmt_rate(raw)}% (-{_fmt_currency(amount, currency)})"
-    return f"Disc: {_fmt_currency(amount, currency)} off"
-
-
 def _ex_gst_unit_price(item, *, tax_inclusive: bool) -> float:
     """The unit price before GST: as typed, or taken out of a GST-inclusive price."""
     price = Decimal(str(item.unit_price or 0))
@@ -426,7 +416,14 @@ def _line_items(doc_row, products, *, currency: str, serials=None, taxable_only=
         prod = product_map.get(item.product_id)
         sub_lines = [item.description or ""]
         if discounts:
-            sub_lines.append(_item_discount_line(item, currency, tax_inclusive))
+            sub_lines.append(
+                line_discount_label(
+                    item,
+                    currency,
+                    tax_inclusive=tax_inclusive,
+                    with_tax=tax_inclusive and not before_tax,
+                )
+            )
         if line_serials[index]:
             sub_lines.append("IMEI/SN: " + ", ".join(line_serials[index]))
         items.append(
@@ -738,7 +735,11 @@ def thermal_quotation_doc(quotation, products, bank_accounts=(), *, today=None) 
     is_proforma = quotation.document_type == DOCUMENT_PROFORMA
     title = "Proforma Invoice" if is_proforma else "Quotation"
     currency = resolve_currency_code(quotation.company_currency_code)
-    interstate = _is_interstate_supply(quotation.company_gst, quotation.ledger_gst)
+    place_of_supply = getattr(quotation, "place_of_supply", None)
+    interstate = (
+        invoice_is_interstate(quotation) if place_of_supply
+        else _is_interstate_supply(quotation.company_gst, quotation.ledger_gst)
+    )
 
     mark = ""
     if quotation.status == STATUS_CANCELLED:
@@ -784,6 +785,7 @@ def thermal_quotation_doc(quotation, products, bank_accounts=(), *, today=None) 
             ("No.", quotation.quotation_number or ""),
             ("Date", _fmt_date(quotation.quotation_date)),
             ("Valid until", _fmt_date(quotation.valid_until)),
+            ("Place of supply", _place_of_supply(place_of_supply)),
         ],
         party_label="Proforma for" if is_proforma else "Quotation for",
         party_name=quotation.ledger_name or "",

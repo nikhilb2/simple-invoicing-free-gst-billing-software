@@ -70,6 +70,15 @@ export function loginPathWithNext(from: string | null | undefined, reason?: stri
 }
 
 export const REGISTER_PATH = '/register';
+
+/** The /register URL that keeps a safe return path through Sign in or OAuth. */
+export function registerPathWithNext(from: string | null | undefined): string {
+  const params = new URLSearchParams();
+  if (isSafeNextPath(from) && from !== '/') params.set(NEXT_PARAM, from);
+  const query = params.toString();
+  return query ? `${REGISTER_PATH}?${query}` : REGISTER_PATH;
+}
+
 /** localStorage flag: this browser has held a session at least once. Never cleared on sign-out. */
 export const SIGNED_IN_BEFORE_KEY = 'si_signed_in_before';
 

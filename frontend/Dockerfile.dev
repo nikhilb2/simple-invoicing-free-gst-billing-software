@@ -4,7 +4,9 @@ WORKDIR /app
 
 # Install dependencies first (cached layer)
 COPY package.json package-lock.json ./
-RUN npm ci
+# node:22-slim ships npm 10, which rejects the current lock file as "out of sync"
+# (#1571). Use the same npm as the production image (frontend/Dockerfile).
+RUN npm install -g npm@11.13.0 && npm ci
 
 # Install Playwright chromium browser and its OS-level dependencies
 RUN npx playwright install --with-deps chromium

@@ -39,5 +39,6 @@ Each row is marked **From books** or **Not tracked**.
 - **Every purchase is treated as eligible credit.** Blocked credit under section 17(5) and reversals under rules 37, 38, 42 and 43 are not recorded, so your credit can look too high.
 - **It uses your entries, not GSTR-2B.** The portal's Table 4 follows GSTR-2B, while this follows your purchase entries by booking date. The app does not reconcile against GSTR-2B.
 - **Some things are not recorded:** reverse charge, imports, ISD, exports, SEZ and cess.
+- **Negative output is not input tax credit.** Excess sales returns stay visible under their tax head and do not pay another head in Table 6.1. The portal carries that negative liability forward separately.
 - **Credit from earlier periods is left out** of the 6.1 estimate, as is any negative liability carried forward.
 - **Older sales may have no place of supply**, which can affect how they are classified.

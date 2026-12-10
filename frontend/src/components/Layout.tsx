@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { CircleHelp, MessageSquarePlus } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -33,8 +33,20 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 
   // The mobile drawer is ephemeral; only the desktop rail persists.
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const sidebarToggleRef = useRef<HTMLButtonElement>(null);
+  const wasSidebarOpen = useRef(false);
 
   const closeSidebar = useCallback(() => setSidebarOpen(false), []);
+
+  // Closing the drawer returns focus to the control that opened it. Escape and
+  // the close button both land here, and without this focus stays on a node that
+  // is now behind the overlay (or, for Escape, on the button being removed).
+  useEffect(() => {
+    if (wasSidebarOpen.current && !sidebarOpen) {
+      sidebarToggleRef.current?.focus({ preventScroll: true });
+    }
+    wasSidebarOpen.current = sidebarOpen;
+  }, [sidebarOpen]);
   useEscapeClose(closeSidebar);
 
   useEffect(() => {
@@ -83,6 +95,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         <div className="app-shell__backdrop app-shell__backdrop--right" />
         <header className="page-header">
           <button
+            ref={sidebarToggleRef}
             className="sidebar-toggle"
             onClick={() => setSidebarOpen(true)}
             aria-label="Open navigation"

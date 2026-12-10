@@ -24,7 +24,7 @@ const TAB_IDS = TABS.map((t) => t.id);
  * (The app's two older tab bars keep this in local state and can't.)
  */
 export default function AnalyticsPage() {
-  const { filters, searchParams, patchParams, isFiltered, onResetFilters, onFiltersChange } =
+  const { filters, rangeError, searchParams, patchParams, isFiltered, onResetFilters, onFiltersChange } =
     useAnalyticsFilters();
 
   const tabParam = searchParams.get('tab') as TabId | null;
@@ -52,6 +52,7 @@ export default function AnalyticsPage() {
         showVoucherType={tab !== 'product-performance'}
         // …so its counterparty can be a customer or a supplier.
         ledgerLabel={tab === 'product-performance' ? 'Party' : 'Customer'}
+        rangeError={rangeError}
       />
 
       <Tabs
@@ -61,12 +62,16 @@ export default function AnalyticsPage() {
         label="Analytics reports"
       />
 
-      <TabPanel id={tab}>
-        {tab === 'month-wise' && <MonthlySalesTab filters={filters} />}
-        {tab === 'product-wise' && <ProductSalesTab filters={filters} />}
-        {tab === 'profit-loss' && <ProfitLossTab filters={filters} />}
-        {tab === 'product-performance' && <ProductPerformanceTab filters={filters} />}
-      </TabPanel>
+      {/* A reversed range has no report: the message under the filters says why,
+          and no tab is mounted, so nothing is requested. */}
+      {!rangeError && (
+        <TabPanel id={tab}>
+          {tab === 'month-wise' && <MonthlySalesTab filters={filters} />}
+          {tab === 'product-wise' && <ProductSalesTab filters={filters} />}
+          {tab === 'profit-loss' && <ProfitLossTab filters={filters} />}
+          {tab === 'product-performance' && <ProductPerformanceTab filters={filters} />}
+        </TabPanel>
+      )}
     </div>
   );
 }

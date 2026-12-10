@@ -63,16 +63,18 @@ def compute_setoff(
     """Set input credit off against output tax, minimising cash payable.
 
     Both mappings are keyed "cgst", "sgst", "igst" (missing keys count as 0)
-    and hold the net amount for the period, which may be negative: an output
-    reversal beyond the output itself becomes credit, and an input reversal
-    beyond the input becomes liability. Each head's liability is therefore
-    max(0, output) + max(0, -input) and its credit max(0, input) + max(0, -output).
+    and hold signed net amounts for the period. An input reversal beyond the
+    input becomes liability. Negative output remains visible in output_tax,
+    but is not input tax credit: the portal carries it in a separate negative
+    liability statement for that tax head. That statement is not tracked here.
+    Each head's liability is max(0, output) + max(0, -input); spendable credit
+    is only max(0, input).
     """
     out = {h: float(output_tax.get(h, 0.0)) for h in HEADS}
     inp = {h: float(input_credit.get(h, 0.0)) for h in HEADS}
 
     liability = {h: max(0.0, out[h]) + max(0.0, -inp[h]) for h in HEADS}
-    credit = {h: max(0.0, inp[h]) + max(0.0, -out[h]) for h in HEADS}
+    credit = {h: max(0.0, inp[h]) for h in HEADS}
     used = dict.fromkeys(HEADS, 0.0)
 
     def spend(source: str, target: str, cap: float = float("inf")) -> None:

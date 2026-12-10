@@ -26,7 +26,8 @@ Each company keeps its own invoices, ledgers, products, numbering, financial yea
 | Create, edit and delete ledgers. Deleting a ledger that has entries is admin only. | ✓ | ✓ (not a ledger with entries) | |
 | Create, edit, import and delete products, and adjust stock | ✓ | ✓ | |
 | Record production and edit bills of materials | ✓ | ✓ | |
-| Record, edit and cancel payments | ✓ | ✓ | |
+| Record receipts and payments | ✓ | ✓ | ✓ |
+| Edit or cancel payments, and record opening balances | ✓ | ✓ | |
 | Send invoices, statements and reminders by email | ✓ | ✓ | |
 | Publish marketplace listings and handle orders | ✓ | ✓ | |
 | Save company details, logo and terms | ✓ | ✓ | |

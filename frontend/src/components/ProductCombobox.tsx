@@ -3,8 +3,9 @@ import { X } from 'lucide-react';
 import api from '../api/client';
 import type { Product } from '../types/api';
 import { focusLeftCombobox } from './comboboxFocus';
+import { runAfterPress } from '../pages/invoices/afterPointerRelease';
 import ComboboxCreateRow from './ComboboxCreateRow';
-import { createOption, enterAction, filtersOnFocus, labelForValueChange, reachableRows } from './productComboboxCreate';
+import { createOption, enterAction, filtersOnFocus, labelForValueChange, productInputLabel, reachableRows } from './productComboboxCreate';
 import { isTypedOver, knownPick, matchTypedItem, productsContaining, typingDropsPick } from './typedItemMatch';
 
 type ProductComboboxProps = {
@@ -52,7 +53,7 @@ export default function ProductCombobox({ id, products, value, onChange, onQuery
   // The item last picked here. A pick from the server's search may be missing from `products` (#1374).
   const [picked, setPicked] = useState<Product | null>(null);
   const selectedProduct = knownPick(products, value, picked);
-  const [query, setQuery] = useState(selectedProduct ? `${selectedProduct.name} (${selectedProduct.sku})` : '');
+  const [query, setQuery] = useState(selectedProduct ? productInputLabel(selectedProduct) : '');
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [searching, setSearching] = useState(false);
@@ -176,7 +177,7 @@ export default function ProductCombobox({ id, products, value, onChange, onQuery
     unpickedRef.current = null;
     setPicked(product);
     latestRequest.current += 1;
-    setQuery(`${product.name} (${product.sku})`);
+    setQuery(productInputLabel(product));
     setOpen(false);
     setActiveIndex(-1);
     setSearching(false);
@@ -220,7 +221,7 @@ export default function ProductCombobox({ id, products, value, onChange, onQuery
       setActiveIndex(-1);
       setSearching(false);
       setServerResults(null);
-      if (selectedProduct) { setQuery(`${selectedProduct.name} (${selectedProduct.sku})`); setTyped(false); }
+      if (selectedProduct) { setQuery(productInputLabel(selectedProduct)); setTyped(false); }
     }
   }
 
@@ -249,26 +250,35 @@ export default function ProductCombobox({ id, products, value, onChange, onQuery
     }
   }, [activeIndex]);
 
-  // Close on outside click
+  // Close on an outside press - but only after the press ends (#1404). The
+  // no-match block is a normal block in the flow, so closing on mousedown
+  // would move the control under the pointer up while the press is still down,
+  // and the click would land on empty space. Held until the click is done, the
+  // control gets it. A keyboard move has no mousedown, so it closes at once.
   useEffect(() => {
     function handleOutside(e: MouseEvent) {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         latestRequest.current += 1;
-        setOpen(false);
-        setSearching(false);
-        setServerResults(null);
-        const p = knownPick(products, value, picked);
-        if (p) { setQuery(`${p.name} (${p.sku})`); setTyped(false); }
+        // The page gate, not one of this effect's own: the effect's gate is
+        // disposed (dropping the queued close) when `value`, `products` or
+        // `picked` changes mid-press.
+        runAfterPress(`combobox-outside-${id}`, () => {
+          setOpen(false);
+          setSearching(false);
+          setServerResults(null);
+          const p = knownPick(products, value, picked);
+          if (p) { setQuery(productInputLabel(p)); setTyped(false); }
+        });
       }
     }
     document.addEventListener('mousedown', handleOutside);
     return () => document.removeEventListener('mousedown', handleOutside);
-  }, [value, products, picked]);
+  }, [id, value, products, picked]);
 
   /* A box left with typed text (not a picked item's label) opens on the items
      that match it, not on every product (#1297, as #1252 for the customer box). */
   function handleFocus() {
-    const filter = filtersOnFocus(query, selectedProduct ? `${selectedProduct.name} (${selectedProduct.sku})` : null);
+    const filter = filtersOnFocus(query, selectedProduct ? productInputLabel(selectedProduct) : null);
     setOpen(true);
     setSearching(filter);
     setTyped(false);
@@ -302,15 +312,23 @@ export default function ProductCombobox({ id, products, value, onChange, onQuery
         // not affected, and the typed text is left as it is.
         if (!focusLeftCombobox(containerRef.current, e.relatedTarget)) return;
         latestRequest.current += 1;
-        setServerResults(null);
-        setOpen(false);
-        setSearching(false);
-        setActiveIndex(-1);
+        // A press on another control moves focus, so this fires mid-press at
+        // mousedown; closing now would move the control under the pointer and
+        // the click would land on empty space. Held until the click is done,
+        // like the outside close. Tab has no mousedown, so it closes at once.
+        runAfterPress(`combobox-blur-${id}`, () => {
+          setServerResults(null);
+          setOpen(false);
+          setSearching(false);
+          setActiveIndex(-1);
+        });
       }}
     >
       <input
         ref={inputRef}
         id={id}
+        // The SKU moved out of the box's text (#1285): a desktop hover still shows it.
+        title={selectedProduct ? `${selectedProduct.name} (${selectedProduct.sku})` : undefined}
         className={`input${showClear ? ' input--clearable' : ''}`}
         type="text"
         autoComplete="off"
@@ -387,22 +405,25 @@ export default function ProductCombobox({ id, products, value, onChange, onQuery
         </ul>
       )}
       {open && suggestions.length === 0 && (create || noMatchLine) && (
+        /* A normal block in the flow, not a floating one: it pushes the next
+           controls down instead of covering them, and never hides a click
+           target (#1404). A list with matches keeps floating as above. */
         <div
+          className="combobox__no-match"
           style={{
-            position: 'absolute',
-            top: listOffset ? `calc(100% + var(--combobox-list-offset, ${listOffset}px))` : '100%',
-            left: 0,
-            right: 0,
-            zIndex: 50,
+            position: 'static',
+            marginTop: '4px',
             border: '1px solid var(--border)',
             borderRadius: '6px',
             background: 'var(--surface)',
-            boxShadow: '0 4px 12px rgb(var(--rgb-shadow) / 0.12)',
             overflow: 'hidden',
           }}
         >
           {noMatchLine && (
-            <div style={{ padding: '8px 12px', color: 'var(--text-muted)', fontSize: '0.9em' }}>
+            <div
+              style={{ padding: '8px 12px', color: 'var(--text-muted)', fontSize: '0.9em' }}
+              onMouseDown={(e) => e.preventDefault()}
+            >
               No {noun}s matching "{query}"
             </div>
           )}

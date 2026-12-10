@@ -27,4 +27,14 @@ describe('PdfLoadFailed', () => {
     expect(render('Invoice not found', false)).not.toContain('Try again');
     expect(canRetryPdf(PDF_DOWNLOAD_FAILED)).toBe(true);
   });
+
+  it('keeps the retry button in its busy style while a retry is running', () => {
+    const html = renderToStaticMarkup(
+      <PdfLoadFailed message={PDF_DOWNLOAD_FAILED} retrying onRetry={() => {}} />,
+    );
+
+    expect(html).toContain('button--try-again is-busy');
+    expect(html).toContain('aria-disabled="true"');
+    expect(html).toContain('Trying again…');
+  });
 });

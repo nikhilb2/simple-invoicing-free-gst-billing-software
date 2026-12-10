@@ -407,6 +407,34 @@ def test_tax_inclusive_and_discounts_are_not_challan_fields(setup):
 # Edit
 # ---------------------------------------------------------------------------
 
+def test_note_edit_keeps_saved_gst_and_hsn(setup):
+    s = setup
+    lines = [(s.product, 10, 85.55)]
+    created = create_challan(s.client, s.ledger, lines)
+    ok(s.client.put(f"/api/products/{s.product}/with-inventory", json={"gst_rate": 5, "hsn_sac": "7318"}))
+
+    edited = ok(update_challan(s.client, created, lines, reference_notes="Dispatched"))
+
+    assert edited["items"][0]["gst_rate"] == 18
+    assert edited["items"][0]["hsn_sac"] == "84713010"
+    for field in ("taxable_amount", "cgst_amount", "sgst_amount", "igst_amount", "total_amount"):
+        assert edited[field] == created[field]
+
+
+def test_new_line_of_same_product_uses_current_tax_even_when_inserted_first(setup):
+    s = setup
+    original = (s.product, 1, 100)
+    created = create_challan(s.client, s.ledger, [original])
+    ok(s.client.put(f"/api/products/{s.product}/with-inventory", json={"gst_rate": 5, "hsn_sac": "7318"}))
+
+    edited = ok(update_challan(s.client, created, [(s.product, 2, 100), original]))
+
+    assert [(item["gst_rate"], item["hsn_sac"]) for item in edited["items"]] == [
+        (5, "7318"), (18, "84713010"),
+    ]
+    assert edited["total_amount"] == 210 + 118
+
+
 def test_edit_replaces_fields_and_lines(setup):
     s = setup
     other = create_ledger(s.client, "Second Buyer", gst=GST_KA)
@@ -565,7 +593,10 @@ def test_a_product_or_ledger_on_a_challan_cannot_be_deleted(setup):
     create_challan(s.client, s.ledger, [(s.product, 1)])
     product = s.client.delete(f"/api/products/{s.product}")
     assert product.status_code == 400
-    assert product.json()["detail"] == "Cannot delete product linked to delivery challans"
+    assert product.json()["detail"] == (
+        'Can\'t delete "Widget WID-1": it is on 1 delivery challan. '
+        "Products on quotations and challans stay, so the old ones keep their items."
+    )
     ledger = s.client.delete(f"/api/ledgers/{s.ledger}")
     assert ledger.status_code == 400
     assert ledger.json()["detail"] == "Cannot delete ledger linked to delivery challans"

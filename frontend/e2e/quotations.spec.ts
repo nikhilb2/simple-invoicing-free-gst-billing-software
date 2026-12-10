@@ -321,9 +321,9 @@ test.describe('Quotations and the books', () => {
     ];
     const books: Record<string, string> = {};
     for (const path of paths) {
-      // Whatever it answers, status and body: GSTR-1 JSON refuses a period holding
-      // an invoice without HSN, which other specs leave behind, and a refusal that
-      // does not move is as good a reading as a file that does not.
+      // Whatever it answers, status and body: GSTR-1 JSON and CSV both refuse a period
+      // holding an invoice without HSN, which other specs leave behind, and a refusal
+      // that does not move is as good a reading as a file that does not.
       const reply = await call(page, 'GET', path);
       expect(reply.status, path).toBeLessThan(500);
       books[path] = `${reply.status} ${reply.text}`;
@@ -391,7 +391,7 @@ test.describe('Quotations and the books', () => {
       '/dashboard/metrics', `/analytics/sales-by-month?${RANGE}`, `/analytics/sales-by-product?${RANGE}`,
       '/invoices/?page_size=100', '/invoices/export', '/invoices/dues', `/ledgers/day-book?${RANGE}`,
       `/ledgers/${w.ledger.id}/statement?${RANGE}`, `/ledgers/tax-ledger/?${RANGE}`,
-      `/ledgers/tax-ledger/gstr1/summary?${RANGE}`, `/ledgers/tax-ledger/gstr1/export-csv?${RANGE}`,
+      `/ledgers/tax-ledger/gstr1/summary?${RANGE}`,
       '/inventory/?page_size=100', `/products/with-inventory?search=${encodeURIComponent(w.product.sku)}`,
     ]) {
       expect(moved, `${path} should show the new invoice`).toContain(path);

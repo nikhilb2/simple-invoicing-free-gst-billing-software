@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import and_, case, func, or_
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 from typing import Literal
 from decimal import Decimal
@@ -82,13 +83,25 @@ def adjust_inventory(
             detail=f"{product.name} is not serial-tracked — remove the serial numbers",
         )
 
-    inventory = db.query(Inventory).filter(
+    locked_query = db.query(Inventory).filter(
         Inventory.product_id == payload.product_id,
         Inventory.company_id == active_company.id,
-    ).with_for_update().first()
+    ).with_for_update()
+    inventory = locked_query.first()
     if not inventory:
-        inventory = Inventory(company_id=active_company.id, product_id=payload.product_id, quantity=0)
-        db.add(inventory)
+        if db.get_bind().dialect.name == "postgresql":
+            # product_id is globally unique (inventory_product_id_key), and the Product
+            # check above guarantees this product belongs to active_company.id, so
+            # ON CONFLICT (product_id) cannot mask another tenant's row before .one().
+            db.execute(
+                pg_insert(Inventory)
+                .values(company_id=active_company.id, product_id=payload.product_id, quantity=0)
+                .on_conflict_do_nothing(index_elements=[Inventory.product_id])
+            )
+            inventory = locked_query.one()
+        else:
+            inventory = Inventory(company_id=active_company.id, product_id=payload.product_id, quantity=0)
+            db.add(inventory)
 
     # Worked out from the locked row, so a target set lands on the right number even
     # when another write got there first, and a repeated one changes nothing.

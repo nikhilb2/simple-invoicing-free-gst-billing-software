@@ -22,10 +22,13 @@ test.describe('Invoices', () => {
    * Helper: set up a product, ledger, and inventory ready for invoicing.
    * Returns { sku, productName, ledgerName }.
    */
-  async function seedInvoiceData(page: import('@playwright/test').Page) {
+  async function seedInvoiceData(
+    page: import('@playwright/test').Page,
+    overrides: { productName?: string; ledgerName?: string } = {},
+  ) {
     const sku = uniqueSku();
-    const productName = `Inv-Prod ${sku}`;
-    const ledgerName = `Inv-Ledger-${Date.now().toString(36)}`;
+    const productName = overrides.productName ?? `Inv-Prod ${sku}`;
+    const ledgerName = overrides.ledgerName ?? `Inv-Ledger-${Date.now().toString(36)}`;
 
     // 1. Create product
     await clickNavLink(page, '/catalogue');
@@ -45,6 +48,29 @@ test.describe('Invoices', () => {
     await expectSuccess(page, 'Ledger created');
 
     return { sku, productName, ledgerName };
+  }
+
+  /** Bill a seeded product to a seeded ledger, through the composer. */
+  async function createSalesBill(
+    page: import('@playwright/test').Page,
+    sku: string,
+    ledgerName: string,
+    quantity = '5',
+  ) {
+    await clickNavLink(page, '/invoices');
+    await page.waitForTimeout(500);
+    await chooseVoucherType(page, 'sales');
+    await selectComboboxOption(page, 'invoice-ledger', ledgerName);
+    const productInputId =
+      (await page.locator('[id^="invoice-product-"]').first().getAttribute('id')) || 'invoice-product-1';
+    await selectComboboxOption(page, productInputId, sku);
+    await page.locator('[id^="invoice-quantity-"]').first().fill(quantity);
+    await page.click('button:has-text("Create invoice")');
+    await expectSuccess(page, /Invoice \S+ saved/);
+    // Every save opens the invoice preview. Without closing it the next
+    // createSalesBill call cannot reach the sidebar, so the test dies before it
+    // asserts anything (Vikram, review on #1523).
+    await page.getByRole('button', { name: 'Close invoice preview' }).click();
   }
 
   /* Due date, supplier reference, reference notes, shipping address, round off,
@@ -96,12 +122,13 @@ test.describe('Invoices', () => {
 
     // No picking from the dropdown: the empty first line already holds it.
     const productInputId = (await page.locator('[id^="invoice-product-"]').first().getAttribute('id')) || 'invoice-product-1';
-    await expect(page.locator(`#${productInputId}`)).toHaveValue(`${productName} (${sku})`);
+    // The box shows the name only; the SKU moved to its hover title (#1285).
+    await expect(page.locator(`#${productInputId}`)).toHaveValue(productName);
     await expect(page.locator('[id^="invoice-price-"]').first()).toHaveValue('125');
 
     // It stays selectable the usual way too.
     await selectComboboxOption(page, productInputId, sku);
-    await expect(page.locator(`#${productInputId}`)).toHaveValue(`${productName} (${sku})`);
+    await expect(page.locator(`#${productInputId}`)).toHaveValue(productName);
   });
 
   test('updates stock from the invoice quick action modal', async ({ authedPage: page }) => {
@@ -181,6 +208,80 @@ test.describe('Invoices', () => {
 
     await openInvoiceFeed(page);
     await expect(page.locator('.invoice-compact-card', { hasText: ledgerName }).first()).toBeVisible();
+  });
+
+  // A customer or item name that is one unbroken string widened the whole card:
+  // at 390px it grew to about 960px and pushed Duplicate and Cancel off screen,
+  // and every other card in the list stretched with it (#1517).
+  //
+  // The long text goes in through the data, not through the DOM: overwriting
+  // textContent on a React-rendered node is fragile (a re-render restores the old
+  // text), and the phone failure is driven by a long *item* name.
+  test('a long unbroken name does not widen the feed card', async ({ authedPage: page }) => {
+    const normal = await seedInvoiceData(page);
+    await createSalesBill(page, normal.sku, normal.ledgerName);
+
+    const longLedger = 'Q'.repeat(250);
+    const longProduct = 'P'.repeat(120);
+    const long = await seedInvoiceData(page, {
+      ledgerName: longLedger,
+      productName: longProduct,
+    });
+    await createSalesBill(page, long.sku, long.ledgerName);
+
+    await openInvoiceFeed(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator('.invoice-compact-card').first()).toBeVisible();
+
+    // The page must not scroll sideways.
+    const pageOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(pageOverflow).toBeLessThanOrEqual(1);
+
+    // The card with the long names must fit the viewport. Comparing the card to
+    // its own content would not catch this: when the card grows to 960px its own
+    // content fits inside it, so scrollWidth - clientWidth is 0.
+    const longCard = page
+      .locator('.invoice-compact-card', { hasText: longLedger.slice(0, 20) })
+      .first();
+    const longBox = await longCard.boundingBox();
+    expect(longBox).not.toBeNull();
+    expect(longBox!.width).toBeLessThanOrEqual(390);
+
+    // A normal bill beside it keeps its normal width instead of stretching.
+    const normalCard = page
+      .locator('.invoice-compact-card', { hasText: normal.ledgerName })
+      .first();
+    const normalBox = await normalCard.boundingBox();
+    expect(normalBox).not.toBeNull();
+    expect(normalBox!.width).toBeLessThanOrEqual(390);
+  });
+
+  // The composer keeps its products for 30 s. An item added in the Catalogue in
+  // that time is only known from the item box's server search; its line must
+  // still count in the totals (it read ₹0.00 and asked "Save a bill of ₹0.00?").
+  test('an item added in the Catalogue just after opening the composer counts in the totals', async ({ authedPage: page }) => {
+    await clickNavLink(page, '/invoices');
+    await expect(page.locator('[id^="invoice-product-"]').first()).toBeVisible();
+
+    const { sku, ledgerName } = await seedInvoiceData(page);
+
+    await clickNavLink(page, '/invoices');
+    await chooseVoucherType(page, 'sales');
+    await selectComboboxOption(page, 'invoice-ledger', ledgerName);
+    const productInputId =
+      (await page.locator('[id^="invoice-product-"]').first().getAttribute('id')) || 'invoice-product-1';
+    await selectComboboxOption(page, productInputId, sku);
+    await page.locator('[id^="invoice-quantity-"]').first().fill('5');
+
+    const totals = page.locator('.composer-totals');
+    await expect(totals).toContainText(/Taxable value\s*₹500\.00/);
+    await expect(totals).toContainText(/Total\s*₹590\.00/);
+
+    await page.click('button:has-text("Create invoice")');
+    await expect(page.getByRole('dialog', { name: /Save a bill of/ })).toHaveCount(0);
+    await expectSuccess(page, /Invoice \S+ saved/);
   });
 
   test('creates a purchase invoice', async ({ authedPage: page }) => {
@@ -327,7 +428,7 @@ test.describe('Invoices', () => {
     await expect(page.locator('.empty-state')).toContainText('No invoices match “ZZZZNONEXISTENT999”.');
   });
 
-  test('shows friendly empty state with CTA when no invoices exist', async ({ authedPage: page }) => {
+  test('shows first-bill empty state with CTA when no invoices exist', async ({ authedPage: page }) => {
     // Mock only the invoices list to return empty so we can verify the empty-state UI
     await page.route(/\/api\/invoices\//, (route) =>
       route.fulfill({
@@ -357,10 +458,10 @@ test.describe('Invoices', () => {
     await page.waitForTimeout(1000);
 
     const emptyState = page.locator('.empty-state');
-    await expect(emptyState).toContainText('No invoices registered yet');
-    await expect(emptyState).toContainText('first invoice');
+    await expect(emptyState).toContainText('No bills yet');
+    await expect(emptyState).toContainText('Your first bill takes about a minute.');
 
-    const ctaButton = page.locator('button:has-text("Create First Invoice")');
+    const ctaButton = emptyState.getByRole('button', { name: 'Finish your first bill' });
     await expect(ctaButton).toBeVisible();
   });
 

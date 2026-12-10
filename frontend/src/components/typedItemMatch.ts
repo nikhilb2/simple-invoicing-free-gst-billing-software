@@ -5,7 +5,9 @@
  * hint and the check on Create invoice).
  *
  * - `exact`: one saved item's name or SKU is the typed text (trimmed, any
- *   case), or the text is the box's own label for it, `Name (SKU)`.
+ *   case), or the text is that item's old label form, `Name (SKU)` (the box
+ *   itself now shows the name only, #1285, but a pasted old label still
+ *   selects it).
  * - `several`: two or more items match exactly, or none does exactly and the
  *   text is part of one or more (name or SKU), as the list filters them. A
  *   part of just one item ("Toor" for "Toor Dal 1kg") most likely means it, so
@@ -55,8 +57,9 @@ function normalised(text: string): string {
 
 /**
  * Whether the text in the box of a picked item is no longer that item (#1374):
- * it is neither the item's name nor the box's own label `Name (SKU)`, case and
- * extra spaces ignored. Empty text counts as typed over.
+ * it is neither the item's name (the box's label since #1285) nor its old label
+ * form `Name (SKU)`, case and extra spaces ignored. Empty text counts as typed
+ * over.
  */
 export function isTypedOver(text: string, product: { name: string; sku: string }): boolean {
   const typed = normalised(text);

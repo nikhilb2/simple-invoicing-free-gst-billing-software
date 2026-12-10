@@ -390,19 +390,35 @@ def create_listing(
     if product is None:
         raise HTTPException(status_code=404, detail="Product not found")
 
+    # One row per company+product (unique index), whatever its status.
+    # Lock the row: two simultaneous retries would otherwise both see an unsent
+    # draft and both publish it. The second waits here, then sees the remote id.
     existing = (
         db.query(MarketplaceListing)
         .filter(
             MarketplaceListing.company_id == active_company.id,
             MarketplaceListing.product_id == product.id,
-            MarketplaceListing.status != "withdrawn",
         )
+        .with_for_update()
         .first()
     )
-    if existing is not None:
+    if existing is not None and existing.status == "withdrawn":
+        # The guide says withdrawing is final, and the row has to stay for
+        # orders that reference it, so a clear 409 instead of an IntegrityError.
+        raise HTTPException(
+            status_code=409,
+            detail="This product's listing was withdrawn and cannot be published again",
+        )
+    if existing is not None and not listings_service.is_unpublished_draft(existing):
         raise HTTPException(status_code=409, detail="This product is already listed")
 
-    listing = listings_service.build_listing(db, connection, product, payload)
+    if existing is not None:
+        # An earlier publish failed and left a draft the marketplace never saw:
+        # send it now with what the user just entered.
+        listing = existing
+        listings_service.apply_create_fields(listing, product, payload)
+    else:
+        listing = listings_service.build_listing(db, connection, product, payload)
     available = (
         Decimal(str(payload.available_quantity))
         if payload.available_quantity is not None
@@ -440,12 +456,16 @@ def patch_listing(
     active_company: CompanyProfile = Depends(get_active_company),
 ):
     connection = _require_connection(db, active_company.id)
+    # Lock the row: update_listing may publish an unsent draft, and two
+    # simultaneous requests must not both do that. The second waits, then sees
+    # the remote id and takes the ordinary update path.
     listing = (
         db.query(MarketplaceListing)
         .filter(
             MarketplaceListing.id == listing_id,
             MarketplaceListing.company_id == active_company.id,
         )
+        .with_for_update()
         .first()
     )
     if listing is None:
@@ -454,6 +474,17 @@ def patch_listing(
         listings_service.update_listing(
             db, connection, listing, payload, client_for_connection(connection)
         )
+    except listings_service.ListingQuantityRangeError as exc:
+        # Shaped like FastAPI's own validation errors, so the frontend reads
+        # it the same way as a 422 the schema raised.
+        raise HTTPException(
+            status_code=422,
+            detail=[{
+                "type": "value_error",
+                "loc": ["body", exc.field],
+                "msg": str(exc),
+            }],
+        ) from exc
     except MarketplaceError as exc:
         raise _http(exc) from exc
     db.refresh(listing)

@@ -25,6 +25,16 @@ export function createOption({ query, typed, canCreate, noun = 'product' }: Crea
 }
 
 /**
+ * What the box shows once a product is picked: its name alone (#1285). The SKU
+ * stays reachable: the dropdown rows name it, and the input's hover title
+ * carries "Name (SKU)" on a desktop. Matching still takes both forms, so a
+ * pasted "Name (SKU)" keeps selecting the item.
+ */
+export function productInputLabel(product: { name: string }): string {
+  return product.name;
+}
+
+/**
  * The label the box should show after its selected product changes, or null to
  * leave the text alone. A cleared selection clears the stale name, but only on
  * the change itself: while nothing is selected, the text is what the user is
@@ -35,7 +45,7 @@ export function labelForValueChange(
   value: string,
   product: { name: string; sku: string } | undefined,
 ): string | null {
-  if (product) return `${product.name} (${product.sku})`;
+  if (product) return productInputLabel(product);
   if (previousValue && !value) return '';
   return null;
 }

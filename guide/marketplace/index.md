@@ -44,7 +44,7 @@ Orders only arrive when the app syncs, which happens every 60 seconds while it i
 
 ## Sell: publish a listing
 
-From **Marketplace → My Listings**, click **Publish a product**. Or click the store icon on a row in [Products & Stock](../catalogue/products).
+From **Marketplace → My Listings**, click **Publish a product**. Or open **⋯** on its row in [Products & Stock](../catalogue/products) and choose **Publish to marketplace**.
 
 1. Choose the **Product**. Its GST rate, HSN and unit come from the product.
 2. Enter the **Asking price**, either **Excluding GST** or **Including GST**. The marketplace stores the price without tax, and the preview shows what the buyer pays.

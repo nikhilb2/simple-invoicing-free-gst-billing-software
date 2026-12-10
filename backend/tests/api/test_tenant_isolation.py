@@ -799,6 +799,38 @@ def test_payment_update_and_cancel_follow_the_membership_role(client, db_session
     assert cancelled.status_code == 200, cancelled.text
 
 
+def test_staff_membership_can_record_receipts_but_not_opening_balances(client, db_session, tenants, act_as):
+    company = db_session.get(CompanyProfile, tenants.company_a)
+    add_membership(db_session, tenants.user_b, company, UserRole.staff)
+    # A global admin gains nothing where the membership is only staff.
+    tenants.user_b.role = UserRole.admin
+    db_session.commit()
+
+    act_as(tenants.user_b)
+    headers = _headers(tenants.company_a)
+    receipt = client.post("/api/payments/", headers=headers, json={
+        "ledger_id": tenants.ledger,
+        "voucher_type": "receipt",
+        "amount": 25,
+        "mode": "cash",
+    })
+    assert receipt.status_code == 200, receipt.text
+    supplier_payment = client.post("/api/payments/", headers=headers, json={
+        "ledger_id": tenants.ledger,
+        "voucher_type": "payment",
+        "amount": 10,
+        "mode": "cash",
+    })
+    assert supplier_payment.status_code == 200, supplier_payment.text
+    opening = client.post("/api/payments/", headers=headers, json={
+        "ledger_id": tenants.ledger,
+        "voucher_type": "opening_balance",
+        "amount": 100,
+    })
+    assert opening.status_code == 403, opening.text
+    assert opening.json() == {"detail": "Insufficient permissions"}
+
+
 # ---------------------------------------------------------------------------
 # Numbering is per company
 # ---------------------------------------------------------------------------

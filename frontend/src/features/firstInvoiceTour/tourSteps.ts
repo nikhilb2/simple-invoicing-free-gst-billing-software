@@ -209,7 +209,7 @@ export const PAUSED_STRIP = {
   eyebrowSuffix: 'Walkthrough paused',
   title: 'Your invoice is waiting',
   body: "You left the invoice page. Carry on whenever you're ready.",
-  back: 'Back to the invoice',
+  back: 'Finish your first bill',
   exit: 'Exit walkthrough',
 } as const;
 

@@ -118,8 +118,10 @@ test.describe('Serial scanning', () => {
     });
 
     return {
-      phone: { id: phone.id, sku: phoneSku, name: phoneName, label: `${phoneName} (${phoneSku})` },
-      accessory: { id: accessory.id, sku: accessorySku, name: accessoryName, label: `${accessoryName} (${accessorySku})` },
+      // The box's label is the name only (#1285); the SKU stays on the seed
+      // for the scans, and `label` is what the box shows after one.
+      phone: { id: phone.id, sku: phoneSku, name: phoneName, label: phoneName },
+      accessory: { id: accessory.id, sku: accessorySku, name: accessoryName, label: accessoryName },
       ledgerId: ledger.id,
       ledgerName,
     };

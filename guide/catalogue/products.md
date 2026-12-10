@@ -52,17 +52,21 @@ The amber **low on this page** chip at the top jumps straight to the Low stock t
 
 ## Change a product
 
-Each row has these action icons:
+Each row has two buttons on the right. They stay in view when the table scrolls sideways.
 
-| Icon | What it does |
+- **Edit**: change name, SKU, prices, reorder level and GST rate in the row.
+- **⋯** (More actions): opens a menu with the rest.
+
+| Menu item | What it does |
 |---|---|
-| **Quick edit** (pencil) | Edit name, SKU, prices, reorder level and GST rate in the row. |
-| **All settings** (sliders) | Opens the full form. |
+| **All settings** | Opens the full form. |
 | **Duplicate** | Starts a new product with everything copied except the SKU, opening stock and serials. A bill of materials is not copied. |
 | **Serial numbers** | Serial-tracked products only. Lists every serial and where it went. |
 | **Bill of materials** | Made-in-house products only. |
-| **Publish to marketplace** | See [Marketplace](../marketplace/). |
-| **Delete** (red bin) | Deletes the product, if nothing depends on it. |
+| **Publish to marketplace** | Only when a marketplace is connected. See [Marketplace](../marketplace/). |
+| **Delete** | Deletes the product, if nothing depends on it. |
+
+On a phone, each row shows these actions as icons instead.
 
 ## Adjust stock
 

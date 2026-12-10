@@ -186,10 +186,10 @@ test.describe('Invoice series — correct FY used based on invoice date', () => 
     },
   );
 
-  // Known to fail intermittently because of the app bug in
-  // https://github.com/nikhilb2/simple-invoicing-free-gst-billing-software/issues/687 (the Invoice series
-  // card can stay on every FY's series). Left active, not test.fail/fixme: the
-  // failure is intermittent, so test.fail would break the run whenever it passes.
+  // Reads the Invoice series card after each switch, so it needs every
+  // ensureAndActivateFY to reach the server before the next page.goto (the
+  // helper waits for the activate response). Without that wait the switch was
+  // sometimes cancelled and the card showed the other FY's counter.
   test(
     'backdated and current-FY invoices each have independent sequence counters',
     async ({ authedPage: page }) => {

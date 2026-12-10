@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import axios from 'axios';
 import { useQuery } from '@tanstack/react-query';
@@ -16,6 +16,12 @@ import type {
   CompanyProfileUpdate,
   CompanySelectOut,
 } from '../types/api';
+
+/* Picking the company you are already in only closes the list. It must not
+   send /company/select or reload the app (#1259). */
+export function companyRowPickAction(company: Pick<CompanyListItem, 'is_active'>): 'close' | 'switch' {
+  return company.is_active ? 'close' : 'switch';
+}
 
 export default function CompanySelector({ onDialogOpen, onDialogClose }: {
   onDialogOpen?: () => void;
@@ -39,6 +45,7 @@ export default function CompanySelector({ onDialogOpen, onDialogClose }: {
   const [newCompanySubmitting, setNewCompanySubmitting] = useState(false);
   const [newCompanyError, setNewCompanyError] = useState('');
   const companyDropdownRef = useRef<HTMLDivElement>(null);
+  const companyListRef = useRef<HTMLDivElement>(null);
 
   const companiesQuery = useQuery({
     queryKey: ['sidebar-companies'],
@@ -65,6 +72,14 @@ export default function CompanySelector({ onDialogOpen, onDialogClose }: {
     ? getApiErrorMessage(companiesQuery.error, 'Failed to load companies')
     : '';
   const effectiveCompanyError = companyError || queryError;
+
+  /* The list height is capped against the viewport, not the switcher
+     position, so it cannot collapse when the switcher sits low in the
+     sidebar. Scroll the sidebar so the open list is in view instead. */
+  useLayoutEffect(() => {
+    if (!companyDropdownOpen) return;
+    companyListRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [companyDropdownOpen]);
 
   useEffect(() => {
     if (!companyDropdownOpen) return;
@@ -153,6 +168,7 @@ export default function CompanySelector({ onDialogOpen, onDialogClose }: {
         </button>
         {companyDropdownOpen && (
           <div
+            ref={companyListRef}
             role="listbox"
             style={{
               position: 'absolute',
@@ -164,7 +180,8 @@ export default function CompanySelector({ onDialogOpen, onDialogClose }: {
               borderRadius: '0.75rem',
               boxShadow: '0 4px 24px rgb(var(--rgb-shadow) / 0.45)',
               zIndex: 100,
-              overflow: 'hidden',
+              overflowY: 'auto',
+              maxHeight: 'min(320px, calc(100vh - 32px))',
               color: 'var(--text)',
             }}
           >
@@ -179,11 +196,13 @@ export default function CompanySelector({ onDialogOpen, onDialogClose }: {
                 key={company.id}
                 role="option"
                 aria-selected={company.is_active}
+                aria-current={company.is_active ? 'true' : undefined}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
                   gap: '0.5rem',
                   width: '100%',
+                  minHeight: 44,
                   textAlign: 'left',
                   padding: '0.5rem 0.75rem',
                   background: 'none',
@@ -195,12 +214,20 @@ export default function CompanySelector({ onDialogOpen, onDialogClose }: {
                 }}
                 disabled={companySwitchingId !== null}
                 onClick={() => {
+                  if (companyRowPickAction(company) === 'close') {
+                    setCompanyDropdownOpen(false);
+                    switcherRef.current?.focus();
+                    return;
+                  }
                   void handleCompanySwitch(company.id);
                   setCompanyDropdownOpen(false);
                 }}
               >
-                <span style={{ width: '1rem' }}>{company.is_active ? '✓' : ''}</span>
-                {company.name || `Company #${company.id}`}
+                <span style={{ width: '1rem', flexShrink: 0 }}>{company.is_active ? '✓' : ''}</span>
+                <span style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{company.name || `Company #${company.id}`}</span>
+                {company.is_active && (
+                  <span style={{ color: 'var(--muted)', fontSize: '0.75rem', fontWeight: 500, flexShrink: 0 }}>Current</span>
+                )}
               </button>
             ))}
             {canCreateCompany && (
@@ -210,6 +237,7 @@ export default function CompanySelector({ onDialogOpen, onDialogClose }: {
                   style={{
                     display: 'block',
                     width: '100%',
+                    minHeight: 44,
                     textAlign: 'left',
                     padding: '0.5rem 0.75rem',
                     background: 'none',

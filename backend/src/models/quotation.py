@@ -103,6 +103,10 @@ class Quotation(Base):
         Integer, ForeignKey("ledger_addresses.id", ondelete="SET NULL"), nullable=True
     )
 
+    # Two-digit GST state code the offer is for, as on invoices.place_of_supply (#1583).
+    # NULL on quotes saved before it existed: their tax heads came from the two GSTINs.
+    place_of_supply = Column(String(2), nullable=True)
+
     reference_notes = Column(String, nullable=True)
     tax_inclusive = Column(Boolean, nullable=False, default=False)
     apply_round_off = Column(Boolean, nullable=False, default=False)

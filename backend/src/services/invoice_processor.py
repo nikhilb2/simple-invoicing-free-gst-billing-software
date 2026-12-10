@@ -22,7 +22,7 @@ from src.models.company import CompanyProfile
 from src.models.invoice import Invoice, InvoiceItem
 from src.models.ledger_address import LedgerAddress
 from src.models.product import Product
-from src.schemas.invoice import InvoiceCreate
+from src.schemas.invoice import DUE_DATE_BEFORE_INVOICE_DATE, InvoiceCreate
 from src.services.document_totals import (
     apply_discount_and_round_off,
     require_money_fits,
@@ -55,21 +55,28 @@ from src.services.company_access import company_scope, legacy_default_company
 # Module-level helpers — backward-compatible shims (delegate to InventoryManager)
 # ---------------------------------------------------------------------------
 
-def invoice_has_credit_notes(db: Session, invoice_id: int) -> bool:
-    """Whether an active credit note credits the invoice.
+def active_credit_notes_for_invoice(db: Session, invoice_id: int) -> list:
+    """Every active credit note that credits the invoice, in id order (#1542).
 
     Cancelled notes do not count: their stock effect was unwound when they
     were cancelled.
     """
     from src.models.credit_note import CreditNote, CreditNoteItem  # noqa: PLC0415
 
-    query = (
-        db.query(CreditNoteItem.id)
-        .join(CreditNote, CreditNote.id == CreditNoteItem.credit_note_id)
+    return (
+        db.query(CreditNote)
+        .join(CreditNoteItem, CreditNoteItem.credit_note_id == CreditNote.id)
         .filter(CreditNoteItem.invoice_id == invoice_id)
         .filter(CreditNote.status == "active")
+        .distinct()
+        .order_by(CreditNote.id)
+        .all()
     )
-    return query.first() is not None
+
+
+def invoice_has_credit_notes(db: Session, invoice_id: int) -> bool:
+    """Whether an active credit note credits the invoice."""
+    return bool(active_credit_notes_for_invoice(db, invoice_id))
 
 
 def detach_cancelled_credit_notes(db: Session, invoice_id: int) -> None:
@@ -409,6 +416,16 @@ class InvoiceProcessor:
 
     @staticmethod
     def keep_billed_rates(payload: InvoiceCreate, saved_items: list) -> InvoiceCreate:
+        """:meth:`keep_billed_line_rates` for an invoice edit."""
+        lines = InvoiceProcessor.keep_billed_line_rates(
+            payload.items, saved_items, is_sale_voucher=payload.voucher_type == "sales"
+        )
+        return payload.model_copy(update={"items": lines})
+
+    @staticmethod
+    def keep_billed_line_rates(
+        payload_items: list, saved_items: list, *, is_sale_voucher: bool
+    ) -> list:
         """The payload for an edit, with each line that was already on the bill keeping its billed GST rate and HSN/SAC.
 
         The invoice composer does not send ``gst_rate`` or ``hsn_sac``, so without this
@@ -430,7 +447,7 @@ class InvoiceProcessor:
         for index, saved_item in enumerate(saved):
             by_signature.setdefault(InvoiceProcessor.line_signature(saved_item), []).append(index)
         matched: dict[int, int] = {}
-        for position, line in enumerate(payload.items):
+        for position, line in enumerate(payload_items):
             if line.unit_price is None or position >= len(saved):
                 continue
             signature = InvoiceProcessor.line_signature(line)
@@ -438,23 +455,22 @@ class InvoiceProcessor:
                 matched[position] = position
                 unused.discard(position)
                 by_signature[signature].remove(position)
-        for position, line in enumerate(payload.items):
+        for position, line in enumerate(payload_items):
             if position in matched or line.unit_price is None:
                 continue
             candidates = by_signature.get(InvoiceProcessor.line_signature(line), [])
             if candidates:
                 matched[position] = candidates.pop(0)
                 unused.discard(matched[position])
-        for position, line in enumerate(payload.items):
+        for position, line in enumerate(payload_items):
             if position in matched:
                 continue
             index = next((i for i in sorted(unused) if saved[i].product_id == line.product_id), None)
             if index is not None:
                 matched[position] = index
                 unused.discard(index)
-        is_sale = payload.voucher_type == "sales"
         lines = []
-        for position, line in enumerate(payload.items):
+        for position, line in enumerate(payload_items):
             if position not in matched:
                 lines.append(line)
                 continue
@@ -462,13 +478,13 @@ class InvoiceProcessor:
             kept = {}
             if (
                 line.gst_rate is None and billed.gst_rate is not None
-                and not (is_sale and gst_rate_warning(billed.gst_rate))
+                and not (is_sale_voucher and gst_rate_warning(billed.gst_rate))
             ):
                 kept["gst_rate"] = float(billed.gst_rate)
             if not line.hsn_sac and billed.hsn_sac and is_known_hsn_sac(billed.hsn_sac):
                 kept["hsn_sac"] = billed.hsn_sac
             lines.append(line.model_copy(update=kept) if kept else line)
-        return payload.model_copy(update={"items": lines})
+        return lines
 
     def validate_gst_rates(
         self,
@@ -500,13 +516,29 @@ class InvoiceProcessor:
             ))
 
     @staticmethod
-    def purchase_gst_warnings(invoice: Invoice, company: CompanyProfile) -> list[str]:
+    def purchase_gst_warnings(db: Session, invoice: Invoice, company: CompanyProfile) -> list[str]:
         if invoice.voucher_type != "purchase" or not (company.gst or "").strip():
             return []
-        return [
-            f"Purchase item #{item.id}: {warning} The supplier's rate was kept."
-            for item in invoice.items if (warning := gst_rate_warning(item.gst_rate))
-        ]
+
+        items = [item for item in invoice.items if gst_rate_warning(item.gst_rate)]
+        if not items:
+            return []
+
+        product_ids = {item.product_id for item in items if item.product_id is not None}
+        product_names = dict(
+            db.query(Product.id, Product.name)
+            .filter(company_scope(Product.company_id, company.id), Product.id.in_(product_ids))
+            .all()
+        ) if product_ids else {}
+
+        warnings = []
+        for item in items:
+            product_name = product_names.get(item.product_id) or item.description or "Unnamed item"
+            rate = format(Decimal(str(item.gst_rate)).normalize(), "f")
+            warnings.append(
+                f"{product_name}: {rate}% is not a GST rate. The supplier's rate was kept."
+            )
+        return warnings
 
     def calculate_totals(
         self,
@@ -712,6 +744,13 @@ class InvoiceProcessor:
                 payload.invoice_date, datetime.min.time()
             )
 
+        # The schema refuses this when both dates are sent. An edit without an
+        # invoice_date keeps the stored one, so check against the bill's own date
+        # (#1250).
+        bill_day = invoice.invoice_date.date() if invoice.invoice_date else india_today()
+        if payload.due_date is not None and payload.due_date < bill_day:
+            raise HTTPException(status_code=422, detail=DUE_DATE_BEFORE_INVOICE_DATE)
+
         invoice.due_date = (
             datetime.combine(payload.due_date, datetime.min.time())
             if payload.due_date is not None
@@ -803,12 +842,13 @@ class InvoiceProcessor:
                 else None
             )
             require_money_fits(
-                f"The amounts for {result['product'].name}",
                 result["unit_price"],
                 result["taxable_amount"],
                 result["tax_amount"],
                 result["line_total"],
                 Decimal(str(item_dval)) if item_dval is not None else Decimal("0"),
+                item_name=result["product"].name,
+                currency_code=invoice.company_currency_code,
             )
             invoice_item = InvoiceItem(
                 invoice_id=invoice.id,
@@ -875,12 +915,13 @@ class InvoiceProcessor:
         # Apply invoice-level discount, TCS and round off
         apply_discount_and_round_off(invoice, raw_total, payload.discount_type, payload.discount_value, tcs=tcs)
         require_money_fits(
-            "The invoice totals and discount",
             taxable_total,
             tax_total,
             Decimal(str(invoice.total_amount)),
             Decimal(str(invoice.tcs_amount or 0)),
             Decimal(str(payload.discount_value)) if payload.discount_value is not None else Decimal("0"),
+            document_word="bill",
+            currency_code=invoice.company_currency_code,
         )
 
         # An edit that shrinks the total below what active receipts/payments

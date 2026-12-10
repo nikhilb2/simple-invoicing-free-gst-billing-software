@@ -8,20 +8,20 @@ import type { Product, ProductCreate } from '../../types/api';
 import SerialChips from '../invoices/components/SerialChips';
 import type { CatalogueRow } from './types';
 import GstRateSelect from './GstRateSelect';
-import { saveEditedProduct, StockReadError, type SavedProduct } from './saveProductStock';
+import { saveEditedProduct, stockFailureMessage, type SavedProduct } from './saveProductStock';
 import {
   NO_STOCK_SAVED_NOTE,
   NO_STOCK_WARNING,
-  CURRENT_STOCK_FAILED,
   CURRENT_STOCK_HELPER,
   CURRENT_STOCK_NOTE,
-  CURRENT_STOCK_REFUSED,
   CURRENT_STOCK_ZERO_WARNING,
   asksCurrentStock,
   currentStockProblem,
+  stockTypedProblem,
   STOCK_NOT_COUNTED_NOTE,
   hsnProblem,
   errorAfterHsnEdit,
+  shownHsnError,
   plainProductError,
   productFieldProblems,
   revealFieldError,
@@ -200,6 +200,9 @@ export default function ProductFormModal({
   // request. Left claimed on success: the dialog is closing.
   const [submitGuard] = useState(createSubmitGuard);
   const [error, setError] = useState('');
+  // A save was refused for the HSN/SAC code; cleared as soon as the code is edited (#1525).
+  const [hsnRefused, setHsnRefused] = useState(false);
+  const hsnError = shownHsnError(hsnRefused, form.hsn_sac);
   // The fields a save was refused for, and the id to bring into view after that render.
   const [flagged, setFlagged] = useState<ProductFieldKey[]>([]);
   const [reveal, setReveal] = useState<{ id: string } | null>(null);
@@ -215,6 +218,8 @@ export default function ProductFormModal({
   // quantity field must survive a retry after the product itself saved.
   const [countedAtOpen] = useState(() => row?.maintain_inventory ?? true);
   const [stockNow, setStockNow] = useState('');
+  const [stockNowBadInput, setStockNowBadInput] = useState(false);
+  const [initialQtyBadInput, setInitialQtyBadInput] = useState(false);
   // What the last product update sent, and what it answered: a retry skips the
   // product calls only when nothing changed since.
   const savedRef = useRef<SavedProduct | null>(null);
@@ -245,7 +250,14 @@ export default function ProductFormModal({
   function update<K extends keyof FormState>(key: K, value: FormState[K]) {
     setForm((current) => ({ ...current, [key]: value }));
     // Unticking drops the number typed for the stock question.
-    if (key === 'maintain_inventory' && value === false) setStockNow('');
+    if (key === 'maintain_inventory' && value === false) {
+      setStockNow('');
+      setStockNowBadInput(false);
+      setInitialQtyBadInput(false);
+    }
+    if (key === 'track_serials' && value === true) {
+      setInitialQtyBadInput(false);
+    }
   }
 
   /** Serial tracking rules out fractional units and cannot run without stock. */
@@ -261,12 +273,17 @@ export default function ProductFormModal({
 
   /* A product that does not count stock opens with none: the API refuses a
      quantity for it, so one typed before unticking is dropped. */
+  const asksInitialStock = !isEdit && form.maintain_inventory && !form.track_serials;
+  const initialQtyProblem = asksInitialStock
+    ? stockTypedProblem(form.initial_quantity, initialQtyBadInput)
+    : '';
+
   const openingQuantity = !form.maintain_inventory
     ? 0
     : form.track_serials
       ? form.serial_numbers.length
       : Number(form.initial_quantity || 0);
-  const noOpeningStock = !isEdit && startsWithNoStock(form.maintain_inventory, openingQuantity);
+  const noOpeningStock = !isEdit && !initialQtyProblem && startsWithNoStock(form.maintain_inventory, openingQuantity);
 
   const shows = (field: AdvancedField) => isAdvancedFieldVisible(field, nextPinned, prefs);
   const hiddenAdvanced = ADVANCED_FIELDS.filter((field) => !shows(field));
@@ -282,7 +299,8 @@ export default function ProductFormModal({
 
   const asksStock = isEdit && asksCurrentStock(countedAtOpen, form.maintain_inventory, form.track_serials);
   const stockNowProblem = asksStock
-    ? currentStockProblem(stockNow, { allowDecimal: form.allow_decimal, name: row?.name, unit: resolvedUnit || 'Pieces' })
+    ? stockTypedProblem(stockNow, stockNowBadInput) ||
+      currentStockProblem(stockNow, { allowDecimal: form.allow_decimal, name: row?.name, unit: resolvedUnit || 'Pieces' })
     : '';
   const startingStock = asksStock && !stockNowProblem ? Number(stockNow || 0) : 0;
 
@@ -339,8 +357,6 @@ export default function ProductFormModal({
     }
     const gst = Number(form.gst_rate);
     if (Number.isNaN(gst) || gst < 0 || gst > 100) return 'GST rate must be between 0 and 100.';
-    const hsn = hsnProblem(form.hsn_sac);
-    if (hsn) return hsn;
     if (unitIsCustom && !customUnit.trim()) return 'Enter a unit name.';
     if (form.is_producable && form.production_cost !== '' && Number(form.production_cost) < 0) {
       return 'Production cost cannot be negative.';
@@ -365,11 +381,27 @@ export default function ProductFormModal({
     }
     setFlagged([]);
 
+    if (initialQtyProblem) {
+      setError('');
+      setReveal({ id: 'product-initial-qty' });
+      return;
+    }
+
     if (stockNowProblem) {
       setError('');
       setReveal({ id: 'product-current-stock' });
       return;
     }
+
+    if (hsnProblem(form.hsn_sac)) {
+      // Said under the HSN field, not as a red box at the bottom of the sheet,
+      // which a phone user has to scroll to (#1525, like the quick-add #1440).
+      setError('');
+      setHsnRefused(true);
+      setReveal({ id: 'product-hsn' });
+      return;
+    }
+    setHsnRefused(false);
 
     const message = validate();
     if (message) {
@@ -401,8 +433,7 @@ export default function ProductFormModal({
             purchase_price: form.purchase_price === '' ? 0 : Number(form.purchase_price),
             reorder_level: form.reorder_level === '' ? 0 : Number(form.reorder_level),
           },
-          // The typed number is the resulting stock, so it is compared with what the
-          // server holds now and only the difference is posted.
+          // The typed number is the resulting stock: the server sets it, under its row lock.
           stock: asksStock ? startingStock : null,
           saved: savedRef.current,
           note: CURRENT_STOCK_NOTE,
@@ -411,15 +442,9 @@ export default function ProductFormModal({
         if (outcome.stockError) {
           submitGuard.release();
           setSubmitting(false);
-          // Fixed lines only, never the server's sentence: the read failure and a
-          // network or 5xx failure say what to do; a 4xx refusal says to check the number.
-          setError(
-            outcome.stockError instanceof StockReadError
-              ? outcome.stockError.message
-              : isConnectionOrServerError(outcome.stockError)
-                ? CURRENT_STOCK_FAILED
-                : CURRENT_STOCK_REFUSED,
-          );
+          // Fixed lines only, never the server's sentence: a network or 5xx failure says
+          // what to do; a 4xx refusal says to check the number.
+          setError(stockFailureMessage(outcome.stockError));
           return;
         }
         const product = outcome.saved.product;
@@ -544,15 +569,22 @@ export default function ProductFormModal({
               <span>HSN / SAC code (optional)</span>
               <input
                 id="product-hsn"
-                aria-describedby="product-hsn-hint"
+                aria-describedby={hsnError ? 'product-hsn-error product-hsn-hint' : 'product-hsn-hint'}
+                aria-invalid={hsnError ? true : undefined}
                 className="input"
                 inputMode="numeric"
                 value={form.hsn_sac}
                 onChange={(e) => {
                   update('hsn_sac', e.target.value);
+                  setHsnRefused(false);
                   setError(errorAfterHsnEdit);
                 }}
               />
+              {hsnError ? (
+                <p className="field-error field-error--block" id="product-hsn-error" role="alert">
+                  {hsnError}
+                </p>
+              ) : null}
               <p className="field-hint" id="product-hsn-hint">4, 6 or 8 digits, on your supplier's bill. You can add it later.</p>
             </label>
 
@@ -640,11 +672,22 @@ export default function ProductFormModal({
                     step={form.allow_decimal ? '0.001' : '1'}
                     min="0"
                     value={form.initial_quantity}
-                    onChange={(e) => update('initial_quantity', e.target.value)}
+                    onChange={(e) => {
+                      setInitialQtyBadInput(e.target.validity.badInput);
+                      update('initial_quantity', e.target.value);
+                    }}
+                    aria-describedby={initialQtyProblem ? 'product-initial-qty-error' : 'product-initial-qty-hint'}
+                    {...(initialQtyProblem ? { 'aria-invalid': true as const } : {})}
                   />
-                  <p className="field-hint">
-                    After this, stock only moves through an audited adjustment.
-                  </p>
+                  {initialQtyProblem ? (
+                    <p className="field-error field-error--block" id="product-initial-qty-error" role="alert">
+                      {initialQtyProblem}
+                    </p>
+                  ) : (
+                    <p className="field-hint" id="product-initial-qty-hint">
+                      After this, stock only moves through an audited adjustment.
+                    </p>
+                  )}
                 </label>
               )}
               {noOpeningStock ? (
@@ -772,7 +815,10 @@ export default function ProductFormModal({
                             step={form.allow_decimal ? '0.001' : '1'}
                             placeholder="0"
                             value={stockNow}
-                            onChange={(e) => setStockNow(e.target.value)}
+                            onChange={(e) => {
+                              setStockNowBadInput(e.target.validity.badInput);
+                              setStockNow(e.target.value);
+                            }}
                             aria-describedby={`product-current-stock-unit ${
                               stockNowProblem ? 'product-current-stock-error' : 'product-current-stock-note'
                             }`}

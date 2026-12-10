@@ -65,7 +65,7 @@ def test_dues_ageing_buckets_remaining_amounts(client):
             product_id,
             200,
             (today - timedelta(days=10)).isoformat(),
-            today.isoformat(),
+            (today - timedelta(days=10)).isoformat(),
         )
         partly_paid = _create_invoice(
             client,
@@ -73,7 +73,7 @@ def test_dues_ageing_buckets_remaining_amounts(client):
             product_id,
             300,
             (today - timedelta(days=40)).isoformat(),
-            today.isoformat(),
+            (today - timedelta(days=40)).isoformat(),
         )
         _create_invoice(
             client,
@@ -81,7 +81,7 @@ def test_dues_ageing_buckets_remaining_amounts(client):
             product_id,
             150,
             (today - timedelta(days=70)).isoformat(),
-            today.isoformat(),
+            (today - timedelta(days=70)).isoformat(),
         )
         _create_invoice(
             client,
@@ -89,7 +89,7 @@ def test_dues_ageing_buckets_remaining_amounts(client):
             product_id,
             400,
             (today - timedelta(days=100)).isoformat(),
-            today.isoformat(),
+            (today - timedelta(days=100)).isoformat(),
         )
         fully_paid = _create_invoice(
             client,
@@ -97,7 +97,7 @@ def test_dues_ageing_buckets_remaining_amounts(client):
             product_id,
             120,
             (today - timedelta(days=20)).isoformat(),
-            today.isoformat(),
+            (today - timedelta(days=20)).isoformat(),
         )
 
         _create_receipt(
@@ -164,7 +164,7 @@ def test_dues_ageing_responds_to_ledger_and_search_filters(client):
             product_id,
             100,
             (today - timedelta(days=10)).isoformat(),
-            today.isoformat(),
+            (today - timedelta(days=10)).isoformat(),
         )
 
         by_ledger = client.get(

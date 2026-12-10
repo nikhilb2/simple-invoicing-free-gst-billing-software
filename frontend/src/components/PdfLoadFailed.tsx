@@ -20,7 +20,7 @@ const PdfLoadFailed = forwardRef<HTMLButtonElement, Props>(function PdfLoadFaile
         <button
           ref={ref}
           type="button"
-          className="button button--ghost button--try-again"
+          className={`button button--ghost button--try-again${retrying ? ' is-busy' : ''}`}
           aria-disabled={retrying ? 'true' : undefined}
           aria-busy={retrying ? 'true' : undefined}
           onClick={() => { if (!retrying) onRetry(); }}

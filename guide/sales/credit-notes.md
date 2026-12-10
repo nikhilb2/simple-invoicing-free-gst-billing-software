@@ -26,7 +26,7 @@ Use a credit note to correct an invoice after it has been issued, for a return o
 6. Enter a **Reason** if you like.
 7. Under **Select invoice set**, tick one or more invoices.
 8. Enter the amounts:
-   - **Return**: **Credit qty** for each line.
+   - **Return**: **Credit qty** for each line. For a serial-tracked product (a phone with its IMEI, for example), the line lists the serial numbers that went out on that bill instead: tick the ones coming back, and **Credit qty** follows what you tick.
    - **Discount**: **Discount (incl tax)** for each line. The app splits it into taxable value and tax.
 9. Click **Create Credit Note** or **Record Supplier Credit Note**.
 
@@ -76,7 +76,7 @@ earlier annual return. A note within this date limit still needs those filing ch
 - Cancelled invoices cannot be credited.
 - Credit notes cannot be edited. Cancel and raise a new one.
 - Returning stock to a supplier needs that stock to be on hand.
-- **Serial-tracked products:** this screen has no place to enter serials, so a Return for one cannot be completed here yet, unless its invoice was saved before serial tracking was turned on. A Discount note works, but it does not put the unit back in stock.
+- **Serial-tracked products:** a customer Return takes back only the serials that went out on that bill and are still with the customer. A serial already returned, or sold again on another bill, is shown greyed with the note or bill it is on, and cannot be ticked. The returned units go back into stock. A Discount note takes no serials and does not put a unit back in stock. A return to a supplier of a serial-tracked product cannot be completed on this screen yet.
 
 ## Find, share and cancel
 

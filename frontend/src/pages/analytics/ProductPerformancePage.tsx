@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ArrowLeft, RotateCw } from 'lucide-react';
 import { fetchProductPerformanceDetail } from '../../features/analytics/api';
+import { fetchProductById } from '../../features/invoices/api';
 import {
   EMPTY_CELL,
   formatCoverDays,
@@ -47,27 +48,36 @@ export default function ProductPerformancePage() {
   const { productId: productParam } = useParams();
   const productId = Number(productParam);
   const validId = Number.isInteger(productId) && productId > 0;
-  const { filters, searchParams, isFiltered, onResetFilters, onFiltersChange } = useAnalyticsFilters();
+  const { filters, rangeError, searchParams, isFiltered, onResetFilters, onFiltersChange } = useAnalyticsFilters();
   const backHref = performanceTabHref(searchParams);
 
   const query = useQuery({
     queryKey: analyticsQueryKeys.productPerformanceDetail(productId, filters),
     queryFn: () => fetchProductPerformanceDetail(productId, filters),
     placeholderData: keepPreviousData,
-    enabled: validId,
+    // No request for a reversed range; the filters show why.
+    enabled: validId && !rangeError,
     // A missing product won't appear on a retry.
     retry: (failureCount, error) => !isNotFound(error) && failureCount < 1,
   });
 
   const data = query.data;
-  const notFound = !validId || isNotFound(query.error);
+  // With a reversed range the report isn't fetched, so fetch just the name for the heading.
+  const nameQuery = useQuery({
+    queryKey: ['products', 'detail', productId],
+    queryFn: () => fetchProductById(productId),
+    enabled: validId && Boolean(rangeError) && !data,
+    retry: (failureCount, error) => !isNotFound(error) && failureCount < 1,
+  });
+  const notFound = !validId || isNotFound(query.error) || isNotFound(nameQuery.error);
+  const title = notFound ? 'Product not found' : data?.product.name ?? nameQuery.data?.name ?? 'Loading…';
 
   return (
     <div className="page-grid">
       <section className="page-hero">
         <div>
           <p className="eyebrow">Product performance</p>
-          <h1 className="page-title">{notFound ? 'Product not found' : data?.product.name ?? 'Loading…'}</h1>
+          <h1 className="page-title">{title}</h1>
           {data && !notFound && <p className="section-copy">{describe(data)}</p>}
         </div>
         <div className="page-hero__actions">
@@ -86,6 +96,7 @@ export default function ProductPerformancePage() {
           canReset={isFiltered}
           showVoucherType={false}
           ledgerLabel="Party"
+          rangeError={rangeError}
         />
       )}
 
@@ -93,7 +104,7 @@ export default function ProductPerformancePage() {
         <div className="empty-state">
           This product doesn't exist in the current company. <Link to={backHref}>Back to all products</Link>
         </div>
-      ) : query.isLoading ? (
+      ) : rangeError ? null : query.isLoading ? (
         <div className="empty-state">Loading product performance…</div>
       ) : query.error || !data ? (
         <div className="empty-state">

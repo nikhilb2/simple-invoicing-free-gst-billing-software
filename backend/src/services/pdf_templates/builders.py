@@ -37,6 +37,18 @@ _TYPED_MARKER = re.compile(
 _SERIAL = re.compile(r"^(\d+\. )(.*)$")
 
 
+# Terms longer than this flow after the closing block on A4 (#1418): kept in
+# the footer's left column (or the declaration cell), they push payment
+# details, totals and signature onto a new page before they have to. Real shop
+# terms are typically 100 to 400 characters and are unaffected.
+TERMS_FLOW_MIN_CHARS = 1000
+
+
+def terms_flow_after_signature(terms: list[str]) -> bool:
+    """True when the terms are long enough to flow after the signature (#1418)."""
+    return sum(len(line) for line in terms) > TERMS_FLOW_MIN_CHARS
+
+
 def terms_lines(snapshot: str | None) -> list[str]:
     """The lines of a saved terms snapshot ("<serial>. <term>" per line) as the bill prints them.
 
@@ -94,15 +106,54 @@ def _build_item_discount_html(item: InvoiceItem, currency: str | None, *, tax_in
     return _build_line_discount_html(item, currency, tax_inclusive=tax_inclusive) + _build_bill_discount_share_html(item, currency)
 
 
-def line_discount_label(item: InvoiceItem, currency: str | None, *, tax_inclusive: bool) -> str:
-    """``Disc: 10% (-₹50.00)`` for a line's own discount; empty when it has none."""
+def _line_discount_gross(item: InvoiceItem) -> Decimal:
+    """A line's discount with GST in it, rebuilt the way totals are calculated.
+
+    The typed line price is divided by 1 + GST, the line's own discount is taken
+    off that ex-GST value, and GST is added back. The stored taxable value is not
+    used: an intrastate tax-inclusive split can move it by a paisa, and a
+    before-GST bill discount moves it further.
+    """
+    quantity = Decimal(str(item.quantity or 0))
+    rate = Decimal(str(item.gst_rate or 0)) / Decimal("100")
+    before = _money(Decimal(str(item.unit_price or 0)) * quantity)
+    before_tax = _money(before / (1 + rate))
+    after = _money(
+        (before_tax - item_discount_amount(item, tax_inclusive=True)) * (1 + rate)
+    )
+    return _money(max(Decimal("0"), before - after))
+
+
+def line_discount_label(
+    item: InvoiceItem,
+    currency: str | None,
+    *,
+    tax_inclusive: bool,
+    with_tax: bool | None = None,
+) -> str:
+    """``Disc: 10% (-₹50.00)`` for a line's own discount; empty when it has none.
+
+    ``tax_inclusive`` is the document's pricing mode and decides how the ex-GST
+    discount is recovered. ``with_tax`` decides whether the printed amount
+    includes GST; it defaults to ``tax_inclusive``. The thermal before-GST layout
+    asks for the ex-GST amount from a tax-inclusive document. A percentage that
+    rounds to no money is not printed: no amount came off the line.
+    """
     raw_value = float(item.discount_value or 0)
     if not item.discount_type or raw_value <= 0:
         return ""
-    amount = float(item_discount_amount(item, tax_inclusive=tax_inclusive))
+    if item_discount_amount(item, tax_inclusive=tax_inclusive) <= 0:
+        return ""
+    if with_tax is None:
+        with_tax = tax_inclusive
+    amount = (
+        _line_discount_gross(item)
+        if with_tax
+        else item_discount_amount(item, tax_inclusive=tax_inclusive)
+    )
     if item.discount_type == "percentage":
-        return f"Disc: {_fmt_rate(raw_value)}% (-{_fmt_currency(amount, currency)})"
-    return f"Disc: {_fmt_currency(amount, currency)} off"
+        return f"Disc: {_fmt_rate(raw_value)}% (-{_fmt_currency(float(amount), currency)})"
+    return f"Disc: {_fmt_currency(float(amount), currency)} off"
 
 
 def bill_discount_share_label(item: InvoiceItem, currency: str | None) -> str:
@@ -262,15 +313,20 @@ def _pdf_unit_price_including_tax(item: InvoiceItem) -> float:
 
 
 def _pdf_unit_price(item: InvoiceItem, *, tax_inclusive: bool) -> float:
-    """Return the unit price for PDF display, respecting the tax-inclusive preference.
+    """Return the unit price for PDF display, before any line discount.
 
-    When *tax_inclusive* is True the unit price includes tax (line_total / quantity).
-    When *tax_inclusive* is False the unit price is displayed without tax
-    (the stored unit_price).
+    A tax-inclusive line's ``line_total`` is already net of its discount, so a
+    discounted line prints the price the user typed. Undiscounted lines keep
+    ``line_total / quantity``, which is the same figure.
     """
-    if tax_inclusive:
-        return _pdf_unit_price_including_tax(item)
-    return float(item.unit_price or 0)
+    if not tax_inclusive:
+        return float(item.unit_price or 0)
+    discounted = (
+        bool(item.discount_type) and float(item.discount_value or 0) > 0
+    ) or float(getattr(item, "bill_discount_amount", 0) or 0) > 0
+    if discounted:
+        return float(item.unit_price or 0)
+    return _pdf_unit_price_including_tax(item)
 
 
 def _pdf_display_unit(unit: str | None) -> str:

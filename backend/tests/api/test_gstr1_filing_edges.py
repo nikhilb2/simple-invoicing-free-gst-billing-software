@@ -1,13 +1,13 @@
 """GSTR-1 export and validation at the edges of what a file can report."""
 import csv
 import json
-from datetime import timedelta
+from datetime import date, timedelta
 from io import StringIO
 from types import SimpleNamespace
 
 import pytest
 
-from src.api.routes.ledgers import _note_section
+from src.api.routes.ledgers import _negative_row_warnings, _note_section, _validate_hsn
 from src.models.buyer import Buyer
 from src.models.company import CompanyProfile
 from src.models.credit_note import CreditNoteItem
@@ -103,14 +103,35 @@ def test_company_gstin_blocks_validation_with_the_export_error(client, seller, d
     error = company_errors[0]
     assert error["severity"] == "error"
     assert error["invoice_number"] == ""
-    assert "Settings" in error["message"]
+    # The app links to company settings, so the text no longer says "in Settings".
+    assert "Settings" not in error["message"]
+    assert error["message"].startswith(("Your company GSTIN", "We can't tell your state"))
     assert result["total_invoices"] == int(with_sale)
     assert result["valid_invoices"] == int(with_sale)
     assert result["invalid_invoices"] == 0
 
-    response = client.get("/api/ledgers/tax-ledger/gstr1/export-json", params=_period())
-    assert response.status_code == 400
-    assert error["message"] in response.json()["detail"]
+    # Both exports refuse with the same words and a code the app reads instead of
+    # the text, and without the "GSTR-1 validation failed:" prefix.
+    for export in ("export-json", "export-csv"):
+        response = client.get(f"/api/ledgers/tax-ledger/gstr1/{export}", params=_period())
+        assert response.status_code == 400, export
+        assert response.json()["detail"] == {"code": "company_gstin", "message": error["message"]}, export
+
+
+@pytest.mark.parametrize(
+    "gstin, message",
+    [
+        ("", "Your company GSTIN is missing. GSTR-1 needs it to work out your state."),
+        ("INVALID", "Your company GSTIN 'INVALID' is not valid. A GSTIN has 15 characters."),
+        ("00AAAAA1234F1Z5", "We can't tell your state from your company GSTIN. Check its first two digits."),
+    ],
+    ids=["missing", "invalid", "no-state"],
+)
+def test_company_gstin_messages_say_what_is_wrong(client, seller, db_session, gstin, message):
+    seller.gst = gstin
+    db_session.commit()
+
+    assert [e["message"] for e in _by_field(_validate(client), "Company GSTIN")] == [message]
 
 
 def test_valid_company_gstin_allows_validation_and_export(client, seller):
@@ -211,12 +232,82 @@ def test_negative_rows_warn_without_blocking(client, seller, db_session):
     assert result["status"] == "valid"
     b2cs = _by_field(result, "B2CS")
     hsn = _by_field(result, "HSN summary")
-    assert len(b2cs) == 1 and b2cs[0]["severity"] == "warning" and "-1000.00" in b2cs[0]["message"]
+    assert len(b2cs) == 1 and b2cs[0]["severity"] == "warning"
+    assert "state 29 (Karnataka)" in b2cs[0]["message"]
+    assert "-₹1,000.00" in b2cs[0]["message"]
     assert len(hsn) == 1 and hsn[0]["severity"] == "warning" and "8471" in hsn[0]["message"]
 
     data = _export(client)
     assert data["b2cs"][0]["txval"] == -1000.0
     assert data["hsn"]["hsn_b2c"][0]["qty"] == -1.0
+
+
+def test_negative_row_warning_lists_only_negative_cgst_and_sgst(client, seller, db_session):
+    """When inter-state sales keep qty/taxable positive, HSN warns only on negative CGST and SGST."""
+    widget = _create_product(client, "S-1", "Widget", hsn_sac="8471")
+    local = _create_ledger(client, "Local Walk-in")
+    out_of_state = _create_ledger(client, "MH Walk-in")
+
+    prior_sale = _sale(client, local, widget, items=[_line(widget, 1, 1000, gst_rate=18)])
+    _note(client, [prior_sale])
+    _move_out_of_period(db_session, prior_sale)
+    _sale(client, out_of_state, widget, items=[_line(widget, 2, 1000, gst_rate=18)], place_of_supply="27")
+
+    result = _validate(client)
+
+    assert result["status"] == "valid"
+    [hsn] = _by_field(result, "HSN summary")
+    assert hsn["severity"] == "warning"
+    assert "The HSN 8471 row at 18% has negative CGST (-₹90.00) and SGST (-₹90.00)." in hsn["message"]
+    assert "quantity" not in hsn["message"]
+    assert "taxable value" not in hsn["message"]
+    assert "The portal may refuse a negative row." in hsn["message"]
+
+    [b2cs] = _by_field(result, "B2CS")
+    assert b2cs["severity"] == "warning"
+    assert (
+        "The state 29 (Karnataka) row at 18% has negative "
+        "taxable value (-₹1,000.00), CGST (-₹90.00) and SGST (-₹90.00)."
+    ) in b2cs["message"]
+
+
+def test_negative_row_warning_formatting_edges():
+    b2cs_rows = [
+        {"pos": "27", "rt": 18, "txval": -123456.0, "iamt": 0.0, "camt": -11111.04, "samt": -11111.04},
+        {"pos": "99", "rt": 5, "txval": 0.0, "iamt": -25.0, "camt": 0.0, "samt": 0.0},
+    ]
+    hsn_section = {
+        "hsn_b2c": [
+            {"hsn_sc": "8471", "rt": 18, "qty": -1, "txval": 500.0, "iamt": 0.0, "camt": 0.0, "samt": 0.0},
+            {"hsn_sc": "8471", "rt": 18, "qty": 7, "txval": 5418.77, "iamt": 1114.66, "camt": -69.67, "samt": -69.67},
+        ]
+    }
+
+    warnings = _negative_row_warnings(b2cs_rows, hsn_section, date(2026, 10, 1), date(2026, 12, 31))
+
+    assert [w.message for w in warnings] == [
+        (
+            "The state 27 (Maharashtra) row at 18% has negative taxable value (-₹1,23,456.00), "
+            "CGST (-₹11,111.04) and SGST (-₹11,111.04). "
+            "Check the credit notes for this state in October to December 2026. "
+            "The portal may refuse a negative row."
+        ),
+        (
+            "The state 99 row at 5% has negative IGST (-₹25.00). "
+            "Check the credit notes for this state in October to December 2026. "
+            "The portal may refuse a negative row."
+        ),
+        (
+            "The HSN 8471 row at 18% has negative quantity (-1). "
+            "Check the credit notes for this HSN in October to December 2026. "
+            "The portal may refuse a negative row."
+        ),
+        (
+            "The HSN 8471 row at 18% has negative CGST (-₹69.67) and SGST (-₹69.67). "
+            "Check the credit notes for this HSN in October to December 2026. "
+            "The portal may refuse a negative row."
+        ),
+    ]
 
 
 # ── Table 13: cancelled credit notes (#800) ────────────────────────────────────
@@ -575,7 +666,7 @@ def test_series_outside_gstr1_and_companies_with_no_gstin_are_not_flagged(client
 
 
 def _hsn_errors(result):
-    return [e for e in result["errors"] if e["field"].startswith("HSN (item")]
+    return [e for e in result["errors"] if e["field"].startswith("HSN (")]
 
 
 def test_a_well_formed_hsn_gst_does_not_list_fails_validation(client, seller):
@@ -587,6 +678,7 @@ def test_a_well_formed_hsn_gst_does_not_list_fails_validation(client, seller):
     assert result["status"] == "invalid"
     [error] = _hsn_errors(result)
     assert error["invoice_number"] == sold["invoice_number"]
+    assert error["field"] == "HSN (CPU)"
     assert error["severity"] == "error"
     assert "84733000 is not on GST's HSN/SAC list" in error["message"]
     assert "save this invoice again" in error["message"]
@@ -664,6 +756,88 @@ def _assert_hsn_summary_matches_export(client):
         } for row in rows)
     assert summary == expected
     return summary
+
+
+
+def test_missing_hsn_validation_rows_include_product_identity_for_grouping(client, seller):
+    product = _create_product(client, "HSN-PANEL", "Gel Pen (Box of 10)", hsn_sac=None)
+    buyer = _create_ledger(client, "Walk-in")
+    first = _sale(client, buyer, product)
+    second = _sale(client, buyer, product)
+
+    result = _validate(client)
+    rows = [error for error in result["errors"] if error.get("code") == "missing_hsn"]
+
+    assert len(rows) == 2
+    assert {row["product_id"] for row in rows} == {product}
+    assert {row["item_name"] for row in rows} == {"Gel Pen (Box of 10)"}
+    assert {row["invoice_number"] for row in rows} == {first["invoice_number"], second["invoice_number"]}
+    assert all(row["message"] == "Missing HSN" for row in rows)
+    assert all(row["severity"] == "error" for row in rows)
+
+
+def _note_missing_hsn_rows(errors, note):
+    # A note can share its number with a bill here, so tell its row by the Table 12 message.
+    return [
+        e for e in errors
+        if e["invoice_number"] == note["credit_note_number"] and e["field"] == "HSN (Zip Folder)"
+        and e["message"].startswith("Missing HSN, which Table 12 needs")
+    ]
+
+
+def test_missing_hsn_row_lists_active_credit_notes_and_the_note_row_has_its_own_code(client, seller):
+    product = _create_product(client, "HSN-CN", "Zip Folder", hsn_sac=None)
+    buyer = _create_ledger(client, "Walk-in")
+    with_note = _sale(client, buyer, product)
+    without_note = _sale(client, buyer, product)
+    note = _note(client, [with_note])
+
+    errors = _validate(client)["errors"]
+    rows = {e["invoice_number"]: e for e in errors if e.get("code") == "missing_hsn"}
+
+    assert rows[with_note["invoice_number"]]["credit_note_numbers"] == [note["credit_note_number"]]
+    assert rows[without_note["invoice_number"]]["credit_note_numbers"] is None
+    [note_row] = _note_missing_hsn_rows(errors, note)
+    assert note_row["code"] == "credit_note_missing_hsn"
+
+
+def test_a_credit_note_on_a_bill_from_another_period_keeps_its_missing_hsn_as_another_problem(
+    client, seller, db_session,
+):
+    # October bill, November note, November bill: only the November bill gets a
+    # missing-HSN row, so the note's line is a problem of its own (#1670 review).
+    product = _create_product(client, "HSN-OP", "Zip Folder", hsn_sac=None)
+    buyer = _create_ledger(client, "Walk-in")
+    earlier = _sale(client, buyer, product)
+    this_period = _sale(client, buyer, product)
+    note = _note(client, [earlier])
+    _move_out_of_period(db_session, earlier)
+
+    errors = _validate(client)["errors"]
+
+    assert [e["invoice_number"] for e in errors if e.get("code") == "missing_hsn"] == [this_period["invoice_number"]]
+    [note_row] = _note_missing_hsn_rows(errors, note)
+    assert note_row["severity"] == "error"
+    assert note_row["code"] is None
+
+
+def test_a_cancelled_credit_note_is_not_listed_on_the_missing_hsn_row(client, seller):
+    product = _create_product(client, "HSN-CX", "Zip Folder", hsn_sac=None)
+    sold = _sale(client, _create_ledger(client, "Walk-in"), product)
+    cancelled = _note(client, [sold])
+    assert client.post(f"/api/credit-notes/{cancelled['id']}/cancel").status_code == 200
+    active = _note(client, [sold])
+
+    [row] = [e for e in _validate(client)["errors"] if e.get("code") == "missing_hsn"]
+
+    assert row["credit_note_numbers"] == [active["credit_note_number"]]
+
+
+def test_invalid_nonempty_hsn_is_not_marked_as_missing_hsn():
+    # Product creation validates HSNs up front; exercise the shared GSTR-1
+    # classifier directly so invalid non-empty values are not grouped as missing.
+    assert _validate_hsn("ABC") == "Invalid HSN: ABC"
+    assert _validate_hsn(None) == "Missing HSN"
 
 
 def test_hsn_preview_keeps_units_rates_and_buyers_separate(client, seller):
@@ -767,3 +941,33 @@ def test_pdf_shows_tax_for_b2cl_b2cs_and_credit_notes(client, seller, monkeypatc
     assert notes.count("₹90.00") == 2
     assert "₹180.00" in notes
     assert 'colspan="4"' not in notes
+
+
+def test_pdf_shows_only_b2c_zero_rate_taxable_value(client, seller, monkeypatch):
+    from src.api.routes import ledgers as ledgers_routes
+
+    milk = _create_product(client, "S-0", "Milk", hsn_sac="0401")
+    walk_in = _create_ledger(client, "Walk-in")
+    business = _ledger_with_gst(client, "Business", MAHARASHTRA_BUYER)
+    _sale(client, walk_in, milk, items=[_line(milk, 1, 1000, gst_rate=0), _line(milk, 1, 250.5, gst_rate=0)])
+    _sale(client, business, milk, items=[_line(milk, 1, 5000, gst_rate=0)])
+    widget = _create_product(client, "S-1", "Widget", hsn_sac="8471")
+    _sale(client, walk_in, widget, items=[_line(widget, 1, 3000, gst_rate=18), _line(milk, 1, 700, gst_rate=0)])
+
+    seen = []
+    monkeypatch.setattr(
+        ledgers_routes, "render_pdf", lambda html, paper="a4": seen.append(html) or b"%PDF"
+    )
+    response = client.get("/api/ledgers/tax-ledger/gstr1/export-pdf", params=_period())
+
+    assert response.status_code == 200, response.text
+    row = _pdf_row(seen[0], "B2C sales with no tax (filed in B2CS at rate 0)")
+    assert "<td>1</td>" in row
+    assert "₹1,250.50" in row
+    assert "₹5,000.00" not in row
+    assert "₹700.00" not in row
+    assert 'colspan="4" class="right">-' in row
+
+    b2cs = _pdf_row(seen[0], "B2CS (other sales, no GSTIN, before credit notes)")
+    assert "<td>1</td>" in b2cs
+    assert "₹3,700.00" in b2cs

@@ -17,6 +17,8 @@ export type Serial = {
   product: Product;
   purchase_invoice: SerialInvoiceRef | null;
   sales_invoice: SerialInvoiceRef | null;
+  /** What last moved the unit outside an invoice, e.g. "Returned on credit note CN-2026-002". */
+  note?: string | null;
   created_at: string;
 };
 

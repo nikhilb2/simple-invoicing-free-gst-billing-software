@@ -29,8 +29,8 @@ from src.models.marketplace import MarketplaceListing, MarketplaceOrder, Marketp
 from src.models.product import Product
 from src.models.product_serial import ProductSerial
 from src.models.production_transaction import ProductionTransaction
-from src.models.quotation import Quotation, QuotationItem
-from src.models.delivery_challan import STATUS_OPEN as CHALLAN_STATUS_OPEN, DeliveryChallan, DeliveryChallanItem
+from src.models.quotation import STATUS_CANCELLED as QUOTATION_STATUS_CANCELLED, Quotation, QuotationItem
+from src.models.delivery_challan import STATUS_CANCELLED as CHALLAN_STATUS_CANCELLED, STATUS_OPEN as CHALLAN_STATUS_OPEN, DeliveryChallan, DeliveryChallanItem
 from src.models.user import User, UserRole
 from src.schemas.product import (
     ImportCSVResult,
@@ -43,6 +43,7 @@ from src.schemas.product import (
 from src.api.deps import get_active_company, get_current_user, require_company_role
 from src.api.pagination import MAX_PAGE
 from src.api.search import contains_pattern
+from src.core.csv_safety import csv_text, csv_unescape
 from src.core.analytics import distinct_id_for, track
 from src.core.csv_decoding import CsvDecodeError, decode_csv_upload
 from src.core.document_limits import MONEY_STORAGE_CUTOFF, QUANTITY_STORAGE_CUTOFF
@@ -69,6 +70,73 @@ def _is_whole_number(value: float) -> bool:
 
 def _plural(count: int, noun: str) -> str:
     return f"{count} {noun}{'' if count == 1 else 's'}"
+
+
+def _join_and(parts: list[str]) -> str:
+    """`a`, `a and b`, `a, b and c`."""
+    if len(parts) <= 1:
+        return "".join(parts)
+    return f"{', '.join(parts[:-1])} and {parts[-1]}"
+
+
+def _refusal(name: str, reason: str, what_to_do: str) -> str:
+    return f'Can\'t delete "{name}": {reason} {what_to_do}'
+
+
+def _marketplace_listing_refusal(name: str) -> str:
+    return _refusal(
+        name,
+        "it is linked to a marketplace listing.",
+        "Remove the listing in Marketplace first, then delete it.",
+    )
+
+
+def _documents_using_product(db: Session, company_id: int, product_id: int) -> list[tuple[str, int, int]]:
+    """`(kind, total, cancelled)` for each kind of document the product is on.
+
+    Kinds come in the order the refusal lists them, and only those with a count.
+    Cancelled documents count too: they keep their items. Documents are counted
+    once however many lines the product is on, and only for this company.
+    """
+    def tally(item_model, parent_id, parent, extra_filters, cancelled_status):
+        rows = (
+            db.query(parent.id, parent.status)
+            .join(item_model, parent_id == parent.id)
+            .filter(item_model.product_id == product_id, parent.company_id == company_id, *extra_filters)
+            .distinct()
+            .all()
+        )
+        return len(rows), sum(1 for _, status in rows if status == cancelled_status)
+
+    kinds = [
+        ("bill", tally(InvoiceItem, InvoiceItem.invoice_id, Invoice, [Invoice.voucher_type != "purchase"], "cancelled")),
+        ("purchase bill", tally(InvoiceItem, InvoiceItem.invoice_id, Invoice, [Invoice.voucher_type == "purchase"], "cancelled")),
+        ("credit note", tally(CreditNoteItem, CreditNoteItem.credit_note_id, CreditNote, [], "cancelled")),
+        ("quotation", tally(QuotationItem, QuotationItem.quotation_id, Quotation, [], QUOTATION_STATUS_CANCELLED)),
+        ("delivery challan", tally(DeliveryChallanItem, DeliveryChallanItem.challan_id, DeliveryChallan, [], CHALLAN_STATUS_CANCELLED)),
+    ]
+    return [(kind, total, cancelled) for kind, (total, cancelled) in kinds if total > 0]
+
+
+def _documents_refusal(name: str, documents: list[tuple[str, int, int]]) -> str:
+    parts = []
+    for kind, total, cancelled in documents:
+        part = _plural(total, kind)
+        if cancelled == total:
+            part += " (cancelled)" if total == 1 else " (all cancelled)"
+        elif cancelled:
+            part += f" ({cancelled} cancelled)"
+        parts.append(part)
+    kinds = {kind for kind, _, _ in documents}
+    if kinds & {"bill", "purchase bill", "credit note"}:
+        stay = (
+            "Products on bills stay, even on cancelled ones, so your old bills and GST returns keep their items."
+            if any(cancelled for _, _, cancelled in documents)
+            else "Products on bills stay, so your old bills and GST returns keep their items."
+        )
+    else:
+        stay = "Products on quotations and challans stay, so the old ones keep their items."
+    return _refusal(name, f"it is on {_join_and(parts)}.", stay)
 
 
 SKU_FROM_NAME_MAX_LENGTH = 24
@@ -462,64 +530,35 @@ def delete_product(
     if not product:
         raise HTTPException(status_code=404, detail=f"Product {product_id} not found")
 
-    has_invoice_items = (
-        db.query(InvoiceItem.id)
-        .join(Invoice, InvoiceItem.invoice_id == Invoice.id)
-        .filter(InvoiceItem.product_id == product_id, Invoice.company_id == active_company.id)
-        .first()
-    )
-    if has_invoice_items:
-        raise HTTPException(status_code=400, detail="Cannot delete product linked to invoices")
-
-    # A cancelled note keeps its items (#800), even once its invoice is edited
-    # to drop the product.
-    has_credit_note_items = (
-        db.query(CreditNoteItem.id)
-        .join(CreditNote, CreditNoteItem.credit_note_id == CreditNote.id)
-        .filter(CreditNoteItem.product_id == product_id, CreditNote.company_id == active_company.id)
-        .first()
-    )
-    if has_credit_note_items:
-        raise HTTPException(status_code=400, detail="Cannot delete product linked to credit notes")
-
-    has_quotation_items = (
-        db.query(QuotationItem.id)
-        .join(Quotation, QuotationItem.quotation_id == Quotation.id)
-        .filter(QuotationItem.product_id == product_id, Quotation.company_id == active_company.id)
-        .first()
-    )
-    if has_quotation_items:
-        raise HTTPException(status_code=400, detail="Cannot delete product linked to quotations")
-
-    has_challan_items = (
-        db.query(DeliveryChallanItem.id)
-        .join(DeliveryChallan, DeliveryChallanItem.challan_id == DeliveryChallan.id)
-        .filter(DeliveryChallanItem.product_id == product_id, DeliveryChallan.company_id == active_company.id)
-        .first()
-    )
-    if has_challan_items:
-        raise HTTPException(status_code=400, detail="Cannot delete product linked to delivery challans")
+    documents = _documents_using_product(db, active_company.id, product_id)
+    if documents:
+        message = _documents_refusal(product.name, documents)
+        if documents[0][0] in ("bill", "purchase bill"):
+            # The Catalogue page offers "See the bills" for this code. The message
+            # is also in `detail.message`, where the frontend already reads it.
+            raise HTTPException(status_code=400, detail={"code": "product_on_bills", "message": message})
+        raise HTTPException(status_code=400, detail=message)
 
     has_serials = db.query(ProductSerial.id).filter(
         ProductSerial.company_id == active_company.id,
         ProductSerial.product_id == product_id,
     ).first()
     if has_serials:
-        raise HTTPException(status_code=400, detail="Cannot delete product with serial number records")
+        raise HTTPException(status_code=400, detail=_refusal(product.name, "it has serial numbers (IMEI) on record.", "It stays so every unit you bought and sold can be traced."))
 
     has_marketplace_listing = db.query(MarketplaceListing.id).filter(
         MarketplaceListing.company_id == active_company.id,
         MarketplaceListing.product_id == product_id,
     ).first()
     if has_marketplace_listing:
-        raise HTTPException(status_code=400, detail="Cannot delete product linked to marketplace listings")
+        raise HTTPException(status_code=400, detail=_marketplace_listing_refusal(product.name))
 
     has_marketplace_link = db.query(MarketplaceProductLink.id).filter(
         MarketplaceProductLink.company_id == active_company.id,
         MarketplaceProductLink.product_id == product_id,
     ).first()
     if has_marketplace_link:
-        raise HTTPException(status_code=400, detail="Cannot delete product linked to marketplace products")
+        raise HTTPException(status_code=400, detail=_marketplace_listing_refusal(product.name))
 
     has_marketplace_order = (
         db.query(MarketplaceOrderItem.id)
@@ -528,7 +567,7 @@ def delete_product(
         .first()
     )
     if has_marketplace_order:
-        raise HTTPException(status_code=400, detail="Cannot delete product linked to marketplace orders")
+        raise HTTPException(status_code=400, detail=_refusal(product.name, "it is on marketplace orders.", "It stays because orders stay on record."))
 
     parent_products = (
         db.query(Product.name)
@@ -544,15 +583,15 @@ def delete_product(
         .all()
     )
     if parent_products:
-        names = ", ".join(name for (name,) in parent_products)
-        raise HTTPException(status_code=400, detail=f"Cannot delete product used in the bill of materials for: {names}")
+        names = _join_and([name for (name,) in parent_products])
+        raise HTTPException(status_code=400, detail=_refusal(product.name, f"it is an ingredient of {names}.", "Remove it from their recipes in Produce Items first, then delete it."))
 
     has_production = db.query(ProductionTransaction.id).filter(
         ProductionTransaction.company_id == active_company.id,
         ProductionTransaction.product_id == product_id,
     ).first()
     if has_production:
-        raise HTTPException(status_code=400, detail="Cannot delete product with production history")
+        raise HTTPException(status_code=400, detail=_refusal(product.name, "you have recorded making it in Produce Items.", "It stays so your stock history keeps adding up."))
 
     # A product's own recipe can go with it when there is no production history.
     db.query(BillOfMaterial).filter(
@@ -961,16 +1000,16 @@ def export_products_csv(
 
     for product, stock in rows:
         writer.writerow([
-            product.name,
-            product.sku,
+            csv_text(product.name),
+            csv_text(product.sku),
             "",  # Category — not stored
             str(float(product.purchase_price or 0)),
             str(product.price),
             str(float(stock)),
             str(float(product.reorder_level or 0)),
-            product.description or "",
-            product.hsn_sac or "",
-            product.unit or "",
+            csv_text(product.description),
+            csv_text(product.hsn_sac),
+            csv_text(product.unit),
             str(product.gst_rate),
         ])
 
@@ -1179,8 +1218,11 @@ def _import_csv_from_content(
             )
             continue
 
-        item_code = values.get("item_code") or values.get("sku") or values.get("item_code")
-        item_name = values.get("item_name") or values.get("name")
+        item_code = csv_unescape(values.get("item_code") or values.get("sku") or "")
+        item_name = csv_unescape(values.get("item_name") or values.get("name") or "")
+        description = csv_unescape(values.get("description") or "")
+        unit = csv_unescape(values.get("unit") or "")
+        hsn_raw = csv_unescape(values.get("hsn_code") or "")
 
         if not item_code:
             errors.append({"row": row_num, "message": "Missing Item Code / SKU"})
@@ -1233,7 +1275,7 @@ def _import_csv_from_content(
             continue
 
         try:
-            hsn_sac = normalize_hsn_sac(values.get("hsn_code"))
+            hsn_sac = normalize_hsn_sac(hsn_raw)
         except ValueError:
             errors.append({"row": row_num, "message": f"Invalid HSN Code for {sku}: must be 4, 6 or 8 digits"})
             continue
@@ -1282,12 +1324,12 @@ def _import_csv_from_content(
                 existing.gst_rate = gst_rate
             if "reorder_level" in headers:
                 existing.reorder_level = reorder_level
-            if values.get("description"):
-                existing.description = values["description"]
+            if description:
+                existing.description = description
             if hsn_sac:
                 existing.hsn_sac = hsn_sac
-            if values.get("unit"):
-                existing.unit = values["unit"]
+            if unit:
+                existing.unit = unit
 
             # Only the tax fields reach the marketplace: a row that changed
             # one of them leaves this product's listings stale (#888).
@@ -1298,7 +1340,7 @@ def _import_csv_from_content(
                     != Decimal(str(old_rate or 0))
                 )
                 or (bool(hsn_sac) and existing.hsn_sac != old_hsn)
-                or (bool(values.get("unit")) and existing.unit != old_unit)
+                or (bool(unit) and existing.unit != old_unit)
             )
             if tax_changed:
                 changed_ids.append(existing.id)
@@ -1340,13 +1382,13 @@ def _import_csv_from_content(
                 company_id=active_company.id,
                 sku=sku,
                 name=item_name,
-                description=values.get("description") or None,
+                description=description or None,
                 hsn_sac=hsn_sac,
                 price=selling_price,
                 purchase_price=purchase_price,
                 gst_rate=gst_rate,
                 reorder_level=reorder_level,
-                unit=values.get("unit") or "Pieces",
+                unit=unit or "Pieces",
             )
             db.add(product)
             db.flush()

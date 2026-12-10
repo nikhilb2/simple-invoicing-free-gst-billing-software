@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { StaticRouter } from 'react-router-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import Gstr1FilingPage, { Gstr1ValidationIssues } from './Gstr1FilingPage';
+import Gstr1FilingPage, { CompanyGstinCallout, Gstr1ValidationIssues } from './Gstr1FilingPage';
 import type { Gstr1ValidationError } from '../types/api';
 
 vi.mock('../context/FYContext', () => ({
@@ -35,7 +35,7 @@ describe('Gstr1FilingPage', () => {
     const missingGstin: Gstr1ValidationError = {
       invoice_number: '',
       field: 'Company GSTIN',
-      message: 'Company GSTIN is required to generate GSTR-1 export. Please set your company GSTIN in Settings.',
+      message: 'Your company GSTIN is missing. GSTR-1 needs it to work out your state.',
       severity: 'error',
     };
     const invoiceIssue: Gstr1ValidationError = {
@@ -73,6 +73,102 @@ describe('Gstr1FilingPage', () => {
       const html = render([invoiceIssue]);
       expect(html).toContain('<table');
       expect(html).not.toContain('form-error');
+    });
+
+    it('sorts errors ahead of warnings, shows count chips, and uses amber warning chips', () => {
+      const b2csWarning: Gstr1ValidationError = {
+        invoice_number: '',
+        field: 'B2CS',
+        message: 'State 27 row is negative.',
+        severity: 'warning',
+      };
+      const hsnWarning: Gstr1ValidationError = {
+        invoice_number: '',
+        field: 'HSN summary',
+        message: 'HSN 8471 row is negative.',
+        severity: 'warning',
+      };
+      const html = render([b2csWarning, invoiceIssue, hsnWarning]);
+      expect(html).toContain('status-chip status-chip--error">1 error to fix<');
+      expect(html).toContain('status-chip status-chip--attention">2 warnings to check<');
+      expect(html).not.toContain('max-height:480');
+      expect(html).not.toContain('invoice-type-badge--sales');
+      const errPos = html.indexOf('INV-7');
+      const b2csPos = html.indexOf('State 27 row is negative.');
+      const hsnPos = html.indexOf('HSN 8471 row is negative.');
+      expect(errPos).toBeGreaterThan(0);
+      expect(errPos).toBeLessThan(b2csPos);
+      expect(b2csPos).toBeLessThan(hsnPos);
+    });
+
+    it('groups no-GSTIN warning rows into one collapsible box and keeps bad-GSTIN errors in the table', () => {
+      const noGstin = (n: number): Gstr1ValidationError => ({
+        invoice_number: `INV-${n}`,
+        field: 'GSTIN',
+        message: 'Customer has no GSTIN (will be filed as B2C)',
+        severity: 'warning',
+      });
+      const badGstin: Gstr1ValidationError = {
+        invoice_number: 'INV-BAD',
+        field: 'GSTIN',
+        message: 'Customer GSTIN is invalid.',
+        severity: 'error',
+      };
+      const html = render([noGstin(1), noGstin(2), badGstin]);
+      expect(html).toContain('2 bills have no customer GSTIN.');
+      expect(html).toContain('They are filed as B2C sales. That is fine for walk-in customers.');
+      expect(html).toContain('aria-expanded="false"');
+      expect(html).toContain('Show bills');
+      expect(html).toContain('INV-BAD');
+      expect(html).not.toContain('INV-1');
+      expect(html).not.toContain('INV-2');
+
+      const singleOnly = render([noGstin(1)]);
+      expect(singleOnly).toContain('No problems to fix.');
+      expect(singleOnly).toContain('1 bill has no customer GSTIN.');
+      expect(singleOnly).not.toContain('<table');
+      expect(singleOnly).not.toContain('No issues found');
+
+      const companyBadWithNoGstin: Gstr1ValidationError = {
+        invoice_number: '',
+        field: 'Company GSTIN',
+        message: "Your company GSTIN 'ABC' is not valid. A GSTIN has 15 characters.",
+        severity: 'error',
+      };
+      const withCompanyErr = render([companyBadWithNoGstin, noGstin(1)]);
+      expect(withCompanyErr).toContain('Open company settings');
+      expect(withCompanyErr).toContain('1 bill has no customer GSTIN.');
+      expect(withCompanyErr).not.toContain('No problems to fix.');
+    });
+  });
+
+  describe('company GSTIN callout for the exports', () => {
+    it('shows the message with a link to company settings, as Validate does', () => {
+      const html = renderToStaticMarkup(
+        <StaticRouter location="/gstr1">
+          <CompanyGstinCallout message="Your company GSTIN 'ABC' is not valid. A GSTIN has 15 characters." />
+        </StaticRouter>,
+      );
+      expect(html).toBe(
+        '<div class="form-error" role="alert">'
+        + '<div>Your company GSTIN &#x27;ABC&#x27; is not valid. A GSTIN has 15 characters.</div>'
+        + '<a class="link-button link-button--tap" href="/settings/company?focus=gstin">Open company settings →</a>'
+        + '</div>',
+      );
+    });
+
+    it('is not on the page until an export is refused', () => {
+      const client = new QueryClient();
+      try {
+        const html = renderToStaticMarkup(
+          <QueryClientProvider client={client}>
+            <StaticRouter location="/gstr1"><Gstr1FilingPage /></StaticRouter>
+          </QueryClientProvider>,
+        );
+        expect(html).not.toContain('Open company settings');
+      } finally {
+        client.clear();
+      }
     });
   });
 });

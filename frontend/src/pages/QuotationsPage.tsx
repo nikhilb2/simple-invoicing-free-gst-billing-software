@@ -4,7 +4,6 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Ban, Check, Copy, FileText, Pencil, Plus, RotateCcw, X } from 'lucide-react';
 import { getApiErrorMessage } from '../api/client';
 import ConfirmDialog from '../components/ConfirmDialog';
-import EmptyState from '../components/EmptyState';
 import LoadingState from '../components/LoadingState';
 import ModalCloseButton from '../components/ModalCloseButton';
 import type { PreviewAction } from '../components/PreviewToolbar';
@@ -20,6 +19,8 @@ import {
 } from '../features/quotations/api';
 import { useCompanyHasInvoice } from '../features/firstInvoiceTour/useCompanyHasInvoice';
 import { QuotationsFirstRunNote } from '../components/ComposerFirstRun';
+import { EmptyOrFirstBill } from '../components/FirstBillEmptyState';
+import { LIST_EMPTY_FILTERED, QUOTATIONS_EMPTY_NO_QUOTATIONS } from '../utils/salesEmptyMessages';
 import { isFirstRun } from '../utils/getStarted';
 import { quotationQueryKeys } from '../features/quotations/queryKeys';
 import type {
@@ -228,7 +229,7 @@ export default function QuotationsPage() {
 
       <section className="content-grid content-grid--single">
         <article className="panel stack">
-          <div className="button-row" style={{ flexWrap: 'wrap' }} role="group" aria-label="Filter by status">
+          <div className="chip-row" role="group" aria-label="Filter by status">
             <button
               type="button"
               className={`button ${!status ? 'button--secondary' : 'button--ghost'}`}
@@ -283,10 +284,10 @@ export default function QuotationsPage() {
           {listQuery.isLoading ? <LoadingState message="Loading quotations…" /> : null}
 
           {showQuotationsEmptyState({ isLoading: listQuery.isLoading, isError: listQuery.isError, rowCount: rows.length }) ? (
-            <EmptyState
-              message={noFilters
-                ? 'No quotations yet. A quotation or proforma invoice is an offer: it moves no stock and reaches no report until you convert it to an invoice.'
-                : 'Nothing matches these filters. Try a different status or search.'}
+            <EmptyOrFirstBill
+              firstRun={isFirstRun(companyHasInvoice)}
+              onFinish={() => navigate('/invoices')}
+              message={noFilters ? QUOTATIONS_EMPTY_NO_QUOTATIONS : LIST_EMPTY_FILTERED}
             />
           ) : null}
 

@@ -22,13 +22,16 @@ class ShareLink(Base):
     id = Column(Integer, primary_key=True, index=True)
     company_id = Column(Integer, ForeignKey("company_profiles.id"), nullable=False, index=True)
     token = Column(String(64), nullable=False, unique=True, index=True)
-    # "invoice" | "ledger_statement" | "payment"
+    # "invoice" | "ledger_statement" | "payment" | "credit_note" | "quotation" | "sales_report"
     resource_type = Column(String(32), nullable=False)
     # Deliberately not a foreign key: the column is polymorphic across three tables.
     resource_id = Column(Integer, nullable=False)
     # Only ledger statements use these — a statement is a document *and* a period.
     from_date = Column(Date, nullable=True)
     to_date = Column(Date, nullable=True)
+    # Only a sales report (#1551) uses this: "all", "paid" or "unpaid". The link is
+    # fixed to the period and the filter it was made with.
+    status_filter = Column(String(16), nullable=True)
     revoked_at = Column(DateTime, nullable=True)
     # server_default so a raw-SQL INSERT (data migrations, restores) still gets a 0
     # rather than a NULL that would blow up the increment on the next view.
@@ -40,3 +43,4 @@ class ShareLink(Base):
     # NOTE: the partial unique index that keeps at most one LIVE link per resource
     # (ux_share_links_live_resource) lives in the migration only. It is a Postgres
     # partial index and the test suite builds its schema with create_all() on SQLite.
+    # It keys on COALESCE(status_filter, ''), so a NULL filter still counts as one key.

@@ -1,6 +1,6 @@
 import axios from 'axios';
 import api, { getApiErrorMessage } from '../../api/client';
-import type { PaginatedSerials, ScanResult, SerialStatus } from './types';
+import type { PaginatedSerials, ScanResult, Serial, SerialStatus } from './types';
 
 export type AvailableSerialFilters = {
   productId: number;
@@ -70,4 +70,21 @@ export async function fetchAvailableSerials(filters: AvailableSerialFilters): Pr
 
   const res = await api.get<PaginatedSerials>('/serials/', { params });
   return res.data;
+}
+
+/**
+ * Every unit of one product except voided ones, oldest first, across all pages.
+ *
+ * The credit note form needs the state of each unit a bill sold (still with the
+ * customer, returned, sold again), and a unit on an old bill can sit past the
+ * first page of a product with many units, so the pages are read to the end.
+ */
+export async function fetchAllProductSerials(productId: number): Promise<Serial[]> {
+  const pageSize = 500;
+  const first = await fetchAvailableSerials({ productId, status: null, page: 1, pageSize });
+  const units = [...first.items];
+  for (let page = 2; page <= first.total_pages; page += 1) {
+    units.push(...(await fetchAvailableSerials({ productId, status: null, page, pageSize })).items);
+  }
+  return units;
 }
