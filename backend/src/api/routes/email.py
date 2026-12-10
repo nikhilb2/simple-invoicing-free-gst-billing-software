@@ -27,6 +27,8 @@ from src.services.invoice_payments import (
     open_amounts_by_ledger,
 )
 from src.services.mail import send_email
+from src.services.sales_persons import BillStatusFilter, find_sales_person, person_bill_rows
+from src.services.sales_report_pdf import build_sales_report_html, pdf_filename as sales_report_pdf_filename
 from src.services.pdf_templates.builders import _fmt_currency, tcs_label
 from src.services.share_documents import (
     RESOURCE_INVOICE,
@@ -60,6 +62,10 @@ class EmailSendRequest(BaseModel):
 class StatementEmailSendRequest(EmailSendRequest):
     from_date: date
     to_date: date
+
+
+class SalesReportEmailSendRequest(StatementEmailSendRequest):
+    status: BillStatusFilter = "all"
 
 
 class DueRemindersRequest(BaseModel):
@@ -341,6 +347,136 @@ async def send_ledger_statement_email(
     )
 
     return {"message": "Ledger statement email sent successfully"}
+
+
+# ---------------------------------------------------------------------------
+# POST /sales-report/{sales_person_id}
+# ---------------------------------------------------------------------------
+
+_SALES_REPORT_BILLS = {"all": None, "paid": "paid bills", "unpaid": "unpaid bills"}
+
+
+def _day_year(value: date) -> str:
+    """`1 Dec 2026`: no leading zero, always the year."""
+    return value.strftime("%d %b %Y").lstrip("0")
+
+
+def sales_report_email_subject(company_name: str | None, from_date: date, to_date: date, status: str) -> str:
+    """`Sales report from Sharma Traders: 1 Dec 2026 to 7 Dec 2026 (unpaid bills)`; no bracket for All.
+
+    The dialog fills the same words in (and lets the user change them).
+    """
+    business = " ".join((company_name or "").split())
+    head = f"Sales report from {business}" if business else "Sales report"
+    bills = _SALES_REPORT_BILLS.get(status)
+    tail = f" ({bills})" if bills else ""
+    return f"{head}: {_day_year(from_date)} to {_day_year(to_date)}{tail}"
+
+
+@router.post("/sales-report/{sales_person_id}")
+async def send_sales_report_email(
+    sales_person_id: int,
+    payload: SalesReportEmailSendRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_company_role(UserRole.admin, UserRole.manager)),
+    active_company: CompanyProfile = Depends(get_active_company),
+):
+    """Email one sales person their Sales by person report as a PDF (#1551).
+
+    Sent only when an admin or manager presses Send; never on a schedule. The PDF is
+    the app's own Export PDF for the person, dates and filter, so it has only that
+    person's bills (no other person, no customer phone, address or GSTIN, no items,
+    no link into the app). Goes through ``send_email``, so it is in the email log and
+    counts towards the company's daily email limit like every other email.
+    """
+    company_id = active_company.id
+    if payload.from_date > payload.to_date:
+        raise HTTPException(status_code=400, detail="from_date must be before or equal to to_date")
+
+    person = find_sales_person(db, company_id, sales_person_id)
+    if person is None:
+        raise HTTPException(status_code=404, detail="Sales person not found")
+
+    to_email = (payload.to or "").strip() or person.email
+    if not to_email:
+        raise HTTPException(
+            status_code=400,
+            detail="No recipient email address. Type one, or add an email to the sales person in Settings.",
+        )
+
+    currency_code = active_company.currency_code or "INR"
+    items, totals = person_bill_rows(db, company_id, person, payload.from_date, payload.to_date, payload.status)
+
+    # A report: a thermal company default prints it on A4, as Export PDF does.
+    paper = resolve_paper(None, active_company, report=True)
+    html_pdf = build_sales_report_html(
+        active_company,
+        who=person.name,
+        date_from=payload.from_date,
+        date_to=payload.to_date,
+        status=payload.status,
+        items=items,
+        totals=totals,
+        paper=paper,
+        currency=currency_code,
+    )
+    pdf_bytes: bytes = render_pdf(html_pdf, paper) or b""
+    filename = sales_report_pdf_filename(person.name, payload.from_date, payload.to_date, payload.status)
+
+    date_from = _day_year(payload.from_date)
+    date_to = _day_year(payload.to_date)
+    bills = _SALES_REPORT_BILLS.get(payload.status)
+    template = _jinja_env.get_template("sales_report.html")
+    html_body = template.render(
+        company_name=active_company.name or "",
+        company_email=active_company.email,
+        company_phone=active_company.phone_number,
+        company_address=active_company.address,
+        person_name=person.name,
+        date_from=date_from,
+        date_to=date_to,
+        bills_only=f" ({bills} only)" if bills else "",
+        bills_count=str(totals["bills"]),
+        billed=_fmt_currency(totals["billed"], currency_code),
+        received=_fmt_currency(totals["received"], currency_code),
+        still_due=_fmt_currency(totals["balance"], currency_code),
+        message=(payload.message or "").strip() or None,
+        ad=ad_context("email_sales_report", source="email"),
+    )
+
+    subject = (payload.subject or "").strip() or sales_report_email_subject(
+        active_company.name, payload.from_date, payload.to_date, payload.status
+    )
+    cc_list = [payload.cc.strip()] if payload.cc and payload.cc.strip() else None
+
+    try:
+        await send_email(
+            db=db,
+            to=to_email,
+            subject=subject,
+            html_body=html_body,
+            attachments=[(pdf_bytes, filename)],
+            cc=cc_list,
+            company_id=company_id,
+            email_type="sales_report",
+            reference_id=person.id,
+            sent_by_user_id=current_user.id,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    track(
+        "document_emailed",
+        distinct_id_for(current_user),
+        {
+            "document_type": "sales_report",
+            "entity_id": person.id,
+            "has_cc": bool(cc_list),
+            "has_message": bool(payload.message and payload.message.strip()),
+        },
+    )
+
+    return {"message": "Sales report email sent successfully"}
 
 
 # ---------------------------------------------------------------------------

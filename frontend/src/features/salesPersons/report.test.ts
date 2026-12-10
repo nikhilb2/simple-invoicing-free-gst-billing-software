@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  reportEmailAttachmentHint,
+  reportEmailSubject,
+  reportPdfFilename,
   BILL_STATUS_OPTIONS,
   betweenLabel,
   billsTitle,
@@ -252,5 +255,31 @@ describe('sharing a report on WhatsApp (#1551)', () => {
     );
     expect(reportShareIntro('Ravi Kumar', range, 'all')).toContain('Ravi Kumar’s bills from');
     expect(reportShareIntro('Ravi Kumar', range, 'paid')).toContain('Ravi Kumar’s paid bills from');
+  });
+});
+
+describe('emailing a report (#1551)', () => {
+  const range = { fromDate: '2026-12-01', toDate: '2026-12-07' };
+
+  it('fills the subject with the business, the dates and the filter (no bracket for All)', () => {
+    expect(reportEmailSubject('Sharma Traders', range, 'unpaid')).toBe(
+      'Sales report from Sharma Traders: 1 Dec 2026 to 7 Dec 2026 (unpaid bills)',
+    );
+    expect(reportEmailSubject(' Sharma  Traders ', range, 'paid')).toBe(
+      'Sales report from Sharma Traders: 1 Dec 2026 to 7 Dec 2026 (paid bills)',
+    );
+    expect(reportEmailSubject('Sharma Traders', range, 'all')).toBe('Sales report from Sharma Traders: 1 Dec 2026 to 7 Dec 2026');
+    expect(reportEmailSubject(undefined, range, 'all')).toBe('Sales report: 1 Dec 2026 to 7 Dec 2026');
+  });
+
+  it('names the attached PDF as Export PDF does', () => {
+    expect(reportPdfFilename('Ravi Kumar', range, 'unpaid')).toBe('sales-report-ravi-kumar-2026-12-01-to-2026-12-07-unpaid.pdf');
+    expect(reportPdfFilename('Ravi Kumar', range, 'all')).toBe('sales-report-ravi-kumar-2026-12-01-to-2026-12-07.pdf');
+    expect(reportPdfFilename('  A.K. Singh & Sons ', range, 'paid')).toBe('sales-report-a-k-singh-sons-2026-12-01-to-2026-12-07-paid.pdf');
+    expect(reportPdfFilename('रवि', range, 'all')).toBe('sales-report-sales-person-2026-12-01-to-2026-12-07.pdf');
+  });
+
+  it('says which PDF is attached', () => {
+    expect(reportEmailAttachmentHint('x.pdf')).toBe('The PDF (x.pdf) is attached.');
   });
 });
