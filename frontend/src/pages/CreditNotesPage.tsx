@@ -1239,7 +1239,7 @@ export default function CreditNotesPage() {
                             onChange={() => handleToggleInvoice(invoice.id)}
                             style={{ marginTop: '4px' }}
                           />
-                          <div style={{ flex: 1 }}>
+                          <div style={{ flex: 1, minWidth: 0 }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
                               <div>
                                 <strong>{invoice.invoice_number || `#${invoice.id}`}</strong>
@@ -1255,7 +1255,7 @@ export default function CreditNotesPage() {
                                 <span style={{ fontWeight: 600 }}>{formatCurrency(invoice.total_amount, invoice.company_currency_code || currencyCode)}</span>
                               </div>
                             </div>
-                            <p style={{ margin: '8px 0 0', color: 'var(--text-muted)' }}>
+                            <p style={{ margin: '8px 0 0', color: 'var(--text-muted)', overflowWrap: 'anywhere' }}>
                               {(invoice.items || []).slice(0, 3).map((item) => {
                                 const matchedProduct = products.find((product) => product.id === item.product_id);
                                 return `${matchedProduct?.name || `Product #${item.product_id}`} x${item.quantity}`;

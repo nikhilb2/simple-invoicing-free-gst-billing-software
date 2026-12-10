@@ -11518,6 +11518,11 @@ a.ledger-chip:focus-visible {
   padding: 12px;
 }
 
+.credit-line__name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .credit-line__meta {
   margin: 4px 0 0;
   color: var(--text-muted);
