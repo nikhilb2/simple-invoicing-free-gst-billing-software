@@ -593,7 +593,10 @@ def test_a_product_or_ledger_on_a_challan_cannot_be_deleted(setup):
     create_challan(s.client, s.ledger, [(s.product, 1)])
     product = s.client.delete(f"/api/products/{s.product}")
     assert product.status_code == 400
-    assert product.json()["detail"] == "Cannot delete product linked to delivery challans"
+    assert product.json()["detail"] == (
+        'Can\'t delete "Widget WID-1": it is on 1 delivery challan. '
+        "Products on quotations and challans stay, so the old ones keep their items."
+    )
     ledger = s.client.delete(f"/api/ledgers/{s.ledger}")
     assert ledger.status_code == 400
     assert ledger.json()["detail"] == "Cannot delete ledger linked to delivery challans"

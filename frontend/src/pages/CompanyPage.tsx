@@ -24,6 +24,8 @@ import { purchaseTdsSetting } from '../utils/tds';
 import { companyIdentityErrors, firstIdentityErrorField, type CompanyIdentityErrors } from '../utils/companyFieldErrors';
 import { GSTIN_LENGTH, gstinError, normalizeGstinInput } from '../utils/gstin';
 import FirstBusinessSetup from '../components/FirstBusinessSetup';
+import SavedNextStep from '../components/SavedNextStep';
+import { useCompanyHasInvoice } from '../features/firstInvoiceTour/useCompanyHasInvoice';
 import InvoiceDesignCard from '../components/InvoiceDesignCard';
 import InvoiceDesignPreview from '../components/InvoiceDesignPreview';
 import { invoiceDesignFromProfile, invoiceDesignSaveBody, isInvoiceDesignDirty } from '../utils/invoiceDesign';
@@ -965,6 +967,11 @@ export default function CompanyPage() {
     }
   }, [loading, noCompany, searchParams]);
 
+  // The "create your first invoice" box (#1648): shown after a save, until the form is edited again.
+  const [savedJustNow, setSavedJustNow] = useState(false);
+  const hasInvoice = useCompanyHasInvoice();
+  const companyRole = useAuthStore((state) => state.companyRole);
+
   // Until the first company is saved, keep what has been typed for this tab.
   const setupDraftOwner = useAuthStore((state) => state.userEmail);
   useEffect(() => {
@@ -1148,6 +1155,7 @@ export default function CompanyPage() {
       setSubmitting(true);
       setError('');
       setSuccess('');
+      setSavedJustNow(false);
 
       await api.put<CompanyProfileUpdate>('/company/', buildPayload());
       // The sidebar reads enable_tcs from this query to show the TCS page.
@@ -1156,11 +1164,14 @@ export default function CompanyPage() {
       await queryClient.invalidateQueries({ queryKey: ['company', 'profile'] });
       setIdentityErrors({});
       await loadCompanyProfile();
+      // After the reload, so the form is clean again and the dirty effect below leaves it be.
+      setSavedJustNow(true);
       const next = pendingNavRef.current;
       pendingNavRef.current = null;
       if (next) navigate(next);
     } catch (err) {
       pendingNavRef.current = null;
+      setSavedJustNow(false);
       const { message, fieldErrors } = await getApiErrorDetails(err, 'Unable to save company profile');
       setError(message);
       showIdentityErrors(fieldErrors);
@@ -1203,6 +1214,10 @@ export default function CompanyPage() {
   }
 
   const formDirty = isCompanyFormDirty(savedForm, form);
+  // Editing again removes the box for good, even if the edit is undone.
+  useEffect(() => {
+    if (formDirty) setSavedJustNow(false);
+  }, [formDirty]);
 
   const addressInput = (
     <>
@@ -1643,6 +1658,8 @@ export default function CompanyPage() {
                   </small>
                 </div>
               </div>
+
+              <SavedNextStep saved={savedJustNow && !formDirty} hasInvoice={hasInvoice} canCreate={canStartTour(companyRole)} />
 
               <div className={`form-save-bar${formDirty ? ' form-save-bar--dirty' : ''}`}>
                 <button

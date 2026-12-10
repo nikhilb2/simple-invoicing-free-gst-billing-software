@@ -183,6 +183,9 @@ export default function InvoicesAdvancedView() {
       if (!isNaN(parsed)) {
         setProductId(parsed);
         setAllowAllFY(true);
+        // The "can't delete this product" message counts cancelled bills too, so
+        // the feed it links to has to show them.
+        setShowCancelled(true);
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -98,6 +98,10 @@ export type ChallanLineForm = {
   quantity: string;
   unitPrice: string;
   description: string;
+  /** The saved tax identity for an existing challan line, used while its product stays selected. */
+  savedProductId?: string;
+  savedHsn?: string | null;
+  savedGstRate?: number;
 };
 
 export type ChallanFormState = {
@@ -156,6 +160,18 @@ function parseNumber(value: string): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+/** Shows saved tax details for an unchanged product, falling back to its current HSN when absent. */
+export function challanLineTaxText(
+  line: Pick<ChallanLineForm, 'productId' | 'savedProductId' | 'savedHsn' | 'savedGstRate'>,
+  product: Pick<Product, 'hsn_sac' | 'gst_rate'> | undefined,
+): string {
+  if (line.savedProductId && line.productId === line.savedProductId) {
+    const hsn = line.savedHsn || product?.hsn_sac || '—';
+    return `HSN ${hsn} · GST ${line.savedGstRate ?? '—'}%`;
+  }
+  return product ? `HSN ${product.hsn_sac || '—'} · GST ${product.gst_rate}%` : 'HSN — · GST —';
+}
+
 /** Quantity times rate for one line, to the paisa. The price falls back to the product's. */
 export function challanLineTaxable(
   line: Pick<ChallanLineForm, 'quantity' | 'unitPrice'>,
@@ -199,6 +215,9 @@ export function challanToFormState(challan: DeliveryChallan): ChallanFormState {
           quantity: String(item.quantity),
           unitPrice: String(item.unit_price),
           description: item.description ?? '',
+          savedProductId: String(item.product_id),
+          savedHsn: item.hsn_sac,
+          savedGstRate: item.gst_rate,
         }))
       : [newChallanLine(1)],
   };

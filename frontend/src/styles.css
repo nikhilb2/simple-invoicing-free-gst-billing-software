@@ -2725,6 +2725,10 @@ input[type='radio'] {
     border-radius: 14px;
   }
 
+  .toast__action {
+    min-height: 44px;
+  }
+
   .toast-stack--app {
     top: auto;
     bottom: 8px;
@@ -10690,6 +10694,30 @@ a.ledger-chip:focus-visible {
   :root[data-tour-card] .page-frame {
     padding-bottom: calc(var(--tour-card-height, 0px) + var(--composer-bar-height, 0px) + 32px);
   }
+}
+
+/* "Saved. Next: create your first invoice." above the company form's save row (#1648). */
+.form-save-next {
+  margin-top: 12px;
+  margin-bottom: 12px;
+  padding: 12px;
+  border: 1px solid rgb(var(--rgb-accent) / 0.28);
+  border-radius: 14px;
+  background: rgb(var(--rgb-accent) / 0.1);
+  color: var(--text);
+}
+
+.form-save-next__text {
+  margin: 0 0 8px;
+}
+
+.form-save-next__button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 44px;
+  text-decoration: none;
 }
 
 /* The company form's save row. While there are unsaved edits it sticks to the

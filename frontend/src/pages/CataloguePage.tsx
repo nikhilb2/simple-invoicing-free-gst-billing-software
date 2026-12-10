@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Download, FileText, Plus, Upload } from 'lucide-react';
-import api, { getApiErrorMessage } from '../api/client';
+import api, { getApiErrorCode, getApiErrorMessage } from '../api/client';
 import StatusToasts from '../components/StatusToasts';
 import ConfirmDialog from '../components/ConfirmDialog';
 import EmptyState from '../components/EmptyState';
@@ -91,6 +91,9 @@ export default function CataloguePage() {
   const [refreshing, setRefreshing] = useState(false);
   const [company, setCompany] = useState<CompanyProfile | null>(null);
   const [error, setError] = useState('');
+  // Set with the "on bills" refusal; the button shows only while that message is on screen.
+  const [billsRefusal, setBillsRefusal] = useState<{ message: string; productId: number } | null>(null);
+  const navigate = useNavigate();
   const [success, setSuccess] = useState('');
   const [loadFailed, setLoadFailed] = useState(false);
 
@@ -367,8 +370,15 @@ export default function CataloguePage() {
       setSuccess(`${target.name} deleted.`);
       reloadData();
     } catch (err) {
-      setError(getApiErrorMessage(err, 'Unable to delete this product'));
+      const message = getApiErrorMessage(err, 'Unable to delete this product');
+      setBillsRefusal(getApiErrorCode(err) === 'product_on_bills' ? { message, productId: target.id } : null);
+      setError(message);
     }
+  }
+
+  function seeTheBills(productId: number) {
+    setError('');
+    navigate(`/invoices-view?product_id=${productId}`);
   }
 
   async function runExport(kind: 'csv' | 'pdf') {
@@ -457,6 +467,13 @@ export default function CataloguePage() {
         success={success}
         onClearError={() => setError('')}
         onClearSuccess={() => setSuccess('')}
+        // The delete refusals are long; they stay until the owner closes them.
+        errorDurationMs={null}
+        errorAction={
+          billsRefusal && billsRefusal.message === error
+            ? { label: 'See the bills', onClick: () => seeTheBills(billsRefusal.productId) }
+            : undefined
+        }
       />
 
       <section className="content-grid content-grid--single">

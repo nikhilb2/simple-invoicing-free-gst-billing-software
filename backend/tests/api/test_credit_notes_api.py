@@ -1138,7 +1138,7 @@ def test_a_ledger_or_product_left_with_only_a_cancelled_note_cannot_be_deleted(c
 
     response = client.delete(f"/api/products/{product_id}")
     assert response.status_code == 400, response.text
-    assert "credit notes" in response.text
+    assert "1 credit note (cancelled)" in response.text
 
 
 def test_date_to_at_the_end_of_the_supported_range_does_not_overflow(client, seeded):
