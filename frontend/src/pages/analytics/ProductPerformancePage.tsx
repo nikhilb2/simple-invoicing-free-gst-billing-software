@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ArrowLeft, RotateCw } from 'lucide-react';
 import { fetchProductPerformanceDetail } from '../../features/analytics/api';
+import { fetchProductById } from '../../features/invoices/api';
 import {
   EMPTY_CELL,
   formatCoverDays,
@@ -61,14 +62,22 @@ export default function ProductPerformancePage() {
   });
 
   const data = query.data;
-  const notFound = !validId || isNotFound(query.error);
+  // With a reversed range the report isn't fetched, so fetch just the name for the heading.
+  const nameQuery = useQuery({
+    queryKey: ['products', 'detail', productId],
+    queryFn: () => fetchProductById(productId),
+    enabled: validId && Boolean(rangeError) && !data,
+    retry: (failureCount, error) => !isNotFound(error) && failureCount < 1,
+  });
+  const notFound = !validId || isNotFound(query.error) || isNotFound(nameQuery.error);
+  const title = notFound ? 'Product not found' : data?.product.name ?? nameQuery.data?.name ?? 'Loading…';
 
   return (
     <div className="page-grid">
       <section className="page-hero">
         <div>
           <p className="eyebrow">Product performance</p>
-          <h1 className="page-title">{notFound ? 'Product not found' : data?.product.name ?? 'Loading…'}</h1>
+          <h1 className="page-title">{title}</h1>
           {data && !notFound && <p className="section-copy">{describe(data)}</p>}
         </div>
         <div className="page-hero__actions">
