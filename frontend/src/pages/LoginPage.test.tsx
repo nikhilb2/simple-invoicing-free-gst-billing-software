@@ -80,3 +80,25 @@ describe('LoginPage sign-up nudge', () => {
     expect(html).toContain('Create a free account');
   });
 });
+
+
+describe('LoginPage registration return path', () => {
+  it.each([
+    '/invoices',
+    '/oauth/consent?request_id=7',
+    '/oauth/consent?request_id=a%2Fb&scope=invoices+read#confirm',
+  ])('keeps %s on both Create account links', (next) => {
+    const html = render(`/login?${new URLSearchParams({ next })}`);
+    const href = `/register?${new URLSearchParams({ next })}`;
+    expect(html).toContain(`href="${href}">Create a free account</a>`);
+    expect(html).toContain(`href="${href}">Create account</a>`);
+    expect(html.match(/href="\/register[^"]*"/g)).toHaveLength(2);
+  });
+
+  it.each([undefined, '', '/', 'https://evil.example', '//evil.example', '/\\evil.example', '/\t/evil.example'])('uses plain registration for %s on both links', (next) => {
+    const html = render(next === undefined ? '/login' : `/login?${new URLSearchParams({ next })}`);
+    expect(html).toContain('href="/register">Create a free account</a>');
+    expect(html).toContain('href="/register">Create account</a>');
+    expect(html.match(/href="\/register"/g)).toHaveLength(2);
+  });
+});

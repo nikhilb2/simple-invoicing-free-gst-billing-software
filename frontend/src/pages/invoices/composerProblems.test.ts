@@ -8,16 +8,23 @@ import {
   unsavedCustomerMessage,
   ambiguousItemMessage,
   billDiscountProblem,
+  billTotalProblem,
   composerSubmitReason,
   discountProblem,
   fieldProblemMessage,
+  formatMoneyLimit,
   inPageOrder,
+  isMoneyTooLarge,
+  isZeroTotalBill,
+  lineAmountProblem,
+  MONEY_LIMIT,
   priceProblem,
   quantityProblem,
   offersAllowDecimals,
   wholeQuantityAdminNote,
   unsavedItemMessage,
   unsavedItemsSentence,
+  zeroTotalBillCopy,
   type ComposerProblem,
   type ProblemProduct,
 } from './composerProblems';
@@ -375,5 +382,114 @@ describe('a failed customer lookup in the bar', () => {
 
   it('a supplier bill says the same', () => {
     expect(composerSubmitReason([{ kind: 'customer-lookup-failed', name: 'Patel Brothers' }], 'supplier')).toBe('Couldn\'t check “Patel Brothers”.');
+  });
+});
+
+describe('line and bill totals at or above ₹10 crore (#1518)', () => {
+  it('flags amounts at or above MONEY_LIMIT - 0.005 and allows amounts just below', () => {
+    expect(MONEY_LIMIT).toBe(100_000_000);
+    expect(isMoneyTooLarge(99_999_999.16)).toBe(false);
+    expect(isMoneyTooLarge(99_999_999.99)).toBe(false);
+    expect(isMoneyTooLarge(99_999_999.994)).toBe(false);
+    expect(isMoneyTooLarge(99_999_999.995)).toBe(true);
+    expect(isMoneyTooLarge(100_000_000)).toBe(true);
+    expect(isMoneyTooLarge(117_999_998.82)).toBe(true);
+  });
+
+  it('flags a line when its amount or unit price alone is too large', () => {
+    // 84,745,762 at ₹1 + 18% GST = ₹9,99,99,999.16 (just under)
+    const under = computeLineTotal({ unitPrice: 1, quantity: 84_745_762, gstRate: 18, taxInclusive: false }).lineTotal;
+    expect(lineAmountProblem(under, 1)).toBeNull();
+
+    // 99,999,999 at ₹1 + 18% GST = ₹11,79,99,998.82 (over)
+    const over = computeLineTotal({ unitPrice: 1, quantity: 99_999_999, gstRate: 18, taxInclusive: false }).lineTotal;
+    expect(lineAmountProblem(over, 1)).toBe('line-amount-max');
+
+    // Price 99,999,999 with qty 1 + 18% GST -> lineTotal over limit
+    const highPriceWithGst = computeLineTotal({ unitPrice: 99_999_999, quantity: 1, gstRate: 18, taxInclusive: false }).lineTotal;
+    expect(lineAmountProblem(highPriceWithGst, 99_999_999)).toBe('line-amount-max');
+
+    // Unit price alone at the limit even when lineTotal is under (e.g. fractional qty 0.5)
+    expect(lineAmountProblem(50_000_000, 100_000_000)).toBe('line-amount-max');
+    expect(lineAmountProblem(50_000_000, 99_999_999.995)).toBe('line-amount-max');
+    expect(lineAmountProblem(50_000_000, 99_999_999.994)).toBeNull();
+  });
+
+  it('flags the bill total only when no line already has line-amount-max', () => {
+    expect(billTotalProblem(99_999_999.994, false)).toBeNull();
+    expect(billTotalProblem(99_999_999.995, false)).toBe('bill-total-max');
+    expect(billTotalProblem(118_000_000, false)).toBe('bill-total-max');
+    expect(billTotalProblem(118_000_000, true)).toBeNull();
+  });
+
+  it('formats the limit without .00 in INR and other currencies', () => {
+    expect(formatMoneyLimit('INR')).toBe('₹10,00,00,000');
+    expect(formatMoneyLimit('USD')).toBe('$100,000,000');
+  });
+
+  it('words line-amount-max under Quantity and in the strip', () => {
+    expect(fieldProblemMessage('line-amount-max')).toBe('Line is too large. Keep it under ₹10,00,00,000');
+    expect(composerSubmitReason([{ kind: 'line-amount-max', line: 1 }]))
+      .toBe('Line 1 is too large: keep it under ₹10,00,00,000. Lower the quantity or price.');
+    expect(composerSubmitReason([
+      { kind: 'line-amount-max', line: 1 },
+      { kind: 'price-min', line: 2 },
+    ])).toBe('Line 1 is too large: keep it under ₹10,00,00,000. Lower the quantity or price, and 1 more to fix.');
+
+    const usd = formatMoneyLimit('USD');
+    expect(fieldProblemMessage('line-amount-max', '', undefined, '', usd))
+      .toBe('Line is too large. Keep it under $100,000,000');
+    expect(composerSubmitReason([{ kind: 'line-amount-max', line: 2, moneyLimit: usd }]))
+      .toBe('Line 2 is too large: keep it under $100,000,000. Lower the quantity or price.');
+  });
+
+  it('words bill-total-max for bills and quotations, in INR and other currencies', () => {
+    expect(fieldProblemMessage('bill-total-max')).toBeNull();
+    expect(composerSubmitReason([{ kind: 'bill-total-max' }]))
+      .toBe('This bill is too large: the total must stay under ₹10,00,00,000. Lower a quantity or price, or split it into two bills.');
+    expect(composerSubmitReason([{ kind: 'bill-total-max', documentWord: 'quotation' }]))
+      .toBe('This quotation is too large: the total must stay under ₹10,00,00,000. Lower a quantity or price, or split it into two quotations.');
+    expect(composerSubmitReason([{ kind: 'bill-total-max', moneyLimit: formatMoneyLimit('USD') }]))
+      .toBe('This bill is too large: the total must stay under $100,000,000. Lower a quantity or price, or split it into two bills.');
+  });
+
+  it('sorts line-amount-max at rank 2 and bill-total-max after every line and bill discount', () => {
+    const problems: ComposerProblem[] = [
+      { kind: 'bill-total-max' },
+      { kind: 'bill-discount-max' },
+      { kind: 'price-min', line: 1 },
+      { kind: 'line-amount-max', line: 1 },
+      { kind: 'product', line: 1 },
+    ];
+    expect(inPageOrder(problems).map((problem) => problem.kind))
+      .toEqual(['product', 'line-amount-max', 'price-min', 'bill-discount-max', 'bill-total-max']);
+  });
+});
+
+describe('zero-total bill confirmation (#1543)', () => {
+  it('opens at ₹0.00 for sales and purchase bills, not at ₹0.01, and not for quotations', () => {
+    expect(isZeroTotalBill({ voucherType: 'sales', hasPickedLine: true, total: 0 })).toBe(true);
+    expect(isZeroTotalBill({ voucherType: 'purchase', hasPickedLine: true, total: 0 })).toBe(true);
+    expect(isZeroTotalBill({ voucherType: 'sales', hasPickedLine: true, total: 0.01 })).toBe(false);
+    expect(isZeroTotalBill({ voucherType: 'sales', hasPickedLine: false, total: 0 })).toBe(false);
+    expect(isZeroTotalBill({ voucherType: 'quotation', hasPickedLine: true, total: 0 })).toBe(false);
+    expect(isZeroTotalBill({ voucherType: 'proforma', hasPickedLine: true, total: 0 })).toBe(false);
+    expect(isZeroTotalBill({ voucherType: 'receipt', hasPickedLine: true, total: 0 })).toBe(false);
+    expect(isZeroTotalBill({ voucherType: 'payment', hasPickedLine: true, total: 0 })).toBe(false);
+  });
+
+  it('formats the dialog copy with the company currency symbol', () => {
+    expect(zeroTotalBillCopy('INR')).toEqual({
+      title: 'Save a bill of ₹0.00?',
+      message: "Every line on this bill adds up to ₹0. That's fine for free samples. If a price or quantity is missing, go back and fix it.",
+      confirmText: 'Save ₹0 bill',
+      cancelText: 'Go back',
+    });
+    expect(zeroTotalBillCopy('USD')).toEqual({
+      title: 'Save a bill of $0.00?',
+      message: "Every line on this bill adds up to $0. That's fine for free samples. If a price or quantity is missing, go back and fix it.",
+      confirmText: 'Save $0 bill',
+      cancelText: 'Go back',
+    });
   });
 });

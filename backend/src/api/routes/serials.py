@@ -98,6 +98,7 @@ def _build_serial_outs(
                 product=product,
                 purchase_invoice=_ref(serial.purchase_invoice_id),
                 sales_invoice=_ref(serial.sales_invoice_id),
+                note=serial.note,
                 created_at=serial.created_at,
             )
         )

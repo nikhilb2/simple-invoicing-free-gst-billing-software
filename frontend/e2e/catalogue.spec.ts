@@ -10,6 +10,25 @@ import {
   showMoreProductOptions,
   adjustInventory,
 } from './fixtures';
+import type { Page } from '@playwright/test';
+
+/**
+ * Picks an item from a row's "More actions" menu. On a desktop width every
+ * action but Edit lives there (#1283); the menu is portalled to <body>, so it
+ * is found by its label, not inside the row. Call it with the catalogue
+ * searched down to this product.
+ */
+async function chooseRowAction(page: Page, name: string, item: string) {
+  // The search is applied 300 ms after typing. Until then the full list shows,
+  // and when the filtered rows replace it the page gets shorter and ⋯ moves,
+  // which closes an open menu. Wait for the list to settle on this one row.
+  await expect(page.locator('tr.catalogue-row')).toHaveCount(1);
+  await catalogueRow(page, name).getByRole('button', { name: `More actions for ${name}` }).click();
+  await page
+    .getByRole('menu', { name: `Actions for ${name}` })
+    .getByRole('menuitem', { name: item, exact: true })
+    .click();
+}
 
 /**
  * The Catalogue — /catalogue, "Products & Stock".
@@ -126,6 +145,87 @@ test.describe('Catalogue', () => {
     );
   });
 
+  test('a quick edit saved while the search changes keeps the new search results', async ({
+    authedPage: page,
+  }) => {
+    await clickNavLink(page, '/catalogue');
+    const savedSku = uniqueSku();
+    const savedName = `Slow Save ${savedSku}`;
+    await createProduct(page, { sku: savedSku, name: savedName, price: '100', gstRate: '12' });
+    // Made after the first product is saved, so the two SKUs differ.
+    const otherSku = uniqueSku();
+    await createProduct(page, { sku: otherSku, name: `Searched Next ${otherSku}`, price: '50', gstRate: '5' });
+
+    await catalogueSearch(page).fill(savedSku);
+    await expect(page.locator('tr.catalogue-row')).toHaveCount(1, { timeout: EXPECT_TIMEOUT_MS });
+    await catalogueRow(page, savedSku).getByRole('button', { name: `Quick edit ${savedName}` }).click();
+
+    // Hold the save on the wire, as a slow connection would, while the user
+    // moves on to another search.
+    let releaseSave!: () => void;
+    const saveHeld = new Promise<void>((resolve) => {
+      releaseSave = resolve;
+    });
+    await page.route('**/products/*/with-inventory', async (route) => {
+      if (route.request().method() !== 'PUT') return route.fallback();
+      await saveHeld;
+      await route.continue();
+    });
+
+    const editing = page.locator('tr.catalogue-row--editing');
+    await editing.getByLabel('Selling price').fill('120');
+    await editing.getByRole('button', { name: 'Save' }).click();
+
+    await catalogueSearch(page).fill(otherSku);
+    await expect(catalogueRow(page, otherSku)).toBeVisible({ timeout: EXPECT_TIMEOUT_MS });
+
+    // The refetch that follows the save must ask for the search on screen,
+    // not the one the save was started under.
+    const reloaded = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'GET' &&
+        response.url().includes('/products/with-inventory?page='),
+    );
+    releaseSave();
+    await expectSuccess(page, `${savedName} saved.`);
+    await reloaded;
+    await expect(page.getByText('Loading the catalogue...')).toHaveCount(0);
+
+    await expect(catalogueSearch(page)).toHaveValue(otherSku);
+    await expect(page.locator('tr.catalogue-row')).toHaveCount(1);
+    await expect(catalogueRow(page, otherSku)).toBeVisible();
+  });
+
+  test('after a quick edit is saved and the list reloads, focus is on that row\'s price button', async ({
+    authedPage: page,
+  }) => {
+    await clickNavLink(page, '/catalogue');
+    const sku = uniqueSku();
+    const name = `Focus Back ${sku}`;
+    await createProduct(page, { sku, name, price: '100', gstRate: '12' });
+    await catalogueSearch(page).fill(sku);
+    await expect(page.locator('tr.catalogue-row')).toHaveCount(1, { timeout: EXPECT_TIMEOUT_MS });
+    await catalogueRow(page, sku).getByRole('button', { name: `Quick edit ${name}` }).click();
+
+    const reloaded = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'GET' &&
+        response.url().includes('/products/with-inventory?page='),
+    );
+    const editing = page.locator('tr.catalogue-row--editing');
+    await editing.getByLabel('Selling price').fill('120');
+    await editing.getByRole('button', { name: 'Save' }).click();
+    await expectSuccess(page, `${name} saved.`);
+    await reloaded;
+
+    // Focus is set once the reload has finished, on the row that is now on
+    // screen, not before the list is swapped.
+    const priceButton = catalogueRow(page, sku).getByRole('button', { name: `Edit selling price for ${name}` });
+    await expect(priceButton).toBeFocused({ timeout: EXPECT_TIMEOUT_MS });
+    await expect(page.getByText('Loading the catalogue...')).toHaveCount(0);
+    await expect(priceButton).toBeFocused();
+  });
+
   test('cancelling a quick edit discards the change', async ({ authedPage: page }) => {
     await clickNavLink(page, '/catalogue');
     const sku = uniqueSku();
@@ -160,7 +260,7 @@ test.describe('Catalogue', () => {
     await catalogueSearch(page).fill(sku);
     const row = catalogueRow(page, sku);
     await expect(row).toBeVisible({ timeout: EXPECT_TIMEOUT_MS });
-    await row.getByRole('button', { name: `All settings for ${name}` }).click();
+    await chooseRowAction(page, name, 'All settings');
 
     const modal = page.getByRole('dialog', { name: `Editing ${name}` });
     await expect(modal).toBeVisible({ timeout: EXPECT_TIMEOUT_MS });
@@ -179,7 +279,7 @@ test.describe('Catalogue', () => {
 
     // Read it back rather than trusting the toast — the purchase column is
     // hidden at narrow widths, so the form is the honest place to check.
-    await catalogueRow(page, sku).getByRole('button', { name: `All settings for ${name}` }).click();
+    await chooseRowAction(page, name, 'All settings');
     const reopened = page.getByRole('dialog', { name: `Editing ${name}` });
     await expect(reopened.locator('#product-hsn')).toHaveValue('8471');
     await expect(reopened.locator('#product-purchase-price')).toHaveValue('60');
@@ -194,7 +294,7 @@ test.describe('Catalogue', () => {
     await catalogueSearch(page).fill(sku);
     const row = catalogueRow(page, sku);
     await expect(row).toBeVisible({ timeout: EXPECT_TIMEOUT_MS });
-    await row.getByRole('button', { name: `Delete ${name}` }).click();
+    await chooseRowAction(page, name, 'Delete');
 
     const confirm = page.getByRole('dialog', { name: 'Delete product' });
     await expect(confirm).toContainText(`Delete ${name} (${sku})?`);

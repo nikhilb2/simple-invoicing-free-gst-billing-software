@@ -315,6 +315,18 @@ export type CompanyProfile = {
   enable_purchase_tds?: boolean;
   /** Optional TCS on sales invoices (#769). Off by default. */
   enable_tcs?: boolean;
+  /** Pick a sales person on sales bills (#1456, #1483). Off by default. */
+  enable_sales_persons?: boolean;
+};
+
+/** Who made a sale (#1456): a name, not a login. Never deleted; removed ones are inactive. */
+export type SalesPerson = {
+  id: number;
+  name: string;
+  /** Optional contacts (#1551), for sending the person their sales report. Null when none. */
+  phone?: string | null;
+  email?: string | null;
+  is_active: boolean;
 };
 
 export type EwayBillSettings = {
@@ -369,6 +381,7 @@ export type CompanyProfileUpdate = {
   // TDS (#768, #770)
   enable_purchase_tds?: boolean;
   enable_tcs?: boolean;
+  enable_sales_persons?: boolean;
 };
 
 export type CompanyAccountType = 'bank' | 'cash';
@@ -497,6 +510,9 @@ export type Invoice = {
   repeat_until?: string | null;
   /** When the next bill is due. Null: the bill does not repeat. */
   repeat_next_date?: string | null;
+  /** Who made the sale (#1456). The name is read live, so a rename shows on every bill. */
+  sales_person_id?: number | null;
+  sales_person_name?: string | null;
 };
 
 /** A bill that repeats every month (#1225). No next date: the series has ended. */
@@ -555,6 +571,8 @@ export type InvoiceItem = {
   serial_numbers?: string[];
   /** false: billed before serial tracking was on, so an edit takes no serials for it. null: no record. */
   serials_applied?: boolean | null;
+  /** Units active credit notes (not discounts) already took back (#1600). Missing in an older response: 0. */
+  returned_quantity?: number;
 };
 
 export type QuotationDocumentType = 'quotation' | 'proforma';
@@ -599,13 +617,18 @@ export type Quotation = {
   ledger_name: string | null;
   ledger_address: string | null;
   ledger_gst: string | null;
+  /** The phone as it was when the document was saved: what the PDF prints. */
   ledger_phone: string | null;
+  /** The customer as saved today. Share uses its phone, not ledger_phone (#1474). */
+  ledger: Ledger | null;
   company_name: string | null;
   company_gst: string | null;
   company_currency_code: string | null;
   shipping_address: string | null;
   shipping_address_label: string | null;
   shipping_address_id: number | null;
+  /** Two-digit GST state code (#1583). Null on one saved before it: the GSTINs decided its tax heads. */
+  place_of_supply?: string | null;
   reference_notes: string | null;
   tax_inclusive: boolean;
   apply_round_off: boolean;
@@ -645,6 +668,8 @@ export type QuotationFields = {
   quotation_date?: string;
   /** Null means it never expires. Left out, the server defaults to 30 days. */
   valid_until?: string | null;
+  /** Two-digit GST state code (#1583). Left out: the customer's GSTIN state, else the shop's; kept on an edit. */
+  place_of_supply?: string | null;
   reference_notes?: string | null;
   tax_inclusive?: boolean;
   apply_round_off?: boolean;
@@ -692,6 +717,8 @@ export type QuotationConversionDraft = {
   quotation_total_amount?: number;
   /** The quotation's own bill discount; the invoice's is lower when it was above the subtotal. */
   quotation_discount_value?: number | null;
+  /** The quotation's tax was IGST rather than CGST + SGST: by its place of supply, or the GSTINs for one saved without (#1463, #1583). */
+  quotation_interstate_supply?: boolean;
 };
 
 export type DeliveryChallanStatus = 'open' | 'invoiced' | 'cancelled';
@@ -935,6 +962,8 @@ export type InvoiceCreate = {
   repeat?: { day: number; until: string | null } | null;
   /** Create only: the due bill this one is made from; its repeat moves to the new bill. */
   repeat_from_invoice_id?: number | null;
+  /** Sales bills only (#1456). On an edit, left out keeps the stored one and null clears it. */
+  sales_person_id?: number | null;
   items: InvoiceItemInput[];
 };
 
@@ -1085,6 +1114,10 @@ export type Gstr1ValidationError = {
   field: string;
   message: string;
   severity: 'error' | 'warning';
+  product_id?: number | null;
+  item_name?: string | null;
+  code?: string | null;
+  credit_note_numbers?: string[] | null;
 };
 
 export type Gstr1ValidationResult = {
@@ -1523,7 +1556,7 @@ export type DashboardMetrics = {
 };
 
 /** What a public share link can point at. */
-export type ShareResourceType = 'invoice' | 'ledger_statement' | 'payment' | 'credit_note' | 'quotation';
+export type ShareResourceType = 'invoice' | 'ledger_statement' | 'payment' | 'credit_note' | 'quotation' | 'sales_report';
 
 /**
  * A public, tokenised URL for one document, handed to a customer over WhatsApp.
@@ -1541,6 +1574,8 @@ export type ShareLink = {
   resource_id: number;
   from_date: string | null;
   to_date: string | null;
+  /** Sales reports only: `all`, `paid` or `unpaid`. */
+  status_filter?: string | null;
   view_count: number;
   last_viewed_at: string | null;
   created_at: string;

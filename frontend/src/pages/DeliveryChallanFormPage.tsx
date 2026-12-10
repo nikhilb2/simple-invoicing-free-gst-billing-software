@@ -24,6 +24,7 @@ import {
   CHALLAN_PURPOSES,
   buildChallanPayload,
   challanLineTaxable,
+  challanLineTaxText,
   challanProducts,
   challanSavedMessage,
   challanToFormState,
@@ -428,7 +429,7 @@ export default function DeliveryChallanFormPage() {
                         <div className="line-item__price-value">
                           <span>{formatCurrency(challanLineTaxable(line, product), currencyCode)}</span>
                           <span className="table-subtext">
-                            {product ? `HSN ${product.hsn_sac || '—'} · GST ${product.gst_rate}%` : 'HSN — · GST —'}
+                            {challanLineTaxText(line, product)}
                           </span>
                         </div>
                       </div>

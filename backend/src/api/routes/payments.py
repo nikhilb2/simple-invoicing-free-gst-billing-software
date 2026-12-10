@@ -22,7 +22,7 @@ from src.services.invoice_payments import sync_payment_allocations
 from src.services.pdf_paper import Paper, page_css, resolve_paper
 from src.services.pdf_templates.builders import _fmt_inr
 from src.services.share_documents import get_payment as get_shared_payment, render_receipt_pdf
-from src.services.company_access import company_scope
+from src.services.company_access import company_role, company_scope
 
 router = APIRouter()
 
@@ -106,12 +106,27 @@ def _ensure_single_opening_balance(
         raise HTTPException(status_code=409, detail="Opening balance already exists for this ledger")
 
 
+def _require_payment_creator(
+    payload: PaymentCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    active_company: CompanyProfile = Depends(get_active_company),
+) -> User:
+    """Admins and managers create any voucher; staff only receipts and payments."""
+    role = company_role(db, current_user, active_company.id)
+    if role in (UserRole.admin, UserRole.manager):
+        return current_user
+    if role == UserRole.staff and payload.voucher_type in ("receipt", "payment"):
+        return current_user
+    raise HTTPException(status_code=403, detail="Insufficient permissions")
+
+
 @router.post("", response_model=PaymentOut, include_in_schema=False)
 @router.post("/", response_model=PaymentOut)
 def create_payment(
     payload: PaymentCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_company_role(UserRole.admin, UserRole.manager)),
+    current_user: User = Depends(_require_payment_creator),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
     company_id = getattr(active_company, "id", None)

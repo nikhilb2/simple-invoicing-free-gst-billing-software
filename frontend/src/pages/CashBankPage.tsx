@@ -9,7 +9,9 @@ import DateRangePresets from '../components/DateRangePresets';
 import type { CompanyAccount, CompanyProfile, Ledger, Payment, PaymentCreate, PaymentUpdate } from '../types/api';
 import formatCurrency, { formatDate, plural } from '../utils/formatting';
 import { toIsoDate } from '../utils/dateRanges';
-import { buildCashBankEditPayload, inRegisterPeriod, openingBalanceAt } from '../utils/cashBank';
+import { buildCashBankEditPayload, groupCashBankAccounts, inRegisterPeriod, openingBalanceAt } from '../utils/cashBank';
+import { useAuth } from '../context/AuthContext';
+import { paymentChangePermission } from '../utils/authRole';
 import { useFY } from '../context/FYContext';
 import { useEscapeClose } from '../hooks/useEscapeClose';
 import { deepLinkClass, numericParam, useDeepLinkScroll } from '../utils/deepLink';
@@ -26,6 +28,8 @@ function defaultDateRange() {
 
 export default function CashBankPage() {
   const navigate = useNavigate();
+  const { isAdmin, companyRole, userRole, profileLoaded } = useAuth();
+  const paymentPermission = paymentChangePermission(companyRole, userRole, profileLoaded);
   const { activeFY } = useFY();
   const [period, setPeriod] = useState(() => ({
     fromDate: activeFY?.start_date ?? defaultDateRange().fromDate,
@@ -75,15 +79,18 @@ export default function CashBankPage() {
 
   const activeCurrencyCode = company?.currency_code || 'INR';
 
-  // Open on the first account once, when the accounts first arrive. Not on every
-  // empty selection: "Unallocated" is also the empty value, and re-picking then
+  // Open on the first active account once, when the accounts first arrive
+  // (#1321: a turned-off account stays viewable, but the page never opens on
+  // one; with no active account it opens on Unallocated). Not on every empty
+  // selection: "Unallocated" is also the empty value, and re-picking then
   // made the Unallocated view impossible to open once any account existed.
   const initialAccountPicked = useRef(false);
   useEffect(() => {
     if (initialAccountPicked.current || accounts.length === 0) return;
     initialAccountPicked.current = true;
     if (deepLinkPinned || selectedAccountId !== '') return;
-    setSelectedAccountId(String(accounts[0].id));
+    const firstActive = accounts.find((account) => account.is_active);
+    if (firstActive) setSelectedAccountId(String(firstActive.id));
   }, [accounts, deepLinkPinned, selectedAccountId]);
 
   async function loadData() {
@@ -92,7 +99,7 @@ export default function CashBankPage() {
       setError('');
 
       const [accountsResponse, paymentsResponse, ledgersResponse, companyResponse] = await Promise.all([
-        api.get<CompanyAccount[]>('/company-accounts/'),
+        api.get<CompanyAccount[]>('/company-accounts/', { params: { include_inactive: true } }),
         api.get<Payment[]>('/payments/'),
         fetchAllLedgers(),
         api.get<CompanyProfile>('/company/'),
@@ -143,7 +150,7 @@ export default function CashBankPage() {
         if (cancelled) return;
         // Hand the register back its own defaults; the page still works.
         setDeepLinkPinned(false);
-        setError(getApiErrorMessage(err, `Unable to open payment #${deepLinkPaymentId}`));
+        setError(getApiErrorMessage(err, 'Unable to open payment'));
       }
     })();
 
@@ -158,6 +165,25 @@ export default function CashBankPage() {
   const selectedAccount = useMemo(() => (
     selectedAccountId ? accounts.find((account) => account.id === Number(selectedAccountId)) ?? null : null
   ), [accounts, selectedAccountId]);
+
+  const groupedAccounts = useMemo(() => groupCashBankAccounts(accounts), [accounts]);
+  const selectedAccountInactive = selectedAccount !== null && !selectedAccount.is_active;
+  const [activatingAccount, setActivatingAccount] = useState(false);
+
+  async function handleActivateSelectedAccount() {
+    if (!selectedAccount || activatingAccount) return;
+    try {
+      setActivatingAccount(true);
+      setError('');
+      await api.put<CompanyAccount>(`/company-accounts/${selectedAccount.id}`, { is_active: true });
+      setSuccess('Account activated.');
+      await loadData();
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Unable to activate account'));
+    } finally {
+      setActivatingAccount(false);
+    }
+  }
 
   const ledgerNameById = useMemo(() => {
     return new Map(ledgers.map((ledger) => [ledger.id, ledger.name]));
@@ -178,7 +204,7 @@ export default function CashBankPage() {
         id: payment.id,
         voucherType: payment.voucher_type,
         date: payment.date,
-        voucherLabel: payment.voucher_type === 'receipt' ? 'Receipt' : 'Payment',
+        voucherLabel: `${payment.voucher_type === 'receipt' ? 'Receipt' : 'Payment'}${payment.payment_number ? ` ${payment.payment_number}` : ''}`,
         ledgerName: payment.ledger_id != null ? (ledgerNameById.get(payment.ledger_id) || 'Unknown ledger') : 'Account entry',
         particulars: `${payment.voucher_type === 'receipt' ? 'Receipt' : 'Payment'}${payment.mode ? ` (${payment.mode})` : ''}`,
         description: payment.notes || '',
@@ -374,11 +400,20 @@ export default function CashBankPage() {
             onChange={(event) => setSelectedAccountId(event.target.value)}
           >
             <option value="">Unallocated</option>
-            {accounts.map((account) => (
+            {groupedAccounts.active.map((account) => (
               <option key={account.id} value={account.id}>
                 {account.display_name} ({account.account_type})
               </option>
             ))}
+            {groupedAccounts.inactive.length > 0 ? (
+              <optgroup label="Inactive accounts">
+                {groupedAccounts.inactive.map((account) => (
+                  <option key={account.id} value={account.id}>
+                    {account.display_name} ({account.account_type}) · inactive
+                  </option>
+                ))}
+              </optgroup>
+            ) : null}
           </select>
         </div>
 
@@ -405,6 +440,25 @@ export default function CashBankPage() {
         </div>
       </ScopeBar>
 
+      {selectedAccountInactive ? (
+        <div className="field-warning field-warning--action" role="status">
+          <p style={{ margin: 0 }}>
+            <strong>Inactive.</strong> You can still see its entries here, but you can't add new
+            ones or pick it on bills.
+          </p>
+          {isAdmin ? (
+            <button
+              type="button"
+              className="button button--ghost button--small cash-bank-inactive-note__activate"
+              onClick={() => void handleActivateSelectedAccount()}
+              disabled={activatingAccount}
+            >
+              {activatingAccount ? 'Activating...' : 'Activate'}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
       <section className="content-grid content-grid--single">
         <article className="panel stack">
           <div className="panel__header">
@@ -415,7 +469,7 @@ export default function CashBankPage() {
               </h2>
             </div>
             <div style={{ display: 'flex', gap: '8px' }}>
-              {selectedAccount ? (
+              {selectedAccount && selectedAccount.is_active ? (
                 <button
                   type="button"
                   className="button button--primary"
@@ -442,37 +496,45 @@ export default function CashBankPage() {
                     className={deepLinkClass(highlightPaymentId === entry.id, 'invoice-row')}
                   >
                     <div className="invoice-row__meta">
-                      <strong>{entry.voucherLabel} #{entry.id}</strong>
+                      <strong>{entry.voucherLabel}</strong>
                       <span className="table-subtext">
                         {formatDate(entry.date)} · {entry.ledgerName}
                       </span>
                       <span className="table-subtext">{entry.particulars}</span>
                       {entry.description ? <span className="table-subtext">{entry.description}</span> : null}
                     </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                       <span className="invoice-row__price">
                         {entry.debit > 0
                           ? `Dr ${formatCurrency(entry.debit, activeCurrencyCode)}`
                           : `Cr ${formatCurrency(entry.credit, activeCurrencyCode)}`}
                       </span>
-                      <button
-                        type="button"
-                        className="button button--ghost button--small"
-                        onClick={() => openEditEntryModal(entry.id)}
-                        title="Edit entry"
-                        aria-label="Edit entry"
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        className="button button--ghost button--small"
-                        onClick={() => void handleDeleteEntry(entry.id)}
-                        title="Delete entry"
-                        aria-label="Delete entry"
-                      >
-                        Delete
-                      </button>
+                      {paymentPermission === 'allowed' ? (
+                        <>
+                          <button
+                            type="button"
+                            className="button button--ghost button--small"
+                            onClick={() => openEditEntryModal(entry.id)}
+                            title="Edit entry"
+                            aria-label="Edit entry"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            className="button button--ghost button--small"
+                            onClick={() => void handleDeleteEntry(entry.id)}
+                            title="Delete entry"
+                            aria-label="Delete entry"
+                          >
+                            Delete
+                          </button>
+                        </>
+                      ) : paymentPermission === 'staff' ? (
+                        <span className="table-subtext" style={{ maxWidth: '180px', flexShrink: 0 }}>
+                          Only an admin or manager can change a payment.
+                        </span>
+                      ) : null}
                     </div>
                   </div>
                 ))

@@ -995,6 +995,18 @@ input[type='radio'] {
   vertical-align: middle;
 }
 
+.empty-state__title {
+  margin: 0 0 8px;
+  color: var(--text);
+  font-size: 1.05rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.empty-state .empty-state__cta {
+  min-height: 44px;
+}
+
 .empty-state {
   padding: 48px 20px;
   text-align: center;
@@ -1038,6 +1050,19 @@ input[type='radio'] {
 .field-warning--action {
   flex-direction: column;
   align-items: stretch;
+}
+
+/* Cash & Bank inactive account note (#1321): the Activate way out is a full
+   tap target, full width on phones, left-aligned and auto width on desktop. */
+.button--small.cash-bank-inactive-note__activate {
+  min-height: 44px;
+  align-self: flex-start;
+}
+
+@media (max-width: 767px) {
+  .cash-bank-inactive-note__activate {
+    width: 100%;
+  }
 }
 
 .required-mark {
@@ -1315,6 +1340,83 @@ input[type='radio'] {
   min-height: 44px;
   padding: 0 18px;
   font-size: 0.95rem;
+}
+
+/* ── Export bills dialog (#1579) ──────────────────────────────────── */
+/* The two cards that pick the file: a radio, a title and a line under it. */
+.export-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+.export-choice--on {
+  border-color: rgb(var(--rgb-accent) / 0.42);
+  background: rgb(var(--rgb-accent) / 0.1);
+}
+
+/* `.field label` sets 0.92rem bold on a label; the title and hint below set their own. */
+.export-choice input {
+  width: 18px;
+  height: 18px;
+  margin: 1px 0 0;
+  flex-shrink: 0;
+  accent-color: var(--accent);
+}
+
+.export-choice__text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.export-choice__title,
+.export-choice__hint {
+  font-size: 1rem;
+}
+
+.export-choice__title {
+  font-weight: 700;
+}
+
+.export-choice__hint {
+  font-weight: 400;
+}
+
+.modal-panel.modal-panel--export {
+  width: min(520px, 100%);
+}
+
+/* The 44px chip is for a thumb; on a wide screen the dialog uses the small chip. */
+@media (min-width: 721px) {
+  .modal-panel--export .scope-preset--tap {
+    min-height: 0;
+    padding: 5px 12px;
+    font-size: 0.78rem;
+  }
+}
+
+/* From and To side by side, also on a phone where .field-grid is one column. */
+.export-dialog__dates {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+/* Download and Cancel stay side by side, even on a phone where .button-row stacks. */
+.export-dialog__actions {
+  display: flex;
+  gap: 8px;
+}
+
+@media (max-width: 720px) {
+  .export-dialog__actions .button {
+    flex: 1 1 auto;
+  }
 }
 
 /* ── Step rail ────────────────────────────────────────────────────── */
@@ -1971,6 +2073,13 @@ input[type='radio'] {
   font-size: 0.95rem;
 }
 
+/* Cancel edit / Cancel conversion at the end of the invoice composer (#1639): a quiet
+   text button, so Create invoice is the only filled one. On a phone .button-row stacks
+   and stretches its children; this one stays its own width, on the left. */
+.button-row > .composer-cancel {
+  align-self: flex-start;
+}
+
 @media (max-width: 767px) {
   .invoice-composer-page .field__label-row { align-items: center; }
   .invoice-composer-page .field__label-row .link-button,
@@ -2323,6 +2432,13 @@ input[type='radio'] {
   transform: none;
 }
 
+.button[aria-disabled="true"] {
+  opacity: 0.45;
+  filter: saturate(0.35);
+  cursor: not-allowed;
+  transform: none;
+}
+
 .button:disabled.is-busy {
   /* Busy is not dead: a button waiting on the server keeps its colour (#963). */
   opacity: 1;
@@ -2614,6 +2730,10 @@ input[type='radio'] {
   .toast {
     padding: 10px 12px;
     border-radius: 14px;
+  }
+
+  .toast__action {
+    min-height: 44px;
   }
 
   .toast-stack--app {
@@ -3485,6 +3605,27 @@ a.invoice-row {
   gap: 4px;
 }
 
+.invoice-row__actions-group--restricted {
+  flex-wrap: wrap;
+}
+
+.invoice-row__actions-group--restricted > .table-subtext {
+  flex-basis: 100%;
+}
+
+@media (min-width: 721px) {
+  .invoice-row__actions-group--restricted {
+    flex-direction: column;
+    align-items: flex-end;
+    max-width: 180px;
+    text-align: right;
+  }
+
+  .invoice-row__actions-group--restricted > .table-subtext {
+    flex-basis: auto;
+  }
+}
+
 .invoice-row__aside {
   display: grid;
   justify-items: end;
@@ -3572,6 +3713,10 @@ a.invoice-row {
   border-radius: 22px;
   background: rgb(var(--rgb-overlay) / 0.03);
   border: 1px solid rgb(var(--rgb-info) / 0.08);
+}
+
+.summary-box .conversion-tax-split-notice {
+  margin-top: 0.5rem;
 }
 
 .summary-box__value {
@@ -4545,6 +4690,13 @@ a.invoice-row {
 
 .invoice-feed-table__ledger {
   font-weight: 700;
+  /* Without this a long name pushes Amount, Type and Status off screen. */
+  min-width: 10rem;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 .invoice-feed-table__meta {
@@ -4913,6 +5065,14 @@ a.invoice-row {
   margin: 0;
   font-size: 1rem;
   color: var(--text);
+  /* A name that is one unbroken string must neither widen the card nor run past
+     two lines, at any width — not only on a phone. Clamping here covers desktop
+     too; overflow-wrap breaks the word once the column has shrunk. */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 .invoice-compact-card__meta {
@@ -4997,6 +5157,9 @@ a.invoice-row {
 .invoice-compact-card__item {
   font-size: 0.8rem;
   color: var(--text);
+  /* A one-word item name (a pasted code) breaks inside the list instead of
+     widening it past the card and cutting every name off (#1638). */
+  overflow-wrap: anywhere;
 }
 
 .invoice-compact-card__side {
@@ -5071,6 +5234,15 @@ a.invoice-row {
   .two-column-grid,
   .login-shell {
     grid-template-columns: 1fr;
+  }
+
+  /* The 1fr above replaces minmax(0, 1fr), so the column is sized from its
+     content. On the composer the long conversion-banner sentence makes that
+     expensive, and it is redone on every keystroke (400-590ms per key with
+     100 lines on a throttled phone). Keep the 0 minimum here. */
+  .invoice-composer-page .content-grid,
+  .invoice-composer-page .stack {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   /* Stacked, the form sits above the list rather than beside it — sticking it
@@ -5369,7 +5541,7 @@ a.invoice-row {
   }
 
   .invoice-compact-card__grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   /* Phone: name, bill number, then badges, each on its own row. The badges no
@@ -5377,14 +5549,6 @@ a.invoice-row {
   .invoice-compact-card__head {
     flex-direction: column;
     gap: 8px;
-  }
-
-  .invoice-compact-card__ledger {
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-    overflow-wrap: anywhere;
   }
 
   .invoice-compact-card__number {
@@ -5954,6 +6118,12 @@ a.invoice-row {
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 12px;
   align-items: end;
+}
+
+.analytics-filters__error {
+  /* Spans the whole filter grid, so it wraps under the fields on a phone. */
+  grid-column: 1 / -1;
+  margin: 0;
 }
 
 .analytics-filters__field {
@@ -6856,7 +7026,8 @@ a.invoice-row {
    states that need to read differently are overridden. */
 .status-chip--pending,
 .status-chip--paused,
-.status-chip--draft {
+.status-chip--draft,
+.status-chip--attention {
   background: rgb(var(--rgb-warning) / 0.12);
   color: var(--warning);
 }
@@ -8157,6 +8328,12 @@ a.ledger-chip:focus-visible {
   background: rgb(var(--rgb-accent) / 0.16);
 }
 
+/* The row whose tickbox has the cursor looks like a focused .input (#1649). */
+.credit-serials .serial-picker__row:has(input:focus) {
+  border-color: rgb(var(--rgb-accent) / 0.55);
+  box-shadow: 0 0 0 4px rgb(var(--rgb-accent) / 0.12);
+}
+
 .serial-picker__check {
   display: inline-flex;
   align-items: center;
@@ -8430,6 +8607,17 @@ a.ledger-chip:focus-visible {
   font-size: 1.15rem;
   letter-spacing: -0.01em;
   overflow-wrap: anywhere;
+}
+
+.oauth-consent__company {
+  padding: 14px 16px;
+  border-radius: 18px;
+  border: 2px solid var(--accent);
+  background: rgb(var(--rgb-accent) / 0.07);
+}
+
+.oauth-consent__company--other {
+  border-color: var(--warning);
 }
 
 .oauth-consent__scopes {
@@ -9311,6 +9499,129 @@ a.ledger-chip:focus-visible {
   display: none;
 }
 
+/* ── Row actions on the desktop table (#1283) ─────────────────────────────
+   At 1280–1440px the table ran wider than its card and the actions, Delete
+   last, sat past the right edge behind an overlay scrollbar that shows nothing
+   at rest. The cell is now Edit plus a "⋯" menu, and it is pinned on the right
+   the way Product is pinned on the left, so it is always in reach. Scoped above
+   720px: the phone rows (#1278) lay the actions out on their own. */
+@media (min-width: 721px) {
+  /* 10px sides, not 14: across eight columns that is the 64px a 1440px
+     window was short of fitting the whole table. */
+  .catalogue-table th,
+  .catalogue-table td {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+
+  /* Keyboard focus on a right-hand cell scrolls clear of the pinned Actions
+     column. 176px: that column is about 136px at rest and 167px while a row
+     is open for editing (Save and Cancel), plus room for 44px touch buttons. */
+  .catalogue-table-wrap {
+    scroll-padding-right: 176px;
+  }
+
+  .catalogue-table th:last-child,
+  .catalogue-table td:last-child {
+    position: sticky;
+    right: 0;
+    z-index: 2;
+    width: 1%; /* as narrow as its buttons */
+    background: rgb(var(--rgb-card-strong));
+    /* Transparent until the edge is needed, so it does not shift the layout. */
+    border-left: 1px solid transparent;
+  }
+
+  .catalogue-table thead th:last-child {
+    z-index: 4;
+    background: var(--bg-soft);
+  }
+
+  .catalogue-table th:first-child,
+  .catalogue-table td:first-child {
+    border-right: 1px solid transparent;
+  }
+
+  /* Edges only while there is table hidden behind the pinned column. */
+  .catalogue-table-wrap--scroll-right .catalogue-table th:last-child,
+  .catalogue-table-wrap--scroll-right .catalogue-table td:last-child {
+    border-left-color: var(--line);
+    box-shadow: -10px 0 12px -10px rgb(var(--rgb-shadow) / 0.35);
+  }
+
+  .catalogue-table-wrap--scroll-left .catalogue-table th:first-child,
+  .catalogue-table-wrap--scroll-left .catalogue-table td:first-child {
+    border-right-color: var(--line);
+    box-shadow: 10px 0 12px -10px rgb(var(--rgb-shadow) / 0.35);
+  }
+
+  /* The row tints are see-through; a pinned cell must not be. */
+  .catalogue-row:hover td:last-child {
+    background: var(--bg-pinned-hover-info);
+  }
+
+  /* Listed with :hover so the editing tint still wins over the hover one. */
+  .catalogue-row--editing td:last-child,
+  .catalogue-row--editing:hover td:last-child,
+  .catalogue-row--editing:hover td:first-child {
+    background: var(--bg-pinned-editing);
+  }
+
+  /* Dimming the cell would let the scrolled text show through it, and dimmed
+     buttons read as disabled. They still work on a not-stocked row. */
+  .catalogue-row--inactive td:last-child {
+    opacity: 1;
+  }
+
+  /* nowrap on the buttons, not the cell: the save error under them must wrap
+     rather than widen the pinned column. */
+  .catalogue-row__actions {
+    flex-wrap: nowrap;
+    white-space: nowrap;
+  }
+
+  .catalogue-row__error {
+    max-width: 220px;
+    margin-left: auto;
+    white-space: normal;
+  }
+
+  .catalogue-row__edit {
+    min-height: 40px;
+  }
+
+  .catalogue-row__more {
+    width: 40px;
+    height: 40px;
+  }
+}
+
+@media (min-width: 721px) and (pointer: coarse) {
+  .catalogue-row__edit {
+    min-height: 44px;
+  }
+
+  .catalogue-row__more {
+    width: 44px;
+    height: 44px;
+  }
+
+  .catalogue-row-menu .action-dropdown__item {
+    min-height: 44px;
+  }
+}
+
+/* The row menu is portalled to <body> so the scrolling table cannot clip it,
+   and placed from the "⋯" button in JS. */
+.action-dropdown__menu.catalogue-row-menu {
+  position: fixed;
+  right: auto;
+}
+
+.action-dropdown__item--danger {
+  color: var(--danger);
+}
+
 /* ── Responsive ──────────────────────────────────────────────────────── */
 /* Below the wide breakpoint the secondary figures fold away rather than forcing
    a scroll for every glance. They stay reachable by widening or by opening the
@@ -9850,12 +10161,14 @@ a.ledger-chip:focus-visible {
 
 /* Menu items are buttons too, so they need the same disabled treatment the
    row buttons get — without it a disabled Print in the menu still looks live. */
-.action-dropdown__item:disabled {
+.action-dropdown__item:disabled,
+.action-dropdown__item[aria-disabled="true"] {
   opacity: 0.45;
   cursor: default;
 }
 
-.action-dropdown__item:disabled:hover {
+.action-dropdown__item:disabled:hover,
+.action-dropdown__item[aria-disabled="true"]:hover {
   background: transparent;
 }
 
@@ -10448,6 +10761,30 @@ a.ledger-chip:focus-visible {
   }
 }
 
+/* "Saved. Next: create your first invoice." above the company form's save row (#1648). */
+.form-save-next {
+  margin-top: 12px;
+  margin-bottom: 12px;
+  padding: 12px;
+  border: 1px solid rgb(var(--rgb-accent) / 0.28);
+  border-radius: 14px;
+  background: rgb(var(--rgb-accent) / 0.1);
+  color: var(--text);
+}
+
+.form-save-next__text {
+  margin: 0 0 8px;
+}
+
+.form-save-next__button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 44px;
+  text-decoration: none;
+}
+
 /* The company form's save row. While there are unsaved edits it sticks to the
    bottom of the screen, so Save stays in reach on a long form and is plainly the
    thing to press. */
@@ -10982,6 +11319,20 @@ a.ledger-chip:focus-visible {
   .composer-line > .composer-line__product { grid-column: 2; grid-row: 1; }
   .composer-line > .composer-line__qty { grid-column: 3; grid-row: 1; margin-top: 0; }
   .composer-line > .composer-line__price { grid-column: 4; grid-row: 1; margin-top: 0; }
+
+  /* While the no-match block is in the flow the item cell is taller than the
+     rest; the cells beside it stay level with the item input, not with the
+     taller cell (#1404). Only with the block shown: on a normal line the
+     cells fill the row as before, and the row's number stays at the top as in
+     the mockup. */
+  .composer-line:has(.combobox__no-match) > .composer-line__number,
+  .composer-line:has(.combobox__no-match) > .composer-line__qty,
+  .composer-line:has(.combobox__no-match) > .composer-line__price,
+  .composer-line:has(.combobox__no-match) .line-item__amount,
+  .composer-line:has(.combobox__no-match) .line-item__gst,
+  .composer-line:has(.combobox__no-match) .line-item__footer > .button--icon {
+    align-self: start;
+  }
   .composer-line > .line-item__error--product { grid-column: 2; grid-row: 2; }
   .composer-line > .line-item__error--quantity { grid-column: 3; grid-row: 2; }
   .composer-line > .line-item__error--price { grid-column: 4 / -1; grid-row: 2; }
@@ -11181,6 +11532,106 @@ a.ledger-chip:focus-visible {
   gap: 8px;
 }
 
+/* The line rows of "Choose credited quantities" (#1089): on a phone the old
+   3-column grid squeezed the name column to one word per line. The name spans
+   the top, the line total and the field share the second row, and the error
+   spans below. */
+.credit-line {
+  display: grid;
+  grid-template-columns: minmax(160px, 2fr) 120px 120px;
+  gap: 12px;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px;
+}
+
+.credit-line__meta {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+}
+
+.credit-line__error {
+  grid-column: 1 / -1;
+  /* The row's grid gap is the spacing; the browser's 1em <p> margins doubled it. */
+  margin: 0;
+}
+
+@media (max-width: 720px) {
+  .credit-line {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .credit-line__name,
+  .credit-line__error {
+    grid-column: 1 / -1;
+  }
+}
+
+/* The serials of a serial-tracked return line (#1603): the units that went out
+   on this bill, ticked to say which ones came back. Full width under the line's
+   name / total / Credit qty row; the rows reuse the serial picker's classes. */
+.credit-serials {
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* Floated so the counter can sit on the heading's line: a legend does not
+   take part in the fieldset's flex or grid layout. */
+.credit-serials__legend {
+  float: left;
+  /* Room for the counter on the right, so a long heading wraps beside it. */
+  max-width: calc(100% - 7.5rem);
+  padding: 0;
+  font-weight: 700;
+}
+
+.credit-serials__count {
+  float: right;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+}
+
+.credit-serials__list,
+.credit-serials__status {
+  clear: both;
+}
+
+.credit-serials__list {
+  padding-top: 8px;
+}
+
+.credit-serials > p {
+  margin: 8px 0 0;
+}
+
+.credit-serials__hint {
+  color: var(--text-muted);
+  font-size: 0.82rem;
+}
+
+.credit-serials .serial-picker__row.is-disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+@media (max-width: 720px) {
+  /* The picker's rows stack to one column on a phone; here the checkbox keeps
+     its column and the reason goes on a second line under the number. */
+  .credit-serials .serial-picker__row {
+    grid-template-columns: 20px minmax(0, 1fr);
+    row-gap: 0;
+    min-height: 44px;
+  }
+
+  .credit-serials .serial-picker__meta {
+    grid-column: 2;
+  }
+}
+
 .credit-notes-cards {
   display: none;
 }
@@ -11266,7 +11717,7 @@ a.ledger-chip:focus-visible {
   justify-items: end;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 1000px) {
   .invoice-row--dues,
   .invoice-row--dues:has(> .invoice-row__actions) {
     grid-template-columns: 1fr;
@@ -11319,6 +11770,248 @@ a.ledger-chip:focus-visible {
 
   .invoice-row--dues .invoice-row__action-pair .button:first-child:not(:last-child) {
     flex: 0 0 auto;
+  }
+}
+
+/* ── Reports › Sales by person (#1484) ──────────────────────────────── */
+.sales-person-table {
+  min-width: 0;
+}
+
+.sales-person-table tbody tr {
+  cursor: default;
+}
+
+.sales-person-table thead th {
+  position: static;
+  background: transparent;
+}
+
+/* The Dashboard's chips, at table-row size. */
+.sales-person-table .status-chip,
+.sales-person-card .status-chip {
+  padding: 4px 10px;
+  font-size: 0.8rem;
+}
+
+.sales-person-table .sales-person-table__num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sales-person-table__action {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.sales-person-table__customer {
+  color: var(--text);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.sales-person-table__total td {
+  padding: 12px;
+  font-weight: 800;
+  border-top: 2px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.sales-person-report__count {
+  display: none;
+}
+
+/* 44px to tap on touch: the person select, the dates, the range and the
+   All / Paid / Unpaid chips and the export buttons (#1551). */
+@media (pointer: coarse), (max-width: 720px) {
+  .sales-person-report__scope .select,
+  .sales-person-report__scope .input,
+  .sales-person-report__scope .scope-preset,
+  .sales-person-report__status .scope-preset,
+  .sales-person-table .button,
+  .sales-person-report__fy,
+  .sales-person-report__show-all,
+  .sales-person-report__actions .button {
+    min-height: 44px;
+  }
+}
+
+/* A grid item, so its cards may shrink to the phone's width instead of
+   widening the page. */
+.sales-person-report__panel {
+  min-width: 0;
+}
+
+/* The export buttons (#1551). In the markup they come after the chips, which
+   is where a phone shows them; on a desktop the panel's grid lifts them to the
+   right of the header, as on Invoice Dues' "Due list". */
+.sales-person-report__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+@media (min-width: 721px) {
+  .sales-person-report__panel {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .sales-person-report__panel > * {
+    grid-column: 1 / -1;
+  }
+
+  .sales-person-report__panel > .panel__header {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .sales-person-report__panel > .sales-person-report__actions {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: start;
+  }
+}
+
+/* A phone: two buttons a row, each half the panel and 44px to tap. */
+@media (max-width: 720px) {
+  .sales-person-report__actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .sales-person-report__actions .button {
+    min-height: 44px;
+    font-size: 0.875rem;
+  }
+}
+
+.sales-person-cards {
+  display: grid;
+  gap: 12px;
+}
+
+.sales-person-card {
+  display: grid;
+  gap: 4px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+
+.sales-person-card--total {
+  border-style: dashed;
+}
+
+.gstr1-validation-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.gstr1-issue-card__message {
+  margin: 4px 0 0;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.gstr1-no-gstin-box__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.gstr1-no-gstin-box__copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 0;
+}
+
+.gstr1-no-gstin-box__bills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.sales-person-card__top,
+.sales-person-card__bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.sales-person-card__bottom {
+  flex-wrap: wrap;
+  column-gap: 8px;
+  margin-top: 8px;
+}
+
+.sales-person-card__nowrap {
+  white-space: nowrap;
+}
+
+.sales-person-card__due {
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+
+.sales-person-card__name {
+  min-width: 0;
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--text);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+/* The figures wrap their own lines first; the button drops below only on a
+   very narrow card. */
+.sales-person-card__figures {
+  display: grid;
+  gap: 2px;
+  flex: 1 1 130px;
+  min-width: 0;
+}
+
+@media (max-width: 720px) {
+  .sales-person-report__person {
+    grid-column: 1 / -1;
+  }
+
+  /* Room for the chips on the first phone screen (#1551): the dates are in
+     the card right above, so the sentence under the title and the panel's
+     date line go. */
+  .sales-person-report .page-hero .section-copy,
+  .sales-person-report__panel .panel__header .eyebrow {
+    display: none;
+  }
+
+  .sales-person-report__panel {
+    gap: 12px;
+  }
+
+  .sales-person-report__panel > .panel__header {
+    margin-bottom: 0;
+  }
+
+  .sales-person-report__count {
+    display: inline;
+  }
+
+  .sales-person-card .button {
+    min-height: 44px;
+    flex-shrink: 0;
+    padding: 9px 12px;
+    font-size: 0.875rem;
+    border-radius: 12px;
   }
 }
 
@@ -12018,4 +12711,358 @@ a.ledger-chip:focus-visible {
 
 .produce-shortfall__actions .button--small {
   min-height: 44px;
+}
+
+/* ── Sales persons (#1483) ───────────────────────────────────────── */
+/* Settings › Sales persons: the on/off tick, the add field and one row per name. */
+
+.sales-person-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sales-person-toggle input[type='checkbox'] {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.sales-person-toggle label {
+  margin-bottom: 0;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.sales-person-toggle__status {
+  margin-left: auto;
+}
+
+/* Lines up with the label, past the 22px tick and its gap. */
+.sales-person-toggle__hint {
+  margin-left: 32px;
+}
+
+.sales-person-list {
+  gap: 8px;
+}
+
+.sales-person-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 8px 8px 8px 14px;
+}
+
+.sales-person-row__name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A row with a phone or an email (#1551): name, Edit, Remove, then the contact
+   line under them across the whole row, so an email does not wrap in the narrow
+   space beside the buttons on a phone. */
+.sales-person-row--contact {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  column-gap: 8px;
+}
+
+.sales-person-row__contact {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  font-size: 0.82rem;
+  margin-top: -2px;
+  padding-right: 6px;
+  overflow-wrap: anywhere;
+}
+
+.sales-person-row--editing {
+  display: grid;
+  align-items: stretch;
+  border-color: rgb(var(--rgb-accent) / 0.5);
+  padding: 12px 14px;
+}
+
+.sales-person-row__actions {
+  display: flex;
+  gap: 8px;
+}
+
+.sales-person-row--removed {
+  border-style: dashed;
+}
+
+.sales-person-row__removed-name {
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.sales-person-removed-title {
+  margin: 8px 0 0;
+}
+
+/* Row buttons are 44px on touch (the issue's acceptance criterion). */
+@media (pointer: coarse), (max-width: 767px) {
+  .sales-person-row__button,
+  .sales-person-add__actions .button {
+    min-height: 44px;
+  }
+}
+
+/* The composer's header row with the Sales person box: Customer, Invoice date
+   and Sales person on one row (1.5fr 1fr 1fr). Under 720px .field-grid is one
+   column, so the box sits under Invoice date. */
+@media (min-width: 721px) {
+  .field-grid.composer-header--sales-person {
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+.field-label__optional {
+  font-weight: 500;
+  color: var(--muted);
+}
+
+/* GSTR-1 scope-bar actions on phones (#1464): at 480px and narrower the
+   Back / Paper / Export buttons wrap onto a second line and grow to fill
+   it, each at least 44px tall, so Export CSV and Export PDF stay on screen
+   with no sideways scroll. Placed at the end of this file so it comes after
+   the .button--small and .paper-picker rules it overrides at this width;
+   the .scope-bar rules themselves are near the top of the file. Desktop
+   (481px and wider) is unchanged. */
+@media (max-width: 480px) {
+  .scope-bar__actions {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .scope-bar__actions .button {
+    flex: 1 1 auto;
+    min-height: 44px;
+  }
+  .scope-bar__actions .paper-picker__select {
+    min-height: 44px;
+  }
+}
+
+/* GSTR-1 validation results (#1602): after a check that starts by itself the heading is
+   scrolled to the top, so keep it just under the sticky app header and, from 721px up,
+   the sticky scope bar (on a phone the scope bar scrolls away with the page). */
+.gstr1-results-title {
+  scroll-margin-top: calc(var(--app-header-height) + var(--scope-bar-h, 0px) + 8px);
+}
+@media (max-width: 720px) {
+  .gstr1-results-title {
+    scroll-margin-top: calc(var(--app-header-height) + 8px);
+  }
+}
+
+/* GSTR-1 missing HSN export panel (#1592). */
+.gstr1-missing-hsn-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--text);
+}
+
+.gstr1-missing-hsn-panel__title {
+  margin: 0;
+  color: var(--danger);
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+
+.gstr1-missing-hsn-panel__intro,
+.gstr1-missing-hsn-panel__footer {
+  margin: 0;
+  color: var(--text);
+}
+
+.gstr1-missing-hsn-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.gstr1-missing-hsn-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(220px, 0.9fr);
+  align-items: start;
+  gap: 4px 16px;
+  padding: 6px 0;
+  border-top: 1px solid rgb(var(--rgb-danger) / 0.18);
+}
+
+.gstr1-missing-hsn-row__name {
+  display: flex;
+  min-width: 0;
+  min-height: 44px;
+  align-items: center;
+}
+
+.gstr1-missing-hsn-item-link {
+  display: -webkit-box;
+  max-width: 100%;
+  color: var(--accent);
+  font-weight: 800;
+  line-height: 1.35;
+  text-decoration: underline;
+  overflow-wrap: normal;
+  word-break: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.gstr1-missing-hsn-item-name {
+  display: block;
+  max-width: 100%;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.gstr1-missing-hsn-row__bills {
+  min-width: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.gstr1-missing-hsn-show {
+  min-height: 44px;
+  align-self: flex-start;
+}
+
+.gstr1-missing-hsn-check {
+  min-height: 44px;
+  align-self: flex-start;
+}
+
+/* A bill with a credit note cannot be saved until the note is cancelled (#1670). */
+.gstr1-missing-hsn-credit {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid rgb(var(--rgb-danger) / 0.18);
+  border-radius: 10px;
+  background: rgb(var(--rgb-panel) / 0.55);
+  color: var(--text);
+}
+
+.gstr1-missing-hsn-credit p,
+.gstr1-missing-hsn-credit ul,
+.gstr1-missing-hsn-credit ol {
+  margin: 0;
+}
+
+.gstr1-missing-hsn-credit__title {
+  font-size: 0.95rem;
+  font-weight: 800;
+}
+
+.gstr1-missing-hsn-credit__bills {
+  list-style: none;
+  padding: 0;
+  font-size: 0.9rem;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.gstr1-missing-hsn-credit__steps {
+  list-style: decimal;
+  padding-left: 1.3rem;
+  font-size: 0.9rem;
+}
+
+.gstr1-missing-hsn-credit__then {
+  font-size: 0.9rem;
+}
+
+@media (max-width: 767px) {
+  .gstr1-missing-hsn-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  .gstr1-missing-hsn-row__bills {
+    text-align: left;
+  }
+}
+
+/* GSTR-1 validation results (#1602): after a check that starts by itself the heading is
+   scrolled to just under the sticky app header and, from 721px up, the sticky scope bar. */
+.gstr1-results-title {
+  scroll-margin-top: calc(var(--app-header-height) + var(--scope-bar-h, 0px) + 8px);
+}
+@media (max-width: 720px) {
+  .gstr1-results-title {
+    scroll-margin-top: calc(var(--app-header-height) + 8px);
+  }
+}
+
+
+/* Keep the desktop quotation table; use readable cards on phones (#1144). */
+.quotations-cards {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  .quotations-table {
+    display: none;
+  }
+
+  .quotations-cards {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .quotation-card {
+    display: grid;
+    min-width: 0;
+    padding: 16px;
+    gap: 8px;
+    overflow-wrap: anywhere;
+  }
+
+  .quotation-card .panel__header,
+  .quotation-card p {
+    margin: 0;
+  }
+
+  .quotation-card .nav-panel__title {
+    font-size: 1rem;
+  }
+
+  .quotation-card__party {
+    font-weight: 700;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .quotation-card__amount {
+    font-size: 1.1rem;
+  }
+
+  .quotation-card__actions {
+    display: flex;
+    gap: 8px;
+  }
+
+  .quotation-card__actions > .button {
+    flex: 1;
+    min-width: 0;
+    min-height: 44px;
+    white-space: normal;
+  }
 }

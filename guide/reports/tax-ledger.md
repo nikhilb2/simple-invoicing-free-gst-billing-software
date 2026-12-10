@@ -34,10 +34,12 @@ There is one row per invoice per GST rate. Credit notes show with a **Credit Not
 
 Credit is set off in the legally required order. IGST credit is used first, against IGST and then against CGST or SGST in whichever order leaves the least cash to pay. CGST credit pays CGST and then IGST. SGST credit pays SGST and then IGST. CGST and SGST credit never pay each other.
 
+When sales returns exceed sales for a tax head, its negative output tax stays visible. That excess is not input tax credit and cannot pay another head. The portal carries negative liability forward separately for each tax head; this estimate does not track that balance.
+
 ::: warning This is an estimate for this period only
 It does not include credit carried in from earlier periods, reverse charge or your cash ledger balance. If you filter to sales only, purchases only or one rate, the page warns you that the figure no longer shows what you actually owe.
 :::
 
 ## Export
 
-**Export PDF** and **Export CSV** download the entries using your current filters.
+**Export PDF** and **Export CSV** download the entries using your current filters. The CSV ends with a **Direction** column (`Debit` or `Credit`), and the PDF shows Type and Direction columns, so a column total matches the net. A note against a sale is a Credit Note; a note against a purchase is a Debit Note.

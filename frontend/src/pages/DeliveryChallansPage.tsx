@@ -6,7 +6,6 @@ import { getApiErrorMessage } from '../api/client';
 import ConfirmDialog from '../components/ConfirmDialog';
 import DeliveryChallanPreview from '../components/DeliveryChallanPreview';
 import DeliveryChallansTable from '../components/DeliveryChallansTable';
-import EmptyState from '../components/EmptyState';
 import EwayBillModal from '../components/EwayBillModal';
 import LoadingState from '../components/LoadingState';
 import type { PreviewAction } from '../components/PreviewToolbar';
@@ -28,6 +27,10 @@ import {
   showChallansEmptyState,
 } from '../utils/deliveryChallan';
 import { formatDate } from '../utils/formatting';
+import { EmptyOrFirstBill } from '../components/FirstBillEmptyState';
+import { useCompanyHasInvoice } from '../features/firstInvoiceTour/useCompanyHasInvoice';
+import { CHALLANS_EMPTY_NO_CHALLANS, LIST_EMPTY_FILTERED } from '../utils/salesEmptyMessages';
+import { isFirstRun } from '../utils/getStarted';
 
 const PAGE_SIZE = 20;
 
@@ -37,6 +40,7 @@ function readStatus(value: string | null): DeliveryChallanStatus | undefined {
 
 export default function DeliveryChallansPage() {
   const navigate = useNavigate();
+  const companyHasInvoice = useCompanyHasInvoice();
   const location = useLocation();
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -168,7 +172,7 @@ export default function DeliveryChallansPage() {
 
       <section className="content-grid content-grid--single">
         <article className="panel stack">
-          <div className="button-row" style={{ flexWrap: 'wrap' }} role="group" aria-label="Filter by status">
+          <div className="chip-row" role="group" aria-label="Filter by status">
             <button
               type="button"
               className={`button ${!status ? 'button--secondary' : 'button--ghost'}`}
@@ -210,10 +214,10 @@ export default function DeliveryChallansPage() {
           {listQuery.isLoading ? <LoadingState message="Loading delivery challans…" /> : null}
 
           {showChallansEmptyState({ isLoading: listQuery.isLoading, isError: listQuery.isError, rowCount: rows.length }) ? (
-            <EmptyState
-              message={noFilters
-                ? 'No delivery challans yet. A challan records goods sent to a customer before the bill; it takes them out of stock until you invoice or cancel it.'
-                : 'Nothing matches these filters. Try a different status or search.'}
+            <EmptyOrFirstBill
+              firstRun={isFirstRun(companyHasInvoice)}
+              onFinish={() => navigate('/invoices')}
+              message={noFilters ? CHALLANS_EMPTY_NO_CHALLANS : LIST_EMPTY_FILTERED}
             />
           ) : null}
 

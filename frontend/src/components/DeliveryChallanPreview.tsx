@@ -53,11 +53,17 @@ export default function DeliveryChallanPreview({ challan, menuActions = [], meta
   useEffect(() => {
     let isMounted = true;
     let objectUrlToRevoke: string | null = null;
+    const isRetry = retryingRef.current;
+    retryingRef.current = false;
+    if (!isRetry) {
+      focusDownloadRef.current = false;
+      if (retrying) setRetrying(false);
+    }
 
     (async () => {
       setLoadingPdf(true);
       // A retry keeps the message and its button on screen, so focus stays on the button.
-      if (!retryingRef.current) setPdfError('');
+      if (!isRetry) setPdfError('');
       setPdfUrl(null);
       setPreviewFailed(false);
       try {
@@ -73,12 +79,11 @@ export default function DeliveryChallanPreview({ challan, menuActions = [], meta
       } catch (err) {
         const message = await pdfDownloadErrorMessage(err);
         if (!isMounted) return;
-        focusDownloadRef.current = false;
         setPdfError(message);
+        focusDownloadRef.current = false;
         onError?.(message);
       } finally {
         if (isMounted) {
-          retryingRef.current = false;
           setRetrying(false);
           setLoadingPdf(false);
         }
@@ -120,6 +125,16 @@ export default function DeliveryChallanPreview({ challan, menuActions = [], meta
     if (pdfUrl) window.open(pdfUrl, '_blank', 'noopener,noreferrer');
   };
 
+  const handleCopiesChange = (nextCopies: number) => {
+    focusDownloadRef.current = false;
+    setCopies(nextCopies);
+  };
+
+  const handlePaperChange = (nextPaper: typeof paper) => {
+    focusDownloadRef.current = false;
+    setPaper(nextPaper);
+  };
+
   return (
     <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="challan-preview-title">
       <div className="modal-panel modal-panel--invoice-preview">
@@ -150,7 +165,7 @@ export default function DeliveryChallanPreview({ challan, menuActions = [], meta
               title: 'Print delivery challan',
             },
           ]}
-          menuExtra={<><CopiesStepper value={copies} onChange={setCopies} max={MAX_CHALLAN_COPIES} /><PaperSizePicker value={paper} onChange={setPaper} viewOf="challan" /></>}
+          menuExtra={<><CopiesStepper value={copies} onChange={handleCopiesChange} max={MAX_CHALLAN_COPIES} /><PaperSizePicker value={paper} onChange={handlePaperChange} viewOf="challan" /></>}
           menu={[
             ...menuActions,
             {

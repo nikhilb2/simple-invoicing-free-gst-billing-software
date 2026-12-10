@@ -278,3 +278,12 @@ def test_challan_number_falls_back_to_the_id_in_the_file():
     challan = make_challan(number="")
     bill = generate_eway_bill_json(challan, challan.items, {5: PRODUCT}, valid_form(challan))["billLists"][0]
     assert bill["docNo"] == "7"
+
+
+def test_hindi_only_names_block_a_challan_too():
+    challan = make_challan()
+    product = Product(id=5, name="चावल बासमती", sku="W", hsn_sac="84713010", price=100, gst_rate=18, unit="Pieces")
+    item_errors = validate_invoice(challan, challan.items, {5: product})
+    assert [e.field for e in item_errors] == ["item_1_name"]
+    form_errors = validate_form_data(valid_form(challan, buyer_trade_name="शर्मा ट्रेडर्स"), document_type="CHL")
+    assert [e.field for e in form_errors] == ["buyer_trade_name"]

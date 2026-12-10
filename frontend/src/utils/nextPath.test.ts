@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { afterEach, vi } from 'vitest';
-import { hasSignedInBefore, isSafeNextPath, loginPathWithNext, markSignedInBefore, sanitizeNextPath, signedOutLandingPath } from './nextPath';
+import { hasSignedInBefore, isSafeNextPath, loginPathWithNext, registerPathWithNext, markSignedInBefore, sanitizeNextPath, signedOutLandingPath } from './nextPath';
 
 describe('isSafeNextPath', () => {
   it('accepts an ordinary in-app path', () => {
@@ -182,5 +182,25 @@ describe('signed-in-before flag', () => {
     vi.stubGlobal('localStorage', { getItem: boom, setItem: boom });
     expect(hasSignedInBefore()).toBe(false);
     expect(() => markSignedInBefore()).not.toThrow();
+  });
+});
+
+
+describe('registerPathWithNext', () => {
+  it.each([
+    '/invoices',
+    '/oauth/consent?request_id=7',
+    '/oauth/consent?request_id=a%2Fb&scope=invoices+read#confirm',
+  ])('round-trips the return path %s', (from) => {
+    const path = registerPathWithNext(from);
+    expect(path).toBe(`/register?${new URLSearchParams({ next: from })}`);
+    expect(new URLSearchParams(path.split('?')[1]).get('next')).toBe(from);
+  });
+
+  it.each([
+    '/', '', null, undefined, 'https://evil.example', '//evil.example',
+    '/\\evil.example', '/\t/evil.example', `/${'a'.repeat(2048)}`,
+  ])('omits a redundant or unsafe return path %s', (from) => {
+    expect(registerPathWithNext(from)).toBe('/register');
   });
 });

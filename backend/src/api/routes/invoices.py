@@ -1,14 +1,14 @@
 import csv
 import logging
 from io import BytesIO, StringIO
-from datetime import date, datetime  # noqa: F401
+from datetime import date, datetime, time  # noqa: F401
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from pydantic import ValidationError
-from sqlalchemy import case, func, or_
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy import and_, case, exists, func, or_, select
+from sqlalchemy.orm import Session, joinedload, load_only, noload, selectinload
 from decimal import Decimal
 
 logger = logging.getLogger(__name__)
@@ -22,6 +22,7 @@ from src.db.session import get_db
 from src.models.company_account import CompanyAccount
 from src.models.company import CompanyProfile
 from src.models.financial_year import FinancialYear
+from src.models.credit_note import CreditNote, CreditNoteItem
 from src.models.invoice import Invoice, InvoiceItem
 from src.models.product import Product
 from src.models.product_serial import ProductSerial
@@ -38,8 +39,11 @@ from src.schemas.invoice import (
 from src.api.deps import get_active_company, get_current_user
 from src.api.pagination import MAX_PAGE
 from src.api.search import contains_pattern
+from src.core.csv_safety import csv_text
+from src.core.http_headers import content_disposition
 from src.core.analytics import distinct_id_for, track
 from src.services.document_totals import copied_discount_note, copied_discount_value
+from src.services.company_access import company_scope
 from src.services.financial_year import get_active_fy, get_fy_for_date, require_financial_year_for_date
 from src.services.gst_tax_service import india_today
 from src.services.invoice_payments import (
@@ -54,8 +58,9 @@ from src.services.pdf_templates import (
 )
 from src.services.invoice_cancellation import cancel_invoice_record
 from src.services.invoice_creation import create_invoice_record
-from src.services import invoice_repeat
+from src.services import invoice_items_export, invoice_repeat
 from src.services.invoice_processor import InvoiceProcessor, detach_cancelled_credit_notes, invoice_has_credit_notes
+from src.services.credit_note import returned_quantities
 from src.services.delivery_challan import (
     close_challan_after_invoice_restored,
     lock_source_challan,
@@ -112,6 +117,17 @@ def _enrich_items_with_serials(invoices: list[Invoice], db: Session) -> None:
         items = list(inv.items or [])
         for item, codes in zip(items, serials_by_line(items, by_product)):
             setattr(item, "serial_numbers", codes)
+
+
+def _enrich_items_with_returned_quantity(invoices: list[Invoice], db: Session, active_company_id: int) -> None:
+    """Attach returned_quantity to each InvoiceItem: units active credit notes took back (#1600).
+
+    The credit note form caps a return at what is left. One grouped query for the page.
+    """
+    items = [item for inv in invoices for item in (inv.items or [])]
+    returned = returned_quantities(db, [item.id for item in items], active_company_id)
+    for item in items:
+        setattr(item, "returned_quantity", returned[item.id])
 
 
 def _to_invoice_out(
@@ -224,6 +240,7 @@ def _apply_invoice_filters(
     voucher_type: str | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
+    ledger_id: int | None = None,
 ):
     """Apply the Invoice Feed filters to a base query. Shared by the list and CSV export endpoints."""
     if not show_cancelled:
@@ -232,6 +249,10 @@ def _apply_invoice_filters(
         query = query.filter(Invoice.financial_year_id == financial_year_id)
     if voucher_type is not None:
         query = query.filter(Invoice.voucher_type == voucher_type)
+    if ledger_id is not None:
+        # The base query is already scoped to the active company, so a ledger of
+        # another company simply matches nothing.
+        query = query.filter(Invoice.ledger_id == ledger_id)
     if date_from is not None:
         query = query.filter(func.date(Invoice.invoice_date) >= date_from)
     if date_to is not None:
@@ -316,6 +337,9 @@ def list_invoices(
     voucher_type: str | None = Query(None),
     date_from: date | None = Query(None),
     date_to: date | None = Query(None),
+    # One customer's or supplier's bills, newest first. The composer reads a
+    # customer's last sale for its place of supply (#1463).
+    ledger_id: int | None = Query(None),
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
@@ -333,12 +357,13 @@ def list_invoices(
         voucher_type=voucher_type,
         date_from=date_from,
         date_to=date_to,
+        ledger_id=ledger_id,
       )
 
       summary_row = base.with_entities(
         func.coalesce(func.sum(Invoice.total_amount), 0),
-        func.coalesce(func.sum(case((Invoice.voucher_type == "purchase", Invoice.total_amount), else_=0)), 0),
-        func.coalesce(func.sum(case((Invoice.voucher_type == "sales", Invoice.total_amount), else_=0)), 0),
+        func.coalesce(func.sum(case((and_(Invoice.voucher_type == "purchase", Invoice.status != "cancelled"), Invoice.total_amount), else_=0)), 0),
+        func.coalesce(func.sum(case((and_(Invoice.voucher_type == "sales", Invoice.status != "cancelled"), Invoice.total_amount), else_=0)), 0),
         func.coalesce(func.sum(case((Invoice.status == "cancelled", Invoice.total_amount), else_=0)), 0),
         func.coalesce(func.sum(case((Invoice.status == "active", Invoice.total_amount), else_=0)), 0),
       ).one()
@@ -362,6 +387,7 @@ def list_invoices(
       payment_summaries = build_invoice_payment_summaries(db, invoices)
       _enrich_items_with_product_names(invoices, db, active_company.id)
       _enrich_items_with_serials(invoices, db)
+      _enrich_items_with_returned_quantity(invoices, db, active_company.id)
       items = [_to_invoice_out(invoice, payment_summary=payment_summaries.get(invoice.id)) for invoice in invoices]
 
       visible_page_total = sum((Decimal(str(item.total_amount or 0)) for item in items), Decimal("0"))
@@ -444,10 +470,13 @@ def export_invoices_csv(
             .all()
         )
         payment_summaries = build_invoice_payment_summaries(db, invoices)
+        # Who made each sale (#1483): a last column, only while the company has
+        # sales persons switched on. Off, the file is exactly as before.
+        with_sales_person = bool(active_company.enable_sales_persons)
 
         buffer = StringIO(newline="")
         writer = csv.writer(buffer)
-        writer.writerow(_CSV_COLUMNS)
+        writer.writerow([*_CSV_COLUMNS, "Sales person"] if with_sales_person else _CSV_COLUMNS)
         for invoice in invoices:
             summary = payment_summaries.get(invoice.id)
             if invoice.status == "cancelled":
@@ -455,19 +484,22 @@ def export_invoices_csv(
             else:
                 payment_status = summary.payment_status if summary else "unpaid"
             invoice_date = invoice.invoice_date.date().isoformat() if invoice.invoice_date else ""
-            writer.writerow([
-                invoice.invoice_number or "",
+            row = [
+                csv_text(invoice.invoice_number),
                 invoice_date,
-                _VOUCHER_TYPE_LABELS.get(invoice.voucher_type, invoice.voucher_type or ""),
-                invoice.ledger_name or "",
-                invoice.ledger_gst or "",
+                csv_text(_VOUCHER_TYPE_LABELS.get(invoice.voucher_type, invoice.voucher_type or "")),
+                csv_text(invoice.ledger_name),
+                csv_text(invoice.ledger_gst),
                 f"{Decimal(invoice.taxable_amount or 0):.2f}",
                 f"{Decimal(invoice.cgst_amount or 0):.2f}",
                 f"{Decimal(invoice.sgst_amount or 0):.2f}",
                 f"{Decimal(invoice.igst_amount or 0):.2f}",
                 f"{Decimal(invoice.total_amount or 0):.2f}",
                 payment_status,
-            ])
+            ]
+            if with_sales_person:
+                row.append(csv_text(invoice.sales_person_name))
+            writer.writerow(row)
 
         # utf-8-sig: the BOM makes Excel read non-ASCII party names / symbols correctly.
         csv_bytes = buffer.getvalue().encode("utf-8-sig")
@@ -480,6 +512,205 @@ def export_invoices_csv(
     except Exception:
         logger.exception("Error exporting invoices")
         raise HTTPException(status_code=500, detail="Failed to export invoices")
+
+
+def _export_credit_notes(
+    db: Session,
+    active_company: CompanyProfile,
+    *,
+    search: str,
+    show_cancelled: bool,
+    financial_year_id: int | None,
+    product_id: int | None,
+    include_description: bool,
+    date_from: date | None,
+    date_to: date | None,
+) -> list[CreditNote]:
+    """The credit notes on our sales that the Invoice Feed filters match, oldest first (#1579).
+
+    The same filters as the bills, read for a note: its own date, financial year
+    and status, and a search or product that matches the note or the bill it
+    reverses. A note against a purchase is the supplier's, not ours, and is left
+    out, as in GSTR-1.
+    """
+    note_items = select(CreditNoteItem.id).where(CreditNoteItem.credit_note_id == CreditNote.id)
+    on_a_sale = exists(
+        note_items.join(Invoice, Invoice.id == CreditNoteItem.invoice_id)
+        .filter(Invoice.voucher_type == "sales", Invoice.company_id == active_company.id)
+        .correlate(CreditNote)
+    )
+    # A note with no known bill: its own direction is all there is to go by.
+    no_bill_known = ~exists(note_items.filter(CreditNoteItem.invoice_id.isnot(None)).correlate(CreditNote))
+    query = db.query(CreditNote).filter(
+        company_scope(CreditNote.company_id, active_company.id),
+        or_(on_a_sale, and_(no_bill_known, or_(CreditNote.direction == "outward", CreditNote.direction.is_(None)))),
+    )
+    if not show_cancelled:
+        query = query.filter(CreditNote.status == "active")
+    if financial_year_id is not None:
+        query = query.filter(CreditNote.financial_year_id == financial_year_id)
+    if date_from is not None:
+        query = query.filter(func.date(CreditNote.credit_note_date) >= date_from)
+    if date_to is not None:
+        query = query.filter(func.date(CreditNote.credit_note_date) <= date_to)
+    if search.strip():
+        term = contains_pattern(search)
+        product_match = Product.name.ilike(term, escape="\\")
+        if include_description:
+            product_match = or_(product_match, InvoiceItem.description.ilike(term, escape="\\"))
+        matching_item = (
+            note_items.outerjoin(Invoice, Invoice.id == CreditNoteItem.invoice_id)
+            .outerjoin(InvoiceItem, InvoiceItem.id == CreditNoteItem.invoice_item_id)
+            .outerjoin(Product, and_(Product.id == CreditNoteItem.product_id, Product.company_id == active_company.id))
+            .filter(
+                or_(
+                    Invoice.ledger_name.ilike(term, escape="\\"),
+                    Invoice.invoice_number.ilike(term, escape="\\"),
+                    product_match,
+                )
+            )
+            .correlate(CreditNote)
+        )
+        query = query.filter(or_(CreditNote.credit_note_number.ilike(term, escape="\\"), exists(matching_item)))
+    if product_id is not None:
+        query = query.filter(exists(note_items.filter(CreditNoteItem.product_id == product_id).correlate(CreditNote)))
+    return (
+        query.options(
+            selectinload(CreditNote.items).joinedload(CreditNoteItem.invoice_item),
+            joinedload(CreditNote.ledger),
+        )
+        .order_by(CreditNote.credit_note_date.asc(), CreditNote.id.asc())
+        .all()
+    )
+
+
+@router.get("/export-items")
+def export_invoice_items_xlsx(
+    search: str = Query(""),
+    show_cancelled: bool = Query(False),
+    financial_year_id: int | None = Query(None),
+    product_id: int | None = Query(None),
+    include_description: bool = Query(False),
+    voucher_type: Literal["sales", "purchase"] | None = Query(None),
+    date_from: date | None = Query(None),
+    date_to: date | None = Query(None),
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+    active_company: CompanyProfile = Depends(get_active_company),
+):
+    """Every item of every bill the Invoice Feed filters match, as an Excel file (#1579).
+
+    One row per bill item, oldest bill first, sales and purchases on their own
+    sheets, and the credit notes on our sales on a third; a sheet the voucher
+    type filter rules out is left out. Nothing found gives the headings only.
+    """
+    try:
+        base = _apply_invoice_filters(
+            db.query(Invoice).filter(Invoice.company_id == active_company.id),
+            db,
+            active_company,
+            search=search,
+            show_cancelled=show_cancelled,
+            financial_year_id=financial_year_id,
+            product_id=product_id,
+            include_description=include_description,
+            voucher_type=voucher_type,
+            date_from=date_from,
+            date_to=date_to,
+        )
+        invoices = (
+            base.options(
+                # Only what the rows show: an invoice also carries the company's
+                # logo and terms, which would be read once per bill for nothing.
+                load_only(
+                    Invoice.id,
+                    Invoice.invoice_number,
+                    Invoice.invoice_date,
+                    Invoice.voucher_type,
+                    Invoice.supplier_invoice_number,
+                    Invoice.ledger_name,
+                    Invoice.ledger_gst,
+                    Invoice.status,
+                    Invoice.tax_inclusive,
+                    Invoice.total_amount,
+                ),
+                selectinload(Invoice.items),
+                noload(Invoice.source_quotation),
+                noload(Invoice.source_challan),
+                noload(Invoice.sales_person),
+            )
+            .order_by(Invoice.invoice_date.asc(), Invoice.id.asc())
+            .all()
+        )
+
+        product_ids = {item.product_id for invoice in invoices for item in invoice.items}
+        products = {
+            row.id: (row.name, row.unit)
+            for row in db.query(Product.id, Product.name, Product.unit).filter(
+                Product.id.in_(product_ids), Product.company_id == active_company.id
+            )
+        } if product_ids else {}
+
+        sheets = [
+            (sheet, invoice_items_export.item_rows(
+                [invoice for invoice in invoices if invoice.voucher_type == kind], products
+            ))
+            for kind, sheet in invoice_items_export.INVOICE_SHEETS.items()
+            if voucher_type in (None, kind)
+        ]
+        notes: list[CreditNote] = []
+        if voucher_type in (None, "sales"):
+            notes = _export_credit_notes(
+                db, active_company,
+                search=search, show_cancelled=show_cancelled, financial_year_id=financial_year_id,
+                product_id=product_id, include_description=include_description,
+                date_from=date_from, date_to=date_to,
+            )
+            note_invoice_ids = {item.invoice_id for note in notes for item in note.items if item.invoice_id}
+            originals = {
+                row.id: row
+                for row in db.query(Invoice)
+                .options(load_only(Invoice.id, Invoice.invoice_number, Invoice.ledger_name, Invoice.ledger_gst))
+                .filter(Invoice.id.in_(note_invoice_ids), Invoice.company_id == active_company.id)
+            } if note_invoice_ids else {}
+            note_product_ids = {item.product_id for note in notes for item in note.items} - set(products)
+            if note_product_ids:
+                products.update({
+                    row.id: (row.name, row.unit)
+                    for row in db.query(Product.id, Product.name, Product.unit).filter(
+                        Product.id.in_(note_product_ids), Product.company_id == active_company.id
+                    )
+                })
+            sheets.append((
+                invoice_items_export.CREDIT_NOTES_SHEET,
+                invoice_items_export.credit_note_rows(notes, originals, products),
+            ))
+        content = invoice_items_export.write_workbook(sheets)
+
+        # The period in the file name: the dates asked for, else the financial
+        # year the list is limited to, else the bills' own first and last dates.
+        financial_year = (
+            db.query(FinancialYear)
+            .filter(FinancialYear.id == financial_year_id, FinancialYear.company_id == active_company.id)
+            .first()
+            if financial_year_id is not None and (date_from is None or date_to is None)
+            else None
+        )
+        bill_dates = [invoice.invoice_date.date() for invoice in invoices if invoice.invoice_date]
+        bill_dates += [note.credit_note_date.date() for note in notes if note.credit_note_date]
+        today = india_today()
+        start = date_from or (financial_year.start_date if financial_year else None) or (min(bill_dates) if bill_dates else today)
+        end = date_to or (financial_year.end_date if financial_year else None) or (max(bill_dates) if bill_dates else today)
+        filename = invoice_items_export.export_filename(active_company.name, start, end)
+
+        return Response(
+            content=content,
+            media_type=invoice_items_export.XLSX_MEDIA_TYPE,
+            headers={"Content-Disposition": content_disposition("attachment", filename)},
+        )
+    except Exception:
+        logger.exception("Error exporting invoice items")
+        raise HTTPException(status_code=500, detail="Failed to export invoice details")
 
 
 _AGEING_BUCKETS = [
@@ -732,6 +963,7 @@ def get_invoice(
         raise HTTPException(status_code=404, detail=f"Invoice {invoice_id} not found")
     _enrich_items_with_product_names([invoice], db, active_company.id)
     _enrich_items_with_serials([invoice], db)
+    _enrich_items_with_returned_quantity([invoice], db, active_company.id)
     summary = build_invoice_payment_summaries(db, [invoice]).get(invoice.id)
     return _to_invoice_out(invoice, payment_summary=summary)
 
@@ -931,7 +1163,7 @@ def update_invoice(
         _enrich_items_with_product_names([invoice], db, active_company.id)
         _enrich_items_with_serials([invoice], db)
         result = _to_invoice_out(invoice, payment_summary=summary)
-        result.warnings = warnings + processor.purchase_gst_warnings(invoice, active_company)
+        result.warnings = warnings + processor.purchase_gst_warnings(db, invoice, active_company)
     except HTTPException:
         db.rollback()
         raise

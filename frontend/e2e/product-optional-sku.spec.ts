@@ -118,6 +118,10 @@ test.describe('Optional SKU and More options', () => {
 
     await expectSuccess(page, 'Product created and added to the invoice.');
     const productInputId = (await page.locator('[id^="invoice-product-"]').first().getAttribute('id')) || 'invoice-product-1';
-    await expect(page.locator(`#${productInputId}`)).toHaveValue(`${name} (QUICK-CHAI-${tag})`);
+    const productInput = page.locator(`#${productInputId}`);
+    // The box shows the name only; the auto SKU the composer minted moved to
+    // the hover title, so this is where the pick still proves it (#1285).
+    await expect(productInput).toHaveValue(name);
+    await expect(productInput).toHaveAttribute('title', `${name} (QUICK-CHAI-${tag})`);
   });
 });

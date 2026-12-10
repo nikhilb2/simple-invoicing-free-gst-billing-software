@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createOption, enterAction, filtersOnFocus, labelForValueChange, reachableRows } from './productComboboxCreate';
+import { createOption, enterAction, filtersOnFocus, labelForValueChange, productInputLabel, reachableRows } from './productComboboxCreate';
 
 const base = { query: 'Assam Tea', typed: true, canCreate: true };
 
@@ -67,7 +67,11 @@ describe('keyboard with the add row', () => {
 describe('labelForValueChange', () => {
   const bulb = { name: 'LED Bulb 9W', sku: 'LED-9W' };
   it('shows the selected product', () => {
-    expect(labelForValueChange('', '7', bulb)).toBe('LED Bulb 9W (LED-9W)');
+    expect(labelForValueChange('', '7', bulb)).toBe('LED Bulb 9W');
+  });
+  it('shows the name only: the SKU is not in the box (#1285)', () => {
+    expect(productInputLabel(bulb)).toBe('LED Bulb 9W');
+    expect(productInputLabel(bulb)).not.toContain('LED-9W');
   });
   it('clears the old name when the form resets the line', () => {
     expect(labelForValueChange('7', '', undefined)).toBe('');
@@ -81,14 +85,16 @@ describe('labelForValueChange', () => {
 });
 
 describe('filtersOnFocus (#1297)', () => {
-  it('filters the list by typed text the box was left with', () => {
+  it('filters the list by typed text the box was left with, also pasted as "Name (SKU)" (#1285)', () => {
     expect(filtersOnFocus('Rice', null)).toBe(true);
-    expect(filtersOnFocus('Rice', 'Toor Dal 1kg (TOOR-DAL-1KG)')).toBe(true);
+    expect(filtersOnFocus('Rice', 'Toor Dal 1kg')).toBe(true);
+    // The old label pasted back in is not the box's label any more, so it filters.
+    expect(filtersOnFocus('Toor Dal 1kg (TOOR-DAL-1KG)', 'Toor Dal 1kg')).toBe(true);
   });
 
   it('opens the whole list on an empty box or on the picked item\'s label', () => {
     expect(filtersOnFocus('', null)).toBe(false);
     expect(filtersOnFocus('  ', null)).toBe(false);
-    expect(filtersOnFocus('Toor Dal 1kg (TOOR-DAL-1KG)', 'Toor Dal 1kg (TOOR-DAL-1KG)')).toBe(false);
+    expect(filtersOnFocus('Toor Dal 1kg', 'Toor Dal 1kg')).toBe(false);
   });
 });

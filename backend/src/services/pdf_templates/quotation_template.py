@@ -15,10 +15,11 @@ the note below before release.
 from datetime import date
 
 from src.core.currency import resolve_currency_code
+from src.core.validation import GST_STATE_NAMES
 from src.models.company_account import CompanyAccount
 from src.models.product import Product
 from src.models.quotation import DOCUMENT_PROFORMA, STATUS_CANCELLED, Quotation
-from src.services.gst_tax_service import india_today, to_india_date
+from src.services.gst_tax_service import india_today, invoice_is_interstate, to_india_date
 
 from .builders import (
     terms_lines,
@@ -126,7 +127,17 @@ def _build_quotation_html(
 
     currency = resolve_currency_code(quotation.company_currency_code)
     number = _e(quotation.quotation_number)
-    interstate_supply = _is_interstate_supply(quotation.company_gst, quotation.ledger_gst)
+    place_of_supply = getattr(quotation, "place_of_supply", None)
+    # By the place of supply, as on a sales bill (#1583); the GSTINs for one saved without.
+    interstate_supply = (
+        invoice_is_interstate(quotation) if place_of_supply
+        else _is_interstate_supply(quotation.company_gst, quotation.ledger_gst)
+    )
+    place_of_supply_html = (
+        f"<p>Place of supply: {_e(GST_STATE_NAMES.get(place_of_supply, place_of_supply))} ({_e(place_of_supply)})</p>"
+        if place_of_supply
+        else ""
+    )
     tax_inclusive = bool(quotation.tax_inclusive)
     product_map = {product.id: product for product in products}
     expired = quotation.is_expired_on(today)
@@ -457,6 +468,7 @@ def _build_quotation_html(
       <h2>{number}</h2>
       <p>Date: {_fmt_date(quotation.quotation_date)}</p>
       {valid_until_html}
+      {place_of_supply_html}
       <p>Currency: {_e(currency)}</p>
     </div>
   </header>

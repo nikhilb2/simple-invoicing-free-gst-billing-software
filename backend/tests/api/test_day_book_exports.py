@@ -98,8 +98,9 @@ def test_day_book_csv_export_downloads_expected_columns(client, db_session):
 
     lines = response.text.splitlines()
     assert lines[0].lstrip("\ufeff") == "Date,Voucher Type,Reference,Ledger,Particulars,Debit,Credit"
-    assert any("2026-04-03,Sales,S-001,Acme Stores,Sales Invoice #1,1000.00," in line for line in lines)
-    assert any("2026-04-04,Receipt,RCPT-001,Acme Stores,Receipt #1 (bank),,400.00" in line for line in lines)
+    # The bill's own number, not the database id (#1249).
+    assert any("2026-04-03,Sales,S-001,Acme Stores,Sales Invoice S-001,1000.00," in line for line in lines)
+    assert any("2026-04-04,Receipt,RCPT-001,Acme Stores,Receipt RCPT-001 (bank),,400.00" in line for line in lines)
     assert lines[-1] == ",,,,Totals,1000.00,400.00"
 
 
@@ -247,3 +248,90 @@ def test_day_book_without_opening_balances_is_unchanged(client, db_session):
     assert body["total_debit"] == 1000
     assert body["total_credit"] == 400
     assert len(body["entries"]) == 2
+
+
+def test_day_book_particulars_use_the_documents_own_numbers(client, db_session):
+    _seed_day_book_rows(db_session)
+    # A bill whose number is nothing like its database id, and an old row with
+    # no number at all: the particulars name the bill, and only a numberless
+    # bill falls back to the id (#1249).
+    numbered = Invoice(
+        invoice_number="INV-2026-004",
+        company_id=1,
+        ledger_id=1,
+        ledger_name="Acme Stores",
+        ledger_address="42 Market Road",
+        ledger_gst="29ABCDE1234F1ZW",
+        ledger_phone="9999999999",
+        company_name="Respawn Pvt Ltd",
+        company_address="1 Billing Street",
+        company_gst="29RESP1234N1Z1",
+        company_phone="9999999999",
+        company_email="accounts@example.com",
+        company_currency_code="INR",
+        voucher_type="sales",
+        status="active",
+        invoice_date=datetime(2026, 4, 5, 9, 0, 0),
+        created_by=1,
+        taxable_amount=100,
+        total_tax_amount=0,
+        cgst_amount=0,
+        sgst_amount=0,
+        igst_amount=0,
+        total_amount=100,
+    )
+    # An old bill with no number at all, and an old payment without one: only
+    # these fall back to the database id, like the fix specifies (#1249).
+    unnumbered = Invoice(
+        invoice_number=None,
+        company_id=1,
+        ledger_id=1,
+        ledger_name="Acme Stores",
+        ledger_address="42 Market Road",
+        ledger_gst="29ABCDE1234F1ZW",
+        ledger_phone="9999999999",
+        company_name="Respawn Pvt Ltd",
+        company_address="1 Billing Street",
+        company_gst="29RESP1234N1Z1",
+        company_phone="9999999999",
+        company_email="accounts@example.com",
+        company_currency_code="INR",
+        voucher_type="sales",
+        status="active",
+        invoice_date=datetime(2026, 4, 6, 9, 0, 0),
+        created_by=1,
+        taxable_amount=50,
+        total_tax_amount=0,
+        cgst_amount=0,
+        sgst_amount=0,
+        igst_amount=0,
+        total_amount=50,
+    )
+    numberless_payment = Payment(
+        company_id=1,
+        ledger_id=1,
+        voucher_type="receipt",
+        amount=25,
+        date=datetime(2026, 4, 7, 11, 0, 0),
+        payment_number=None,
+        mode="bank",
+        created_by=1,
+        status="active",
+    )
+    db_session.add_all([numbered, unnumbered, numberless_payment])
+    db_session.commit()
+
+    response = client.get(
+        "/api/ledgers/day-book",
+        params={"from_date": "2026-04-01", "to_date": "2026-04-30"},
+    )
+    assert response.status_code == 200, response.text
+    particulars = [entry["particulars"] for entry in response.json()["entries"]]
+    # The bill's own number, not "#<database id>".
+    assert "Sales Invoice INV-2026-004" in particulars
+    assert "Sales Invoice S-001" in particulars
+    assert "Receipt RCPT-001 (bank)" in particulars
+    # A numberless bill or payment falls back to the id, and only those do.
+    assert f"Sales Invoice #{unnumbered.id}" in particulars
+    assert f"Receipt #{numberless_payment.id} (bank)" in particulars
+    assert f"Sales Invoice #{numbered.id}" not in particulars

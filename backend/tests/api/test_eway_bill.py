@@ -701,3 +701,31 @@ def test_setting_a_default_leaves_another_companys_default_alone(client, db):
 
     db.expire_all()
     assert theirs.is_default is True
+
+
+# ── Hindi-only names are refused, not written as empty (#1615) ──
+
+def test_generate_refuses_a_hindi_buyer_name_and_address(client, invoice):
+    form = _valid_form(buyer_trade_name="शर्मा ट्रेडर्स", buyer_address_1="मेन रोड, नागपुर 440001")
+    resp = client.post(f"/api/invoices/{invoice.id}/eway-bill/generate", json=form)
+    assert resp.status_code == 422
+    errors = {e["field"]: e["message"] for e in resp.json()["detail"]["errors"]}
+    assert set(errors) == {"buyer_trade_name", "buyer_address_1"}
+    assert errors["buyer_address_1"].startswith("Buyer address “मेन रोड, नागपुर 440001” has no English letters, so the file would keep only “, 440001”.")
+
+
+def test_generate_refuses_a_hindi_item_name(client, db, product, invoice):
+    product.name = "चावल बासमती"
+    db.flush()
+    resp = client.post(f"/api/invoices/{invoice.id}/eway-bill/generate", json=_valid_form())
+    assert resp.status_code == 422
+    errors = resp.json()["detail"]["errors"]
+    assert [e["message"] for e in errors] == [
+        "Item “चावल बासमती” has no English letters, so the file would leave its name empty. Change the item’s name in Catalogue."
+    ]
+
+
+def test_generate_still_allows_mixed_hindi_and_english(client, invoice):
+    resp = client.post(f"/api/invoices/{invoice.id}/eway-bill/generate", json=_valid_form(buyer_trade_name="Sharma शर्मा Traders"))
+    assert resp.status_code == 200
+    assert resp.json()["billLists"][0]["toTrdName"] == "Sharma Traders"

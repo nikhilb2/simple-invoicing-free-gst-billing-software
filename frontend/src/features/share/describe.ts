@@ -58,3 +58,19 @@ export function describeShareLinkPeriod(link: ShareLink): string {
   }
   return `Until ${formatDate(link.to_date)}`;
 }
+
+const REPORT_FILTER_WORDS: Record<string, string> = { all: 'All bills', paid: 'Paid bills', unpaid: 'Unpaid bills' };
+
+/** A sales report link's row label: its fixed period and bill filter. */
+export function describeReportLink(link: ShareLink): string {
+  const filter = REPORT_FILTER_WORDS[link.status_filter ?? 'all'] ?? 'All bills';
+  const period =
+    link.from_date && link.to_date
+      ? `${formatDate(link.from_date)} to ${formatDate(link.to_date)}`
+      : link.from_date
+        ? `From ${formatDate(link.from_date)}`
+        : link.to_date
+          ? `Until ${formatDate(link.to_date)}`
+          : 'All dates';
+  return `${period} · ${filter}`;
+}

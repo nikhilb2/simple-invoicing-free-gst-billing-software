@@ -114,6 +114,57 @@ check "compose mounts the proxy config" grep -q 'frontend/nginx.compose.conf:/et
 check "hosted nginx.conf has no backend upstream" sh -c "! grep -q 'backend' '$ROOT/frontend/nginx.conf'"
 check "frontend Dockerfile still ships nginx.conf" grep -q '^COPY nginx.conf /etc/nginx/conf.d/default.conf' "$ROOT/frontend/Dockerfile"
 
+# A release older than the nginx /api proxy is refused before anything is built.
+# Stub docker (logs its calls) and curl (serves a fake release archive), so no
+# network and no Docker are used.
+STUB="$TMP/stub"
+mkdir -p "$STUB"
+cat >"$STUB/docker" <<'STUBEOF'
+#!/bin/sh
+printf '%s\n' "$*" >>"$STUB_LOG"
+exit 0
+STUBEOF
+cat >"$STUB/curl" <<'STUBEOF'
+#!/bin/sh
+while [ $# -gt 0 ]; do
+  case "$1" in -o) cp "$FAKE_TGZ" "$2"; exit 0 ;; esac
+  shift
+done
+exit 1
+STUBEOF
+chmod +x "$STUB/docker" "$STUB/curl"
+make_release() { # make_release <dir> <with_proxy: yes|no>
+  mkdir -p "$TMP/rel/$1/frontend" "$TMP/rel/$1/backend"
+  cp "$ROOT/.env.example" "$TMP/rel/$1/.env.example"
+  cp "$ROOT/backend/.env.example" "$TMP/rel/$1/backend/.env.example"
+  cp "$ROOT/frontend/.env.example" "$TMP/rel/$1/frontend/.env.example"
+  printf 'services: {}\n' >"$TMP/rel/$1/docker-compose.yml"
+  [ "$2" = yes ] && printf 'server {}\n' >"$TMP/rel/$1/frontend/nginx.compose.conf"
+  tar -czf "$TMP/rel/$1.tar.gz" -C "$TMP/rel" "$1"
+}
+make_release old no
+make_release new yes
+
+D6="$TMP/si6"
+: >"$TMP/docker6.log"
+if PATH="$STUB:$PATH" STUB_LOG="$TMP/docker6.log" FAKE_TGZ="$TMP/rel/old.tar.gz" \
+  SI_DIR="$D6" SI_VERSION=v2026.12.01.2 SI_URL=http://203.0.113.7 SI_PORT=8080 \
+  sh "$ROOT/install.sh" </dev/null >"$TMP/out6" 2>&1; then
+  bad "an old release is refused"
+else
+  ok "an old release is refused"
+fi
+check "the refusal names the missing proxy file" grep -q 'nginx.compose.conf' "$TMP/out6"
+check "nothing is built for an old release" sh -c "! grep -q 'compose.*up' '$TMP/docker6.log'"
+check "an old release leaves no version marker" test ! -f "$D6/.si-version"
+
+D7="$TMP/si7"
+: >"$TMP/docker7.log"
+PATH="$STUB:$PATH" STUB_LOG="$TMP/docker7.log" FAKE_TGZ="$TMP/rel/new.tar.gz" \
+  SI_DIR="$D7" SI_VERSION=v2026.12.07.3 SI_URL=http://203.0.113.7 SI_PORT=8080 SI_HEALTH_TIMEOUT=1 \
+  sh "$ROOT/install.sh" </dev/null >"$TMP/out7" 2>&1 || true
+check "a new release passes the check and starts the stack" grep -q 'compose.*up' "$TMP/docker7.log"
+
 if [ "$fails" -ne 0 ]; then
   printf '%s check(s) failed\n' "$fails"
   exit 1

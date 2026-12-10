@@ -1,13 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Download, FileText, Plus, Upload } from 'lucide-react';
-import api, { getApiErrorMessage } from '../api/client';
+import api, { getApiErrorCode, getApiErrorMessage } from '../api/client';
 import StatusToasts from '../components/StatusToasts';
 import ConfirmDialog from '../components/ConfirmDialog';
 import EmptyState from '../components/EmptyState';
 import LoadingState from '../components/LoadingState';
 import Pagination from '../components/Pagination';
-import Tabs from '../components/Tabs';
+import Tabs, { TabPanel } from '../components/Tabs';
 import SearchInput from '../components/SearchInput';
 import BOMConfigModal from '../components/BOMConfigModal';
 import SerialBackfillModal from '../components/SerialBackfillModal';
@@ -87,8 +87,13 @@ export default function CataloguePage() {
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
+  // A refetch after a change: the rows on screen stay until the new ones arrive.
+  const [refreshing, setRefreshing] = useState(false);
   const [company, setCompany] = useState<CompanyProfile | null>(null);
   const [error, setError] = useState('');
+  // Set with the "on bills" refusal; the button shows only while that message is on screen.
+  const [billsRefusal, setBillsRefusal] = useState<{ message: string; productId: number } | null>(null);
+  const navigate = useNavigate();
   const [success, setSuccess] = useState('');
   const [loadFailed, setLoadFailed] = useState(false);
 
@@ -129,10 +134,15 @@ export default function CataloguePage() {
   const statusFilter = view === 'inactive' ? 'inactive' : '';
   const lowStock = view === 'low';
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (keepRows = false) => {
     const requestId = latestRequest.current + 1;
     latestRequest.current = requestId;
-    setLoading(true);
+    if (keepRows) {
+      setRefreshing(true);
+    } else {
+      setRefreshing(false);
+      setLoading(true);
+    }
 
     try {
       const response = await api.get<PaginatedCatalogue>('/products/with-inventory', {
@@ -168,13 +178,36 @@ export default function CataloguePage() {
       setLoadFailed(true);
       setError(getApiErrorMessage(err, 'Unable to load the catalogue'));
     } finally {
-      if (latestRequest.current === requestId) setLoading(false);
+      if (latestRequest.current === requestId) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, [page, debouncedSearch, statusFilter, lowStock, serials, sortBy, sortOrder]);
 
+  /* A refetch after a save or delete asks for the next render's list rather
+     than calling loadData itself. The handler that awaited the request holds
+     the loadData of the render it started in, so a search typed (or a 300 ms
+     debounce that landed) while the request was out would be thrown away: the
+     stale filters went out last, won the guard above and replaced the search
+     results with the old filters' list (often the unfiltered first page),
+     under a box still showing the new search. Bumping this runs the effect
+     below with the filters on screen. */
+  const [reloadToken, bumpReload] = useReducer((token: number) => token + 1, 0);
+  /* A reload after a change keeps the old rows on screen (no skeleton swap, so
+     no flash and no jump to the top); a filter change still shows the skeleton. */
+  const keepRowsOnReload = useRef(false);
+  const reloadData = useCallback(() => {
+    keepRowsOnReload.current = true;
+    setRefreshing(true);
+    bumpReload();
+  }, []);
+
   useEffect(() => {
-    void loadData();
-  }, [loadData]);
+    const keepRows = keepRowsOnReload.current;
+    keepRowsOnReload.current = false;
+    void loadData(keepRows);
+  }, [loadData, reloadToken]);
 
   // The company profile only supplies the currency symbol and never changes
   // between pages, so it is fetched once rather than on every keystroke.
@@ -317,7 +350,7 @@ export default function CataloguePage() {
       const saved = await api.put<{ hsn_warning?: string | null }>(`/products/${editingId}/with-inventory`, parsed.value);
       setSuccess(`${editValues.name.trim()} saved.${saved.data.hsn_warning ? ` ${saved.data.hsn_warning}` : ''}`);
       cancelEdit();
-      await loadData();
+      reloadData();
     } catch (err) {
       // No answer at all: the app's standard line, not axios's "Network Error".
       setRowError(
@@ -335,10 +368,17 @@ export default function CataloguePage() {
     try {
       await api.delete(`/products/${target.id}`);
       setSuccess(`${target.name} deleted.`);
-      await loadData();
+      reloadData();
     } catch (err) {
-      setError(getApiErrorMessage(err, 'Unable to delete this product'));
+      const message = getApiErrorMessage(err, 'Unable to delete this product');
+      setBillsRefusal(getApiErrorCode(err) === 'product_on_bills' ? { message, productId: target.id } : null);
+      setError(message);
     }
+  }
+
+  function seeTheBills(productId: number) {
+    setError('');
+    navigate(`/invoices-view?product_id=${productId}`);
   }
 
   async function runExport(kind: 'csv' | 'pdf') {
@@ -427,6 +467,13 @@ export default function CataloguePage() {
         success={success}
         onClearError={() => setError('')}
         onClearSuccess={() => setSuccess('')}
+        // The delete refusals are long; they stay until the owner closes them.
+        errorDurationMs={null}
+        errorAction={
+          billsRefusal && billsRefusal.message === error
+            ? { label: 'See the bills', onClick: () => seeTheBills(billsRefusal.productId) }
+            : undefined
+        }
       />
 
       <section className="content-grid content-grid--single">
@@ -472,131 +519,134 @@ export default function CataloguePage() {
 
           <Tabs tabs={VIEWS.map((v) => ({ id: v.id, label: v.label }))} value={view} onChange={changeView} label="Catalogue views" />
 
-          <div className="catalogue-toolbar">
-            <SearchInput
-              id="catalogue-search"
-              wrapperClassName="catalogue-search"
-              inputClassName="input catalogue-search__input"
-              iconClassName="catalogue-search__icon"
-              clearClassName="catalogue-search__clear"
-              label="Search the catalogue"
-              placeholder="Search by name, SKU or serial..."
-              value={search}
-              onChange={changeSearch}
-            />
-            <label className="catalogue-filter">
-              <span className="catalogue-filter__label">Serials</span>
-              {/* A select, not a second tab bar: three more segmented buttons
-                  beside the view tabs would read as three more views, and a
-                  native select carries its own keyboard behaviour and label. */}
-              <select
-                className={`select catalogue-filter__select${serials ? ' catalogue-filter__select--on' : ''}`}
-                value={serials}
-                onChange={(e) => changeSerials(e.target.value as SerialFilter)}
-              >
-                <option value="">All products</option>
-                <option value="tracked">Serial-tracked</option>
-                <option value="untracked">Not serial-tracked</option>
-              </select>
-            </label>
-            {!loading && total > 0 ? (
-              <p className="catalogue-toolbar__count">
-                Showing{' '}
-                <strong>
-                  {rangeStart}–{rangeEnd}
-                </strong>{' '}
-                of {total}
-              </p>
+          <TabPanel id={view} className="stack">
+            <div className="catalogue-toolbar">
+              <SearchInput
+                id="catalogue-search"
+                wrapperClassName="catalogue-search"
+                inputClassName="input catalogue-search__input"
+                iconClassName="catalogue-search__icon"
+                clearClassName="catalogue-search__clear"
+                label="Search the catalogue"
+                placeholder="Search by name, SKU or serial..."
+                value={search}
+                onChange={changeSearch}
+              />
+              <label className="catalogue-filter">
+                <span className="catalogue-filter__label">Serials</span>
+                {/* A select, not a second tab bar: three more segmented buttons
+                    beside the view tabs would read as three more views, and a
+                    native select carries its own keyboard behaviour and label. */}
+                <select
+                  className={`select catalogue-filter__select${serials ? ' catalogue-filter__select--on' : ''}`}
+                  value={serials}
+                  onChange={(e) => changeSerials(e.target.value as SerialFilter)}
+                >
+                  <option value="">All products</option>
+                  <option value="tracked">Serial-tracked</option>
+                  <option value="untracked">Not serial-tracked</option>
+                </select>
+              </label>
+              {!loading && total > 0 ? (
+                <p className="catalogue-toolbar__count">
+                  Showing{' '}
+                  <strong>
+                    {rangeStart}–{rangeEnd}
+                  </strong>{' '}
+                  of {total}
+                </p>
+              ) : null}
+            </div>
+
+            <p className="muted-text catalogue-scroll-hint">
+              Swipe the list sideways to see price, stock and actions →
+            </p>
+
+            {loading ? (
+              <LoadingState message="Loading the catalogue..." />
             ) : null}
-          </div>
 
-          <p className="muted-text catalogue-scroll-hint">
-            Swipe the list sideways to see price, stock and actions →
-          </p>
+            {!loading && loadFailed ? (
+              <EmptyState
+                message="The catalogue could not be loaded."
+                action={{ label: 'Try again', onClick: () => void loadData() }}
+              />
+            ) : null}
 
-          {loading ? (
-            <LoadingState message="Loading the catalogue..." />
-          ) : null}
+            {!loading && !loadFailed && rows.length === 0 && filtersActive ? (
+              <EmptyState
+                message={emptyMessage}
+                action={{
+                  label: 'Clear filters',
+                  onClick: () => setParams({ q: null, view: null, serials: null, page: null }),
+                }}
+              />
+            ) : null}
 
-          {!loading && loadFailed ? (
-            <EmptyState
-              message="The catalogue could not be loaded."
-              action={{ label: 'Try again', onClick: () => void loadData() }}
-            />
-          ) : null}
+            {!loading && !loadFailed && rows.length === 0 && !filtersActive ? (
+              <EmptyState
+                message="No products yet. Add your first one to start invoicing and tracking stock."
+                action={{
+                  label: 'Add first product',
+                  onClick: () => {
+                    setFormRow(null);
+                    setFormTemplate(null);
+                    setFormFocus(null);
+                    setFormOpen(true);
+                  },
+                }}
+              />
+            ) : null}
 
-          {!loading && !loadFailed && rows.length === 0 && filtersActive ? (
-            <EmptyState
-              message={emptyMessage}
-              action={{
-                label: 'Clear filters',
-                onClick: () => setParams({ q: null, view: null, serials: null, page: null }),
-              }}
-            />
-          ) : null}
-
-          {!loading && !loadFailed && rows.length === 0 && !filtersActive ? (
-            <EmptyState
-              message="No products yet. Add your first one to start invoicing and tracking stock."
-              action={{
-                label: 'Add first product',
-                onClick: () => {
-                  setFormRow(null);
+            {loading || rows.length > 0 ? (
+              <CatalogueTable
+                rows={rows}
+                loading={loading}
+                refreshing={refreshing}
+                currencyCode={currencyCode}
+                sortBy={sortBy}
+                sortOrder={sortOrder}
+                onSort={handleSort}
+                highlightId={highlightId}
+                editingId={editingId}
+                editValues={editValues}
+                savingId={savingId}
+                rowError={rowError}
+                onEditChange={setEditValues}
+                onStartEdit={startEdit}
+                onCancelEdit={cancelEdit}
+                onSaveEdit={() => void saveEdit()}
+                onAdjustStock={setAdjustRow}
+                onOpenSerials={setSerialsRow}
+                onConfigureBom={(row) => setBomTarget({ id: row.id, name: row.name })}
+                editFocus={editFocus}
+                onOpenFullEdit={(row, focus) => {
+                  setFormRow(row);
                   setFormTemplate(null);
+                  setFormFocus(focus ?? null);
+                  setFormOpen(true);
+                }}
+                onDuplicate={(row) => {
+                  setFormRow(null);
+                  setFormTemplate(row);
                   setFormFocus(null);
                   setFormOpen(true);
-                },
-              }}
-            />
-          ) : null}
+                }}
+                onDelete={setDeleteRow}
+              />
+            ) : null}
 
-          {loading || rows.length > 0 ? (
-            <CatalogueTable
-              rows={rows}
-              loading={loading}
-              currencyCode={currencyCode}
-              sortBy={sortBy}
-              sortOrder={sortOrder}
-              onSort={handleSort}
-              highlightId={highlightId}
-              editingId={editingId}
-              editValues={editValues}
-              savingId={savingId}
-              rowError={rowError}
-              onEditChange={setEditValues}
-              onStartEdit={startEdit}
-              onCancelEdit={cancelEdit}
-              onSaveEdit={() => void saveEdit()}
-              onAdjustStock={setAdjustRow}
-              onOpenSerials={setSerialsRow}
-              onConfigureBom={(row) => setBomTarget({ id: row.id, name: row.name })}
-              editFocus={editFocus}
-              onOpenFullEdit={(row, focus) => {
-                setFormRow(row);
-                setFormTemplate(null);
-                setFormFocus(focus ?? null);
-                setFormOpen(true);
-              }}
-              onDuplicate={(row) => {
-                setFormRow(null);
-                setFormTemplate(row);
-                setFormFocus(null);
-                setFormOpen(true);
-              }}
-              onDelete={setDeleteRow}
-            />
-          ) : null}
-
-          {!loading && !loadFailed ? (
-            <Pagination
-              page={page}
-              totalPages={totalPages}
-              total={total}
-              pageSize={PAGE_SIZE}
-              itemLabel="products"
-              onPageChange={(next) => setParams({ page: next === 1 ? null : String(next) })}
-            />
-          ) : null}
+            {!loading && !loadFailed ? (
+              <Pagination
+                page={page}
+                totalPages={totalPages}
+                total={total}
+                pageSize={PAGE_SIZE}
+                itemLabel="products"
+                onPageChange={(next) => setParams({ page: next === 1 ? null : String(next) })}
+              />
+            ) : null}
+          </TabPanel>
         </article>
       </section>
 
@@ -609,12 +659,12 @@ export default function CataloguePage() {
           onCancel={(changed) => {
             setFormOpen(false);
             // The product saved before the stock step failed: the row has changed.
-            if (changed) void loadData();
+            if (changed) reloadData();
           }}
           onSaved={(message) => {
             setFormOpen(false);
             setSuccess(message);
-            void loadData();
+            reloadData();
           }}
           onNeedsSerialBackfill={(product, payload) => {
             setFormOpen(false);
@@ -634,7 +684,7 @@ export default function CataloguePage() {
           onAdjusted={(message) => {
             setAdjustRow(null);
             setSuccess(message);
-            void loadData();
+            reloadData();
           }}
         />
       ) : null}
@@ -669,7 +719,7 @@ export default function CataloguePage() {
           onSaved={() => {
             setBackfill(null);
             setSuccess('Serial tracking enabled.');
-            void loadData();
+            reloadData();
           }}
           onCancel={() => setBackfill(null)}
         />
@@ -681,7 +731,7 @@ export default function CataloguePage() {
           onSaved={(count) => {
             setBulkUpdateOpen(false);
             setSuccess(count === 1 ? '1 product updated.' : count + ' products updated.');
-            void loadData();
+            reloadData();
           }}
         />
       )}
@@ -691,7 +741,7 @@ export default function CataloguePage() {
           onClose={() => setImportOpen(false)}
           onImported={() => {
             setSuccess('Catalogue imported.');
-            void loadData();
+            reloadData();
           }}
         />
       ) : null}

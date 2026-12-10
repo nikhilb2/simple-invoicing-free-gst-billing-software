@@ -196,7 +196,8 @@ def list_quotations(
 
     total = query.count()
     rows = (
-        query.options(selectinload(Quotation.items))
+        # The customer too, for Share's current phone (#1474), in one query for the page.
+        query.options(selectinload(Quotation.items), selectinload(Quotation.ledger))
         .order_by(Quotation.quotation_date.desc(), Quotation.id.desc())
         .offset((page - 1) * page_size)
         .limit(page_size)

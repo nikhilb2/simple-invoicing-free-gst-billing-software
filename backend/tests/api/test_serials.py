@@ -1367,3 +1367,153 @@ def test_a_cancelled_sale_line_with_no_record_restores_from_the_linked_units_as_
     assert row.status == STATUS_SOLD
     assert row.sales_invoice_id == sale["id"]
     assert assert_serial_invariant(db_session, product_id) == 0
+
+
+# ---------------------------------------------------------------------------
+# Credit note returns (#1603)
+#
+# The credit note form lists the serials sold on a bill and works out from
+# ``GET /serials/`` which of them can still come back. These pin what it relies
+# on: a returned unit is back in stock and says which note took it, it cannot
+# come back twice, and a unit can only come back from the bill it went out on.
+# ---------------------------------------------------------------------------
+
+def _return_payload(ledger_id, invoice, serials, *, quantity=None, note_type="return"):
+    item = {"invoice_id": invoice["id"], "invoice_item_id": invoice["items"][0]["id"]}
+    if note_type == "return":
+        item["quantity"] = len(serials) if quantity is None else quantity
+    else:
+        item["discount_amount_inclusive"] = 10
+    if serials is not None:
+        item["serial_numbers"] = serials
+    return {
+        "ledger_id": ledger_id,
+        "invoice_ids": [invoice["id"]],
+        "credit_note_type": note_type,
+        "direction": "outward",
+        "items": [item],
+    }
+
+
+def _return_units(client, ledger_id, invoice, serials, **kwargs):
+    return client.post("/api/credit-notes/", json=_return_payload(ledger_id, invoice, serials, **kwargs))
+
+
+def _listed_units(client, product_id) -> dict[str, dict]:
+    response = client.get("/api/serials/", params={"product_id": product_id, "page_size": 500})
+    assert response.status_code == 200, response.text
+    return {item["serial_number"]: item for item in response.json()["items"]}
+
+
+@pytest.fixture
+def sold_two_phones(client, db_session):
+    """Three phones received, two of them sold on one bill."""
+    supplier_id = _create_ledger(client, name="CN Serial Supplier")
+    customer_id = _create_ledger(client, name="CN Serial Customer", gst="27ABCDE9999F1ZW")
+    product_id = _create_product(client, db_session, sku="SER-CN-RET", name="Galaxy M14 phone")
+    _stock_of(client, supplier_id, product_id, ["IMEI-1", "IMEI-2", "IMEI-3"])
+    sale = _create_invoice(client, customer_id, "sales", product_id, 2, ["IMEI-1", "IMEI-2"])
+    assert assert_serial_invariant(db_session, product_id) == 1
+    return {"customer_id": customer_id, "product_id": product_id, "sale": sale}
+
+
+def test_returning_one_serial_puts_that_unit_back_in_stock(client, db_session, sold_two_phones):
+    product_id = sold_two_phones["product_id"]
+    response = _return_units(client, sold_two_phones["customer_id"], sold_two_phones["sale"], ["IMEI-1"])
+    assert response.status_code == 201, response.text
+
+    returned = _serial_row(db_session, "IMEI-1")
+    assert returned.status == STATUS_IN_STOCK
+    # The link to the bill stays: it is how a cancelled return finds the unit.
+    assert returned.sales_invoice_id == sold_two_phones["sale"]["id"]
+    assert _serial_row(db_session, "IMEI-2").status == STATUS_SOLD
+    assert assert_serial_invariant(db_session, product_id) == 2
+
+    invoice = client.get(f"/api/invoices/{sold_two_phones['sale']['id']}").json()
+    assert invoice["credit_status"] == "partially_credited"
+    # The bill still lists both units; the form tells them apart by their status.
+    assert _line_serials(invoice) == ["IMEI-1", "IMEI-2"]
+
+
+def test_listed_serials_say_which_credit_note_took_a_unit_back(client, sold_two_phones):
+    note = _return_units(client, sold_two_phones["customer_id"], sold_two_phones["sale"], ["IMEI-1"])
+    assert note.status_code == 201, note.text
+
+    units = _listed_units(client, sold_two_phones["product_id"])
+    assert units["IMEI-1"]["status"] == "in_stock"
+    assert units["IMEI-1"]["sales_invoice"]["id"] == sold_two_phones["sale"]["id"]
+    assert units["IMEI-1"]["note"] == f"Returned on credit note {note.json()['credit_note_number']}"
+    assert units["IMEI-2"]["status"] == "sold"
+    assert units["IMEI-2"]["note"] is None
+
+
+def test_a_serial_cannot_be_returned_twice(client, db_session, sold_two_phones):
+    first = _return_units(client, sold_two_phones["customer_id"], sold_two_phones["sale"], ["IMEI-1"])
+    assert first.status_code == 201, first.text
+
+    again = _return_units(client, sold_two_phones["customer_id"], sold_two_phones["sale"], ["IMEI-1"])
+    assert again.status_code == 400, again.text
+    # The form matches on this opening to show the refusal under the list.
+    assert again.json()["detail"].startswith("Serial IMEI-1 ")
+    assert assert_serial_invariant(db_session, sold_two_phones["product_id"]) == 2
+
+
+def test_a_serial_sold_on_another_bill_cannot_be_returned_on_this_one(client, db_session, sold_two_phones):
+    customer_id = sold_two_phones["customer_id"]
+    product_id = sold_two_phones["product_id"]
+    other_sale = _create_invoice(client, customer_id, "sales", product_id, 1, ["IMEI-3"])
+
+    response = _return_units(client, customer_id, sold_two_phones["sale"], ["IMEI-3"])
+    assert response.status_code == 400, response.text
+    assert response.json()["detail"].startswith("Serial IMEI-3 ")
+    assert _serial_row(db_session, "IMEI-3").sales_invoice_id == other_sale["id"]
+    assert _serial_row(db_session, "IMEI-3").status == STATUS_SOLD
+    assert assert_serial_invariant(db_session, product_id) == 0
+
+
+def test_a_returned_serial_sold_again_names_its_new_bill(client, db_session, sold_two_phones):
+    customer_id = sold_two_phones["customer_id"]
+    product_id = sold_two_phones["product_id"]
+    assert _return_units(client, customer_id, sold_two_phones["sale"], ["IMEI-1"]).status_code == 201
+    resale = _create_invoice(client, customer_id, "sales", product_id, 1, ["IMEI-1"])
+
+    unit = _listed_units(client, product_id)["IMEI-1"]
+    assert unit["status"] == "sold"
+    assert unit["sales_invoice"]["id"] == resale["id"]
+    # And the first bill can no longer take it back.
+    refused = _return_units(client, customer_id, sold_two_phones["sale"], ["IMEI-1"])
+    assert refused.status_code == 400, refused.text
+    assert assert_serial_invariant(db_session, product_id) == 1
+
+
+def test_a_return_needs_one_serial_per_unit(client, db_session, sold_two_phones):
+    response = _return_units(
+        client, sold_two_phones["customer_id"], sold_two_phones["sale"], [], quantity=1
+    )
+    assert response.status_code == 400, response.text
+    assert "provide 1 serial number for this return (0 provided)" in response.json()["detail"]
+    assert _serial_row(db_session, "IMEI-1").status == STATUS_SOLD
+    assert assert_serial_invariant(db_session, sold_two_phones["product_id"]) == 1
+
+
+def test_a_discount_note_on_a_serial_bill_takes_no_serials(client, db_session, sold_two_phones):
+    customer_id = sold_two_phones["customer_id"]
+    refused = _return_units(client, customer_id, sold_two_phones["sale"], ["IMEI-1"], note_type="discount")
+    assert refused.status_code == 422, refused.text
+
+    discount = _return_units(client, customer_id, sold_two_phones["sale"], None, note_type="discount")
+    assert discount.status_code == 201, discount.text
+    assert _serial_row(db_session, "IMEI-1").status == STATUS_SOLD
+    assert assert_serial_invariant(db_session, sold_two_phones["product_id"]) == 1
+
+
+def test_cancelling_the_return_sends_the_unit_back_to_the_customer(client, db_session, sold_two_phones):
+    note = _return_units(client, sold_two_phones["customer_id"], sold_two_phones["sale"], ["IMEI-2"])
+    assert note.status_code == 201, note.text
+
+    cancelled = client.post(f"/api/credit-notes/{note.json()['id']}/cancel")
+    assert cancelled.status_code == 200, cancelled.text
+    unit = _serial_row(db_session, "IMEI-2")
+    assert unit.status == STATUS_SOLD
+    assert unit.sales_invoice_id == sold_two_phones["sale"]["id"]
+    assert assert_serial_invariant(db_session, sold_two_phones["product_id"]) == 1

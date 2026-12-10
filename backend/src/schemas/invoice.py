@@ -1,11 +1,13 @@
 from datetime import date, datetime
-from pydantic import BaseModel, Field, ValidationInfo, field_validator
+from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
 from typing import List, Literal, Optional
 from src.schemas.ledger import LedgerOut
 from src.schemas.ledger_address import ShippingAddressInline
 from src.core.document_limits import MONEY_LIMIT, QUANTITY_LIMIT
 from src.core.quantity import Quantity
 from src.core.validation import normalize_hsn_sac, normalize_place_of_supply
+
+DUE_DATE_BEFORE_INVOICE_DATE = "Due date can't be before the invoice date"
 
 
 def _validate_discount_value(
@@ -149,6 +151,19 @@ class InvoiceCreate(BaseModel):
     ) -> float | None:
         return _validate_discount_value(value, info)
 
+    @model_validator(mode="after")
+    def _check_due_date_not_before_invoice_date(self) -> "InvoiceCreate":
+        # A bill cannot fall due before it is dated (#1250); the same day is fine.
+        # Without an invoice_date the bill takes today's date or keeps its stored
+        # one, so InvoiceProcessor.apply_payload checks that case.
+        if (
+            self.invoice_date is not None
+            and self.due_date is not None
+            and self.due_date < self.invoice_date
+        ):
+            raise ValueError(DUE_DATE_BEFORE_INVOICE_DATE)
+        return self
+
 
 class InvoiceItemOut(BaseModel):
     id: int
@@ -174,6 +189,9 @@ class InvoiceItemOut(BaseModel):
     # billed before "Track serials" was on and takes none on an edit. None: no
     # record, so the product's current setting decides (#1104).
     serials_applied: bool | None = None
+    # Units active credit notes (not discounts) already took back (#1600). Only
+    # the list and the single-invoice read fill it; elsewhere it stays 0.
+    returned_quantity: float = 0
 
     class Config:
         from_attributes = True

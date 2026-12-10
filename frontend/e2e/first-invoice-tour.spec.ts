@@ -158,7 +158,7 @@ test.describe.serial('First invoice walkthrough', () => {
     await expect(strip).toContainText('Step 3 of 3 · Walkthrough paused');
     await expect(strip).toContainText('Your invoice is waiting');
     await shot(page, '06-away');
-    await strip.getByRole('button', { name: 'Back to the invoice' }).click();
+    await strip.getByRole('button', { name: 'Finish your first bill' }).click();
     await expect(page).toHaveURL(/\/invoices$/);
     await expectStep(page, 3);
   });

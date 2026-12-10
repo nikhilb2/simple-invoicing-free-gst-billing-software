@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ChevronDown, FileText, FilePlus, Link2, Mail, Pencil, ReceiptText, Share2, Trash2 } from 'lucide-react';
 import api, { getApiErrorMessage } from '../api/client';
 import type { CompanyAccount, CompanyProfile, Invoice, Ledger, LedgerAddress, LedgerStatement, OutstandingInvoice, Payment, PaymentCreate, PaymentInvoiceAllocation, PaymentUpdate, Product } from '../types/api';
@@ -23,6 +23,8 @@ import { showTdsFields, totalTds, validateTdsAllocations } from '../utils/tds';
 import { domIdPart } from '../utils/domId';
 import TdsAllocationFields from '../components/TdsAllocationFields';
 import { useFY } from '../context/FYContext';
+import { useAuth } from '../context/AuthContext';
+import { paymentChangePermission } from '../utils/authRole';
 import FYDateWarning from '../components/FYDateWarning';
 import { useEscapeClose } from '../hooks/useEscapeClose';
 import { fetchOutstandingInvoices, fetchLedgerAddresses, createLedgerAddress, updateLedgerAddress, deleteLedgerAddress } from '../features/invoices/api';
@@ -112,7 +114,10 @@ export default function LedgerViewPage() {
   const { id } = useParams<{ id: string }>();
   const ledgerId = Number(id);
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { activeFY } = useFY();
+  const { companyRole, userRole, profileLoaded } = useAuth();
+  const paymentPermission = paymentChangePermission(companyRole, userRole, profileLoaded);
 
   const [ledger, setLedger] = useState<Ledger | null>(null);
   const [statement, setStatement] = useState<LedgerStatement | null>(null);
@@ -473,7 +478,7 @@ export default function LedgerViewPage() {
                         }}
                       />
                       <div style={{ display: 'grid', gap: '4px', flex: 1 }}>
-                        <strong>{invoice.invoice_number || `#${invoice.id}`}</strong>
+                        <strong>{invoice.invoice_number || 'Invoice number unavailable'}</strong>
                         <span className="table-subtext">
                           Invoice {formatInvoiceDateLabel(invoice.invoice_date)}
                           {' · '}
@@ -602,6 +607,16 @@ export default function LedgerViewPage() {
       setError(getApiErrorMessage(err, 'Unable to load payment'));
     }
   }
+
+  const paymentIdParam = Number(searchParams.get('payment_id'));
+  useEffect(() => {
+    if (!Number.isFinite(paymentIdParam) || paymentIdParam <= 0) return;
+    void handleLoadEditPayment(paymentIdParam);
+    const next = new URLSearchParams(searchParams);
+    next.delete('payment_id');
+    setSearchParams(next, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paymentIdParam]);
 
   async function handleUpdatePayment(e: React.FormEvent) {
     e.preventDefault();
@@ -791,6 +806,7 @@ export default function LedgerViewPage() {
       <StatusToasts
         error={error}
         success={success}
+        successDurationMs={success.includes('⚠️') ? 10_000 : undefined}
         onClearError={() => setError('')}
         onClearSuccess={() => setSuccess('')}
       />
@@ -923,7 +939,7 @@ export default function LedgerViewPage() {
               <p className="eyebrow">Period statement</p>
               <h2 className="nav-panel__title">Period view</h2>
             </div>
-            {statement && statement.entries.length > 0 ? (
+            {statement && (statement.entries.length > 0 || statement.opening_balance !== 0) ? (
               <button
                 type="button"
                 className="button button--secondary"
@@ -1015,7 +1031,7 @@ export default function LedgerViewPage() {
               ? statement.entries.map((entry, idx) => (
                   <div key={`${entry.entry_type}-${entry.entry_id}-${idx}`} className="invoice-row">
                     <div className="invoice-row__meta">
-                      <strong>{entry.reference_number || `${entry.voucher_type} #${entry.entry_id}`}</strong>
+                      <strong>{entry.reference_number || entry.voucher_type}</strong>
                       <span className="table-subtext">{formatDate(entry.date)} · {entry.particulars}</span>
                       {entry.entry_type === 'payment' ? (
                         <>
@@ -1049,7 +1065,7 @@ export default function LedgerViewPage() {
                                     className="receipt-allocation-chip"
                                   >
                                     <span className="receipt-allocation-chip__invoice">
-                                      {allocation.invoice_number || `#${allocation.invoice_id}`}
+                                      {allocation.invoice_number || 'Invoice number unavailable'}
                                     </span>
                                     <span
                                       className={`receipt-allocation-chip__status receipt-allocation-chip__status--${
@@ -1122,7 +1138,7 @@ export default function LedgerViewPage() {
                         Edit Ledger
                       </button>
                     ) : (
-                      <div className="invoice-row__actions-group">
+                      <div className={`invoice-row__actions-group${paymentPermission === 'staff' ? ' invoice-row__actions-group--restricted' : ''}`}>
                         <button
                           type="button"
                           className="button button--ghost button--small"
@@ -1132,24 +1148,30 @@ export default function LedgerViewPage() {
                         >
                           Receipt
                         </button>
-                        <button
-                          type="button"
-                          className="button button--ghost button--small"
-                          onClick={() => void handleLoadEditPayment(entry.entry_id)}
-                          title="Edit payment"
-                          aria-label="Edit payment"
-                        >
-                          <Pencil size={14} />
-                        </button>
-                        <button
-                          type="button"
-                          className="button button--ghost button--small"
-                          onClick={() => setConfirmDeletePaymentId(entry.entry_id)}
-                          title="Cancel payment"
-                          aria-label="Cancel payment"
-                        >
-                          <Trash2 size={14} />
-                        </button>
+                        {paymentPermission === 'allowed' ? (
+                          <>
+                            <button
+                              type="button"
+                              className="button button--ghost button--small"
+                              onClick={() => void handleLoadEditPayment(entry.entry_id)}
+                              title="Edit payment"
+                              aria-label="Edit payment"
+                            >
+                              <Pencil size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              className="button button--ghost button--small"
+                              onClick={() => setConfirmDeletePaymentId(entry.entry_id)}
+                              title="Cancel payment"
+                              aria-label="Cancel payment"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </>
+                        ) : paymentPermission === 'staff' ? (
+                          <span className="table-subtext">Only an admin or manager can change a payment.</span>
+                        ) : null}
                       </div>
                     )}
                     </div>
@@ -1173,8 +1195,8 @@ export default function LedgerViewPage() {
 
       {showPublicLinksDialog ? (
         <PublicLinksDialog
-          ledgerId={ledger.id}
-          ledgerName={ledger.name}
+          resourceId={ledger.id}
+          title={ledger.name}
           onClose={() => setShowPublicLinksDialog(false)}
         />
       ) : null}
@@ -1354,7 +1376,7 @@ export default function LedgerViewPage() {
             setPreviewInvoice(createdInvoice);
             setRefreshKey((k) => k + 1);
             setError('');
-            setSuccess(warningMsg ?? msg);
+            setSuccess([msg, warningMsg].filter(Boolean).join(' '));
           }}
           onError={(msg) => setError(msg)}
         />
@@ -1381,7 +1403,7 @@ export default function LedgerViewPage() {
           <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
             <div className="panel stack">
               <div className="panel__header">
-                <h2 className="nav-panel__title">Edit Payment #{editingPayment.id}</h2>
+                <h2 className="nav-panel__title">Edit payment{editingPayment.payment_number ? ` ${editingPayment.payment_number}` : ''}</h2>
                 <ModalCloseButton onClick={() => setEditingPayment(null)} label="Close edit payment" />
               </div>
               <form onSubmit={(e) => void handleUpdatePayment(e)} className="stack">

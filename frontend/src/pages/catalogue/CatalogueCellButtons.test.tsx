@@ -319,6 +319,13 @@ describe('phone rows', () => {
     expect(src).toContain('.catalogue-price-button');
   });
 
+  test('after a save the old rows stay and focus waits for the reload to finish', () => {
+    expect(src).toContain('refreshing');
+    expect(src).toContain('editingId !== null || loading || refreshing');
+    expect(page).toContain('keepRowsOnReload');
+    expect(page).toContain('setRefreshing(true)');
+  });
+
   test('phone CSS: stacked rows, 44px editor fields at 16px, labels only on phones', () => {
     expect(css).toMatch(
       /\.catalogue-cell-label,\s*\.catalogue-edit-field__label,\s*\.catalogue-sort__phone \{\s*display: none;/,

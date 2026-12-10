@@ -6,7 +6,7 @@ description: "Record receipts and payments, allocate them to invoices, and track
 
 Record money coming in and going out, allocate it to invoices, and see the balance of each account.
 
-Only admins and managers can record, edit or delete receipts and payments. Staff get "Insufficient permissions".
+Admins, managers and staff can record receipts and payments. Only admins and managers can edit or cancel them, or record an opening balance; staff get "Insufficient permissions" for those.
 
 ## Bank and cash accounts
 
@@ -21,7 +21,7 @@ Only admins and managers can record, edit or delete receipts and payments. Staff
 5. Tick **Display on invoice PDF** to print the bank details on invoices.
 6. Click **Add account**.
 
-Accounts cannot be deleted. **Deactivate** hides one from new receipts and payments. The form is only editable by admins.
+Accounts cannot be deleted. **Deactivate** asks first, showing the account's balance, then hides it from new receipts and payments. A deactivated account stays viewable in **Cash & Bank**, under **Inactive accounts** in the account list, so you can still see its balance and past entries. The form is only editable by admins.
 
 ## Money received for one bill
 

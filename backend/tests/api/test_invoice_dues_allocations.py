@@ -102,7 +102,7 @@ def test_dues_endpoint_excludes_fully_paid_invoices(client):
             product_id,
             100,
             (today - timedelta(days=2)).isoformat(),
-            invoice_date,
+            (today - timedelta(days=2)).isoformat(),
         )
         fully_paid_invoice = _create_invoice(
             client,
@@ -258,7 +258,7 @@ def _seed_customer_and_supplier(client, sales_price, purchase_price):
         _add_inventory(client, product_id)
         _create_invoice(
             client, ledger_id, product_id, sales_price,
-            (today - timedelta(days=5)).isoformat(), today.isoformat(),
+            (today - timedelta(days=5)).isoformat(), (today - timedelta(days=5)).isoformat(),
         )
         _create_purchase_invoice(client, ledger_id, product_id, purchase_price, today.isoformat(), "SUP-1")
     return ledger_id

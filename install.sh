@@ -22,7 +22,8 @@
 
 set -eu
 
-SI_VERSION="${SI_VERSION:-v2026.12.01.2}"
+SI_DEFAULT_VERSION="v2026.12.07.3"
+SI_VERSION="${SI_VERSION:-$SI_DEFAULT_VERSION}"
 SI_REPO="nikhilb2/simple-invoicing-free-gst-billing-software"
 SI_DIR="${SI_DIR:-./simple-invoicing}"
 SI_PORT="${SI_PORT:-}"
@@ -132,6 +133,7 @@ download_release() {
   _marker="$SI_DIR/.si-version"
   if [ -f "$_marker" ] && [ "$(cat "$_marker")" = "$SI_VERSION" ] && [ -f "$SI_DIR/docker-compose.yml" ]; then
     say "Release $SI_VERSION is already in $SI_DIR."
+    check_release_files
     return 0
   fi
   mkdir -p "$SI_DIR"
@@ -150,6 +152,16 @@ download_release() {
   fi
   rm -f "$_tgz"
   printf '%s\n' "$SI_VERSION" >"$_marker"
+  check_release_files
+}
+
+# This script writes same-origin settings (the browser calls /api on the web
+# port). Releases before v2026.12.04 have no nginx /api proxy, so sign-in would
+# fail with "405 Not Allowed". Stop before building such a release.
+check_release_files() {
+  [ -f "$SI_DIR/frontend/nginx.compose.conf" ] && return 0
+  rm -f "$SI_DIR/.si-version"
+  die "Release $SI_VERSION is too old for this installer: it has no frontend/nginx.compose.conf, so sign-in would fail. Use v2026.12.04 or newer, for example: SI_VERSION=$SI_DEFAULT_VERSION sh install.sh"
 }
 
 # ---------------------------------------------------------------- settings

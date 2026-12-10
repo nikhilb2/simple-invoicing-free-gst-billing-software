@@ -357,7 +357,7 @@ describe('Create invoice with text typed over a picked customer', () => {
 
   it('an emptied, unpicked box sends no request: the fields are checked and the save stops first (test 4)', () => {
     expect(ledgerBox).toContain("inputRef.current?.setCustomValidity(required && !value ? requiredMessage : '');");
-    const stop = submit.indexOf('if (!fieldsValid || missingSerials.length > 0 || repeatUntilError) {');
+    const stop = submit.indexOf('if (!fieldsValid || missingSerials.length > 0 || repeatUntilError || billTotalTooLarge) {');
     expect(stop).toBeGreaterThan(0);
     for (const call of ['api.post<Invoice>', 'api.put<Invoice>', 'api.post<Payment>']) {
       expect(submit.indexOf(call)).toBeGreaterThan(stop);
@@ -448,5 +448,37 @@ describe('an item put on a line never keeps the old line\'s billed rate', () => 
   it('picking, and re-checking other lines, go through linePickedWith, which clears it', () => {
     expect(source('./typedItem.ts')).toContain('savedGstRate: savedRateAfterPick(line, product.id),');
     expect(page).toContain('? linePickedWith(item, product, byPage)');
+  });
+});
+
+/* #1505: Edit on a quotation or proforma keeps each line's quoted rate. */
+describe('the quotation edit keeps the quoted rate', () => {
+  it('shows the note without a button on a quotation, and sends no rate on Update quotation', () => {
+    expect(page).toContain('onUseCurrent={isQuote ? undefined : () => applyCurrentRate(item.id)}');
+    expect(page).toContain('items: linesToSave(items).map(formItemToQuotationLine),');
+    expect(page).not.toMatch(/formItemToQuotationLine[^\n]*gst_rate/);
+  });
+});
+
+/* #1518 review: serial-tracked lines have no quantity field error, so hasLineAmountMax
+   must ignore tracked lines and let billTotalTooLarge surface the bill-total message. */
+describe('bill-total limit check excludes serial-tracked lines', () => {
+  it('counts only non-tracked lines in hasLineAmountMax', () => {
+    expect(page).toContain('const hasLineAmountMax = items.some((item) => !isTrackedLine(item) && lineAmountMaxProblem(item) !== null);');
+  });
+});
+
+/* A pick from the server's search may be missing from the composer's products.
+   The totals only count lines whose product the composer knows, so every pick is
+   adopted, or the bill reads ₹0.00 and asks "Save a bill of ₹0.00?". */
+describe('a picked item counts in the totals', () => {
+  it('adopts the product picked on a line', () => {
+    const pick = page.slice(page.indexOf('function pickLineProduct'));
+    const body = pick.slice(0, pick.indexOf('\n  }\n'));
+    expect(body).toContain('adoptProduct(product);');
+  });
+
+  it('works the totals out only from products the composer knows', () => {
+    expect(page).toMatch(/const totalLines = items\.flatMap[\s\S]{0,200}if \(!product\) return \[\];/);
   });
 });

@@ -7,24 +7,35 @@ import { useEscapeClose } from '../hooks/useEscapeClose';
 import { getApiErrorMessage } from '../api/client';
 import { listShareLinks, revokeShareLink } from '../features/share/api';
 import { shareQueryKeys } from '../features/share/queryKeys';
-import { describeShareLinkPeriod, describeViews } from '../features/share/describe';
-import type { ShareLink } from '../types/api';
+import { describeShareLinkPeriod, describeReportLink, describeViews } from '../features/share/describe';
+import type { ShareLink, ShareResourceType } from '../types/api';
 import { copyTextToClipboard } from '../utils/clipboard';
 import { formatDate } from '../utils/formatting';
 
 type PublicLinksDialogProps = {
-  ledgerId: number;
-  ledgerName: string;
+  /** Defaults to a ledger statement, the original use. */
+  resourceType?: ShareResourceType;
+  /** The ledger id, or the sales person id for a `sales_report`. */
+  resourceId: number;
+  /** The ledger or sales person the links belong to. */
+  title: string;
   onClose: () => void;
 };
 
 /**
- * Every live public statement link for one ledger, including the dated
+ * Every live public link for one ledger statement or one sales person's report, including the dated
  * reminder links and the open-ended "Always current" one. Opening this
  * dialog only lists links — it never creates one, unlike the share dialog,
  * whose open call is a create-or-fetch POST.
  */
-export default function PublicLinksDialog({ ledgerId, ledgerName, onClose }: PublicLinksDialogProps) {
+export default function PublicLinksDialog({
+  resourceType = 'ledger_statement',
+  resourceId,
+  title,
+  onClose,
+}: PublicLinksDialogProps) {
+  const isReport = resourceType === 'sales_report';
+  const noun = isReport ? 'report' : 'statement';
   const queryClient = useQueryClient();
   const [confirmingRevoke, setConfirmingRevoke] = useState<ShareLink | null>(null);
   const [copiedId, setCopiedId] = useState<number | null>(null);
@@ -34,10 +45,10 @@ export default function PublicLinksDialog({ ledgerId, ledgerName, onClose }: Pub
     if (!confirmingRevoke) onClose();
   }, [confirmingRevoke, onClose]));
 
-  const listKey = shareQueryKeys.list('ledger_statement', ledgerId);
+  const listKey = shareQueryKeys.list(resourceType, resourceId);
   const linksQuery = useQuery({
     queryKey: listKey,
-    queryFn: () => listShareLinks('ledger_statement', ledgerId),
+    queryFn: () => listShareLinks(resourceType, resourceId),
     staleTime: 0,
     retry: false,
   });
@@ -70,6 +81,7 @@ export default function PublicLinksDialog({ ledgerId, ledgerName, onClose }: Pub
     }
   };
 
+  const describeLink = (link: ShareLink) => (isReport ? describeReportLink(link) : describeShareLinkPeriod(link));
   const links = linksQuery.data ?? [];
   const loadError = linksQuery.error
     ? getApiErrorMessage(linksQuery.error, 'Unable to load public links')
@@ -84,15 +96,15 @@ export default function PublicLinksDialog({ ledgerId, ledgerName, onClose }: Pub
         <div className="panel__header">
           <div>
             <p className="eyebrow">Public links</p>
-            <h2 id="public-links-title" className="nav-panel__title">{ledgerName}</h2>
+            <h2 id="public-links-title" className="nav-panel__title">{title}</h2>
           </div>
           <ModalCloseButton onClick={onClose} label="Close public links" />
         </div>
 
         <div className="stack">
           <p className="muted-text" style={{ margin: 0 }}>
-            Anyone with one of these links can view the statement — no sign-in needed.
-            Revoking a link stops it opening, including for customers holding an old reminder email.
+            Anyone with one of these links can view the {noun} — no sign-in needed.
+            Revoking a link stops it opening{isReport ? '.' : ', including for customers holding an old reminder email.'}
           </p>
 
           {linksQuery.isPending ? (
@@ -111,14 +123,14 @@ export default function PublicLinksDialog({ ledgerId, ledgerName, onClose }: Pub
           ) : null}
 
           {!linksQuery.isPending && !loadError && links.length === 0 ? (
-            <p className="muted-text" aria-live="polite">No live public links for this ledger.</p>
+            <p className="muted-text" aria-live="polite">{isReport ? 'No live public links for this sales person.' : 'No live public links for this ledger.'}</p>
           ) : null}
 
           {links.map((link) => {
             return (
               <div className="stack" key={link.id}>
                 <p style={{ margin: 0 }}>
-                  <strong>{describeShareLinkPeriod(link)}</strong>
+                  <strong>{describeLink(link)}</strong>
                 </p>
                 <p className="field-hint" style={{ margin: 0 }}>
                   {describeViews(link.view_count, link.last_viewed_at)} · Created {formatDate(link.created_at)}
@@ -130,7 +142,7 @@ export default function PublicLinksDialog({ ledgerId, ledgerName, onClose }: Pub
                     value={link.url}
                     readOnly
                     onFocus={(e) => e.currentTarget.select()}
-                    aria-label={`Public link for ${describeShareLinkPeriod(link)}`}
+                    aria-label={`Public link for ${describeLink(link)}`}
                   />
                   <button
                     type="button"
@@ -167,8 +179,10 @@ export default function PublicLinksDialog({ ledgerId, ledgerName, onClose }: Pub
         <ConfirmDialog
           title="Revoke this link?"
           message={
-            'Anyone holding this link, including customers with an old reminder email, will no longer be able to open it.' +
-            (!confirmingRevoke.from_date && !confirmingRevoke.to_date
+            (isReport
+              ? 'Anyone holding this link will no longer be able to open the report or its PDF.'
+              : 'Anyone holding this link, including customers with an old reminder email, will no longer be able to open it.') +
+            (!isReport && !confirmingRevoke.from_date && !confirmingRevoke.to_date
               ? ' The next reminder will create a new link.'
               : '')
           }

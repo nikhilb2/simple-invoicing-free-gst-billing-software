@@ -14,11 +14,13 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from types import SimpleNamespace
 
 from fastapi import HTTPException
 from sqlalchemy import case
 from sqlalchemy.orm import Session
 
+from src.core.currency import format_currency
 from src.models.company import CompanyProfile
 from src.models.inventory import Inventory
 from src.models.invoice import Invoice
@@ -62,8 +64,9 @@ from src.services.financial_year import get_active_fy, get_fy_for_date, require_
 from src.services.gst_tax_service import (
     assign_invoice_tax_totals,
     assign_item_tax_split,
+    default_place_of_supply,
     india_today,
-    is_interstate_supply,
+    invoice_is_interstate,
     money as _money,
 )
 from src.services.invoice_creation import create_invoice_record
@@ -249,10 +252,16 @@ def _apply_payload(
     company: CompanyProfile,
     *,
     kept_snapshot: tuple[str, str] | None = None,
+    saved_items: list | None = None,
 ) -> None:
-    """Snapshot the parties and price the lines, with the arithmetic invoices use."""
+    """Snapshot the parties and price the lines, with the arithmetic invoices use.
+
+    On an edit, ``saved_items`` are the lines as last saved: a line still on the quotation
+    keeps its quoted GST rate and HSN/SAC (#1452), as a bill does (#1381).
+    """
     processor = InvoiceProcessor(db)
     ledger = processor.require_ledger(payload.ledger_id, company.id)
+    same_ledger = quotation.ledger_id == ledger.id
 
     quotation.ledger_id = ledger.id
     quotation.ledger_name = ledger.name
@@ -260,12 +269,26 @@ def _apply_payload(
     quotation.ledger_gst = ledger.gst
     quotation.ledger_phone = ledger.phone_number
     snapshot_company_fields(quotation, company)
+    # Where the offer is for (#1583), by the sales bill's rules. A seller with no GSTIN
+    # charges no IGST, so has no state to compare. An edit that leaves it out keeps
+    # what the quote says, so it cannot quietly turn an IGST quote into CGST + SGST.
+    if not (quotation.company_gst or "").strip():
+        quotation.place_of_supply = None
+    elif payload.place_of_supply:
+        quotation.place_of_supply = payload.place_of_supply
+    elif not (same_ledger and quotation.place_of_supply):
+        quotation.place_of_supply = default_place_of_supply(quotation.company_gst, quotation.ledger_gst)
     quotation.reference_notes = payload.reference_notes
     quotation.tax_inclusive = payload.tax_inclusive
     quotation.apply_round_off = payload.apply_round_off
     _apply_shipping(db, quotation, payload, company.id, kept_snapshot=kept_snapshot)
 
-    validated = processor.resolve_items(payload.items, company.id, document_label="Quotation")
+    lines = payload.items
+    if saved_items:
+        lines = processor.keep_billed_line_rates(
+            [InvoiceItemCreate(**line.model_dump()) for line in lines], saved_items, is_sale_voucher=True
+        )
+    validated = processor.resolve_items(lines, company.id, document_label="Quotation")
     _reject_lines_conversion_would_refuse(validated)
 
     items: list[QuotationItem] = []
@@ -273,17 +296,18 @@ def _apply_payload(
         validated, payload.tax_inclusive, currency_code=quotation.company_currency_code
     ):
         require_money_fits(
-            f"The total for {result['product'].name}",
             result["taxable_amount"],
             result["tax_amount"],
             result["line_total"],
+            item_name=result["product"].name,
+            currency_code=quotation.company_currency_code,
         )
         schema = result["item_schema"]
         items.append(
             QuotationItem(
                 product_id=result["product"].id,
                 quantity=float(result["quantity_value"]),
-                hsn_sac=result["product"].hsn_sac,
+                hsn_sac=getattr(schema, "hsn_sac", None) or result["product"].hsn_sac,
                 unit_price=float(result["unit_price"]),
                 gst_rate=float(result["gst_rate"]),
                 taxable_amount=float(result["taxable_amount"]),
@@ -296,9 +320,9 @@ def _apply_payload(
         )
     quotation.items = items
 
-    # An estimate of the split, from the GSTINs as they stand. Conversion works it
-    # out again from whatever they are by then.
-    interstate = is_interstate_supply(quotation.company_gst, quotation.ledger_gst)
+    # The split from the place of supply, as on a sales bill. Conversion carries the
+    # place of supply across and works the split out again.
+    interstate = invoice_is_interstate(quotation)
     assign_item_tax_split(
         items, interstate_supply=interstate, tax_inclusive=payload.tax_inclusive
     )
@@ -338,11 +362,12 @@ def _apply_payload(
         tcs=tcs,
     )
     require_money_fits(
-        "The total of this document",
         taxable_total,
         tax_total,
         Decimal(str(quotation.total_amount)),
         Decimal(str(quotation.tcs_amount or 0)),
+        document_word="quotation",
+        currency_code=quotation.company_currency_code,
     )
 
 
@@ -440,9 +465,19 @@ def update_quotation(db: Session, quotation: Quotation, payload: QuotationUpdate
 
     # Clear first: a delete-orphan replacement would otherwise flush inserts and
     # deletes in whichever order suits the unit of work.
+    saved_items = [
+        SimpleNamespace(
+            id=item.id, product_id=item.product_id, quantity=item.quantity, unit_price=item.unit_price,
+            discount_type=item.discount_type, discount_value=item.discount_value,
+            gst_rate=item.gst_rate, hsn_sac=item.hsn_sac,
+        )
+        for item in quotation.items
+    ]
     quotation.items = []
     db.flush()
-    _apply_payload(db, quotation, payload, company, kept_snapshot=_orphaned_snapshot(quotation))
+    _apply_payload(
+        db, quotation, payload, company, kept_snapshot=_orphaned_snapshot(quotation), saved_items=saved_items
+    )
     quotation.updated_at = datetime.utcnow()
     db.flush()
     return quotation
@@ -470,6 +505,11 @@ def duplicate_quotation(db: Session, original: Quotation, *, created_by: int, co
         "document_type": original.document_type,
         "quotation_date": today,
         "valid_until": valid_until,
+        # Taken as convert takes it (#1589): a place that was only the default follows today's
+        # default, a picked one is kept. None (a quote saved before #1583) takes the default.
+        "place_of_supply": _carried_place_of_supply(
+            original, company.gst, original.ledger.gst if original.ledger else None
+        ),
         "reference_notes": original.reference_notes,
         "tax_inclusive": original.tax_inclusive,
         "apply_round_off": original.apply_round_off,
@@ -645,8 +685,14 @@ def _draft_warnings(
         warn("expired", f"This {label.lower()} expired on {quotation.valid_until:%d %b %Y}. You can still convert it.")
 
     ledger = quotation.ledger
-    was_interstate = is_interstate_supply(quotation.company_gst, quotation.ledger_gst)
-    is_interstate = is_interstate_supply(company.gst, ledger.gst if ledger else None)
+    was_interstate = invoice_is_interstate(quotation)
+    company_gst = company.gst
+    ledger_gst = ledger.gst if ledger else None
+    is_interstate = invoice_is_interstate(SimpleNamespace(
+        company_gst=company_gst,
+        ledger_gst=ledger_gst,
+        place_of_supply=_draft_place_of_supply(quotation, company_gst, ledger_gst),
+    ))
     if was_interstate != is_interstate:
         old, new = ("IGST", "CGST + SGST") if was_interstate else ("CGST + SGST", "IGST")
         warn(
@@ -679,8 +725,8 @@ def _draft_warnings(
         if Decimal(str(product.price or 0)) != Decimal(str(item.unit_price or 0)):
             warn(
                 "price_changed",
-                f"{product.name} is now listed at {float(product.price or 0):,.2f}. The quoted "
-                f"price of {float(item.unit_price or 0):,.2f} is kept; change it here if you need to.",
+                f"{product.name}: quoted at {format_currency(float(item.unit_price or 0), company.currency_code)}. "
+                f"Its list price is {format_currency(float(product.price or 0), company.currency_code)}. The invoice keeps the quoted price.",
             )
         if (item.hsn_sac or None) != (product.hsn_sac or None):
             warn(
@@ -721,6 +767,30 @@ def _draft_warnings(
             "The invoice defaults to the billing address; choose another if needed.",
         )
     return warnings
+
+
+def _carried_place_of_supply(quotation: Quotation, company_gst: str | None, ledger_gst: str | None) -> str | None:
+    """The quote's place of supply as the invoice takes it (#1583), or None if it has none.
+
+    A place that was only the default when the quote was written (the customer's GSTIN
+    state, or the shop's own for a customer with no GSTIN) follows the default still: if
+    a GSTIN has changed since, the invoice takes today's default and the draft says the
+    tax heads changed, as it did before quotes kept a place. Any other state was picked
+    on purpose, so it is kept.
+    """
+    if not (company_gst or "").strip() or not quotation.place_of_supply:
+        return None
+    was_default = default_place_of_supply(quotation.company_gst, quotation.ledger_gst)
+    if quotation.place_of_supply == was_default:
+        return default_place_of_supply(company_gst, ledger_gst) or quotation.place_of_supply
+    return quotation.place_of_supply
+
+
+def _draft_place_of_supply(quotation: Quotation, company_gst: str | None, ledger_gst: str | None) -> str | None:
+    """Where the invoice is taken to go: the quote's own place of supply, else the default."""
+    if not (company_gst or "").strip():
+        return None
+    return _carried_place_of_supply(quotation, company_gst, ledger_gst) or default_place_of_supply(company_gst, ledger_gst)
 
 
 def _usable_shipping_address_id(db: Session, quotation: Quotation, company_id: int) -> int | None:
@@ -766,6 +836,11 @@ def build_conversion_draft(db: Session, quotation: Quotation, *, company: Compan
         ledger_id=quotation.ledger_id,
         voucher_type="sales",
         invoice_date=today,
+        # The quote's own (#1583). None on one saved before it: the composer then
+        # starts where a new bill for this customer would, and says if the heads change.
+        place_of_supply=_carried_place_of_supply(
+            quotation, company.gst, quotation.ledger.gst if quotation.ledger else None
+        ),
         reference_notes=reference,
         tax_inclusive=quotation.tax_inclusive,
         apply_round_off=quotation.apply_round_off,
@@ -803,6 +878,7 @@ def build_conversion_draft(db: Session, quotation: Quotation, *, company: Compan
         quotation_discount_mode=quotation.discount_mode or "after_tax",
         quotation_total_amount=float(quotation.total_amount or 0),
         quotation_discount_value=quoted_discount,
+        quotation_interstate_supply=invoice_is_interstate(quotation),
     )
 
 
@@ -828,6 +904,12 @@ def convert_quotation(
     quotation = require_quotation(db, company.id, quotation_id, lock=True)
     _require_convertible(db, quotation)
     _require_same_version(quotation, payload.quotation_updated_at)
+    # A caller that wrote the invoice itself and said nothing of the place of supply
+    # gets the quote's, as the draft would have given it, for the same customer (#1583).
+    if "place_of_supply" not in payload.model_fields_set and payload.ledger_id == quotation.ledger_id:
+        carried = _carried_place_of_supply(quotation, company.gst, quotation.ledger.gst if quotation.ledger else None)
+        if carried:
+            payload = payload.model_copy(update={"place_of_supply": carried})
 
     invoice, warnings = create_invoice_record(
         db,

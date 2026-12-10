@@ -11,7 +11,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-ShareResourceType = Literal["invoice", "ledger_statement", "payment", "credit_note", "quotation"]
+ShareResourceType = Literal["invoice", "ledger_statement", "payment", "credit_note", "quotation", "sales_report"]
 
 
 class ShareLinkCreate(BaseModel):
@@ -20,6 +20,8 @@ class ShareLinkCreate(BaseModel):
     # Statements only. Ignored (and stored as NULL) for invoices and receipts.
     from_date: date | None = None
     to_date: date | None = None
+    # Sales reports only (#1551): all, paid or unpaid. Left out means all.
+    status: Literal["all", "paid", "unpaid"] | None = None
 
 
 class ShareLinkOut(BaseModel):
@@ -32,6 +34,7 @@ class ShareLinkOut(BaseModel):
     resource_id: int
     from_date: date | None = None
     to_date: date | None = None
+    status_filter: str | None = None
     view_count: int
     last_viewed_at: datetime | None = None
     created_at: datetime | None = None

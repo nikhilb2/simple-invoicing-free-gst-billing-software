@@ -456,6 +456,94 @@ def test_imei_numbers_never_break(design, kw):
 
 
 # ---------------------------------------------------------------------------
+# Classic borders (#1593): details box fills the header, totals rows are closed
+# ---------------------------------------------------------------------------
+
+def _boxes(document, type_name, cls):
+    for page in document.pages:
+        for box in _walk(page._page_box):
+            if type(box).__name__ == type_name and cls in _class(box).split():
+                yield box
+
+
+def _classic_layout(due=True, round_off=True, interstate=False, challan=False, short_parties=False):
+    invoice, products, serials = _sample(interstate=interstate)
+    if challan:
+        invoice.source_challan = DeliveryChallan(challan_number="DC-2026-031", challan_date=datetime(2026, 12, 1))
+    if short_parties:
+        # Fewer lines on the left than on the right: the details are the taller column.
+        invoice.company_address = invoice.company_additional_info = None
+        invoice.company_phone = invoice.company_email = invoice.company_website = None
+        invoice.ledger_address = invoice.ledger_phone = invoice.shipping_address = None
+    if not due:
+        invoice.due_date = None
+    if round_off:
+        invoice.round_off_amount = D("0.32")
+    else:
+        invoice.apply_round_off = False
+        invoice.round_off_amount = D("0")
+    html = _build_invoice_html(invoice, products, _accounts(), serials=serials, design=CLASSIC)
+    return weasyprint.HTML(string=html, url_fetcher=pdf_paper.safe_url_fetcher).render()
+
+
+@pytest.mark.parametrize("interstate", [False, True], ids=["cgst-sgst", "igst"])
+@pytest.mark.parametrize("due", [True, False], ids=["due", "no-due"])
+def test_classic_details_box_runs_down_to_the_items_table(due, interstate):
+    document = _classic_layout(due=due, interstate=interstate)
+    (parties,) = list(_boxes(document, "TableCellBox", "parties"))
+    bottom = parties.position_y + parties.border_height()
+    cells = list(_boxes(document, "TableCellBox", "m"))
+    assert cells
+    # The details are cells of the header table, and the last row stretches to the
+    # bottom of the (taller) parties cell, so the middle line reaches the items table.
+    middle = [c for c in cells if "odd" in _class(c).split()]
+    assert max(c.position_y + c.border_height() for c in middle) == pytest.approx(bottom, abs=0.5)
+    assert min(c.border_right_width for c in middle) > 0  # the middle line on every row, filler included
+    assert max(c.position_y + c.border_height() for c in cells) == pytest.approx(bottom, abs=0.5)
+
+
+@pytest.mark.parametrize("interstate", [False, True], ids=["cgst-sgst", "igst"])
+@pytest.mark.parametrize("short_parties", [False, True], ids=["parties-taller", "details-taller"])
+def test_classic_challan_row_closes_the_details_box(short_parties, interstate):
+    document = _classic_layout(challan=True, short_parties=short_parties, interstate=interstate)
+    (parties,) = list(_boxes(document, "TableCellBox", "parties"))
+    bottom = parties.position_y + parties.border_height()
+    cells = list(_boxes(document, "TableCellBox", "m"))
+    (challan,) = [c for c in cells if c.element.get("colspan") == "2"]
+    # The full-width challan row keeps its bottom line, so the middle line of the filler
+    # under it never starts in blank space (the filler is a row of the same table).
+    assert challan.border_bottom_width > 0
+    rows = [c for c in cells if c is not challan]
+    below = [c for c in rows if c.position_y >= challan.position_y + challan.border_height() - 0.5]
+    for cell in below:
+        assert cell.border_top_width > 0 or cell.border_height() < 1
+    assert max(c.position_y + c.border_height() for c in cells) == pytest.approx(bottom, abs=0.5)
+    if not short_parties:
+        assert below, "expected a filler row under the challan"
+
+
+@pytest.mark.parametrize("interstate", [False, True], ids=["cgst-sgst", "igst"])
+@pytest.mark.parametrize("round_off", [True, False], ids=["round-off", "no-round-off"])
+def test_classic_total_and_round_off_rows_are_closed_by_lines(round_off, interstate):
+    document = _classic_layout(round_off=round_off, interstate=interstate)
+    sums = list(_boxes(document, "TableRowBox", "sum"))
+    assert len(sums) == (2 if round_off else 1)
+    grand = list(_boxes(document, "TableRowBox", "grand"))
+    assert len(grand) == 1
+    # Every row below the items has a line above it, in every cell: the Total row,
+    # the Round off row (so Total is closed from below) and Total (incl. GST).
+    for row in sums + grand:
+        for cell in (c for c in row.children if type(c).__name__ == "TableCellBox"):
+            assert cell.border_top_width > 0, _class(row)
+
+
+def test_classic_after_tax_rows_still_span_the_three_amount_columns():
+    invoice, products, _ = _sample()
+    html = _build_invoice_html(invoice, products, _accounts(), design=CLASSIC)
+    assert re.search(r'<td class="tax-lab">Round off</td>(?:<td></td>){5}<td class="r" colspan="3">', html)
+
+
+# ---------------------------------------------------------------------------
 # Page footer: "<invoice no.> · Page n of N" (Naina's must on #1358)
 # ---------------------------------------------------------------------------
 

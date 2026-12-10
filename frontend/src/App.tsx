@@ -37,6 +37,7 @@ import Gstr1FilingPage from './pages/Gstr1FilingPage';
 import Gstr3bWorksheetPage from './pages/Gstr3bWorksheetPage';
 import TdsReportPage from './pages/TdsReportPage';
 import TcsCollectedPage from './pages/TcsCollectedPage';
+import SalesByPersonPage from './pages/SalesByPersonPage';
 import CashBankPage from './pages/CashBankPage';
 import CashBankAccountsPage from './pages/CashBankAccountsPage';
 import CompanyPage from './pages/CompanyPage';
@@ -55,6 +56,7 @@ import MarketplaceSettingsPage from './pages/marketplace/MarketplaceSettingsPage
 import NotFoundPage from './pages/NotFoundPage';
 import SettingsLayout from './pages/settings/SettingsLayout';
 import SettingsOverviewPage from './pages/settings/SettingsOverviewPage';
+import SalesPersonsPage from './pages/settings/SalesPersonsPage';
 import { LEGACY_REDIRECTS } from './config/navigation';
 import Layout from './components/Layout';
 import ScrollToTop from './components/ScrollToTop';
@@ -127,8 +129,8 @@ function PublicOnly({ children }: { children: React.ReactNode }) {
   return children;
 }
 
-function AdminOnly({ platform = false, children }: { platform?: boolean; children: React.ReactNode }) {
-  const { isAdmin, canManagePlatform, profileLoaded } = useAuth();
+function AdminOnly({ platform = false, manager = false, children }: { platform?: boolean; manager?: boolean; children: React.ReactNode }) {
+  const { isAdmin, canManagePlatform, profileLoaded, companyRole, userRole } = useAuth();
 
   // After a full page load the roles are empty until /auth/me answers. Judging
   // them then bounced a platform admin off /settings/email and /settings/backups
@@ -137,7 +139,9 @@ function AdminOnly({ platform = false, children }: { platform?: boolean; childre
     return <div className="empty-state">Loading…</div>;
   }
 
-  if (platform ? !canManagePlatform : !isAdmin) {
+  // `manager`: admins and managers (Sales persons, #1483), the roles the API lets change it.
+  const allowed = platform ? canManagePlatform : isAdmin || (manager && (companyRole ?? userRole) === 'manager');
+  if (!allowed) {
     return <Navigate to="/" replace />;
   }
 
@@ -235,12 +239,15 @@ function CompanySetupAware({ mode, children }: { mode: SetupRouteMode; children:
  */
 function SettingsRoute({
   admin = false,
+  manager = false,
   platform = false,
   requireCompany = !platform,
   setup,
   children,
 }: {
   admin?: boolean;
+  /** Admins and managers, not staff. */
+  manager?: boolean;
   /** Uses the platform capability rather than the active company's admin role. */
   platform?: boolean;
   requireCompany?: boolean;
@@ -255,7 +262,7 @@ function SettingsRoute({
       <SettingsLayout>{children}</SettingsLayout>
     </Layout>
   );
-  if (admin || platform) node = <AdminOnly platform={platform}>{node}</AdminOnly>;
+  if (admin || manager || platform) node = <AdminOnly platform={platform} manager={manager}>{node}</AdminOnly>;
   if (requireCompany) node = <CompanyRequired>{node}</CompanyRequired>;
   return <Protected>{node}</Protected>;
 }
@@ -361,6 +368,7 @@ function AppRoutes() {
       <Route path="/day-book" element={<Protected><CompanyRequired><Layout><DayBookPage /></Layout></CompanyRequired></Protected>} />
       <Route path="/tax-ledger" element={<Protected><CompanyRequired><Layout><TaxLedgerPage /></Layout></CompanyRequired></Protected>} />
       <Route path="/reports/tcs-collected" element={<Protected><CompanyRequired><Layout><TcsCollectedPage /></Layout></CompanyRequired></Protected>} />
+      <Route path="/reports/sales-persons" element={<Protected><CompanyRequired><Layout><SalesByPersonPage /></Layout></CompanyRequired></Protected>} />
       <Route path="/gstr1" element={<Protected><CompanyRequired><Layout><Gstr1FilingPage /></Layout></CompanyRequired></Protected>} />
       <Route path="/gstr3b" element={<Protected><CompanyRequired><Layout><Gstr3bWorksheetPage /></Layout></CompanyRequired></Protected>} />
       <Route path="/tds" element={<Protected><CompanyRequired><Layout><TdsReportPage /></Layout></CompanyRequired></Protected>} />
@@ -380,6 +388,7 @@ function AppRoutes() {
       {/* ── Settings ───────────────────────────────────────────────── */}
       <Route path="/settings" element={<SettingsRoute requireCompany={false} setup="redirect"><SettingsOverviewPage /></SettingsRoute>} />
       <Route path="/settings/company" element={<SettingsRoute requireCompany={false} setup="frame"><CompanyPage /></SettingsRoute>} />
+      <Route path="/settings/sales-persons" element={<SettingsRoute manager><SalesPersonsPage /></SettingsRoute>} />
       <Route path="/settings/marketplace" element={<SettingsRoute admin><MarketplaceSettingsPage /></SettingsRoute>} />
       <Route path="/settings/email" element={<SettingsRoute platform><SmtpSettingsPage /></SettingsRoute>} />
       <Route path="/settings/email-history" element={<SettingsRoute admin><EmailHistoryPage /></SettingsRoute>} />

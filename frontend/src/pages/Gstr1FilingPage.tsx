@@ -1,21 +1,31 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
-import api, { getApiErrorMessage, getBlobErrorMessage } from '../api/client';
+import { Link, useSearchParams } from 'react-router-dom';
+import api, { getApiErrorDetails, getApiErrorMessage } from '../api/client';
 import StatusToasts from '../components/StatusToasts';
+import Gstr1MissingHsnPanel from '../components/Gstr1MissingHsnPanel';
 import PaperSizePicker from '../components/PaperSizePicker';
 import { usePaperChoice } from '../hooks/usePaperChoice';
+import useMediaQuery, { NARROW_QUERY } from '../hooks/useMediaQuery';
 import ScopeBar, { Metric } from '../components/ScopeBar';
 import DateRangePresets from '../components/DateRangePresets';
 import Gstr1HsnSummary from '../components/Gstr1HsnSummary';
 import { useFY } from '../context/FYContext';
 import type { CompanyProfile, Gstr1Summary, Gstr1ValidationError, Gstr1ValidationResult } from '../types/api';
-import formatCurrency from '../utils/formatting';
+import formatCurrency, { formatDate } from '../utils/formatting';
 import { defaultFilingPeriod } from '../utils/dateRanges';
+import { isUsableGstr1Period, readGstr1Params, writeGstr1Params, type Gstr1Step } from '../utils/gstr1Url';
 import { zeroRateSalesNote } from '../utils/gstr1Notes';
+import { downloadErrorDisplay } from '../utils/gstr1Errors';
+import {
+  getHttpStatusCode,
+  missingHsnExportPanelState,
+  groupMissingHsnExportItems,
+  hasOtherBlockingGstr1Errors,
+  missingHsnExportToast,
+  type MissingHsnExportItem,
+} from '../utils/gstr1MissingHsn';
 import { worksheetPresets } from '../features/gstr3b/period';
 import { COMPANY_GSTIN_PATH } from '../utils/companySetup';
-
-type Gstr1Step = 'select-period' | 'validate' | 'summary';
 
 const STEPS: { key: Gstr1Step; label: string }[] = [
   { key: 'select-period', label: 'Period' },
@@ -25,32 +35,58 @@ const STEPS: { key: Gstr1Step; label: string }[] = [
 
 export default function Gstr1FilingPage() {
   const { activeFY } = useFY();
+  // The step and the period live in the address (#1602), so browser Back, reload and a
+  // shared link return to the same place and check again by themselves.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const urlParams = useMemo(() => readGstr1Params(searchParams.toString()), [searchParams]);
+  const step: Gstr1Step = urlParams.step;
 
-  const [period, setPeriod] = useState(() => defaultFilingPeriod(activeFY));
+  const [defaultPeriod, setDefaultPeriod] = useState(() => defaultFilingPeriod(activeFY));
+  // The dates in the address win over Last month and over the financial-year default.
+  const period = urlParams.period ?? defaultPeriod;
   const filingPresets = useMemo(() => worksheetPresets(), []);
-  const periodEdited = useRef(false);
-  const [step, setStep] = useState<Gstr1Step>('select-period');
+  const periodEdited = useRef(urlParams.period !== null);
   const [validation, setValidation] = useState<Gstr1ValidationResult | null>(null);
   const [summary, setSummary] = useState<Gstr1Summary | null>(null);
   const [company, setCompany] = useState<CompanyProfile | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(step !== 'select-period');
+  const [checkFailed, setCheckFailed] = useState(false);
   const [downloading, setDownloading] = useState<'json' | 'csv' | 'pdf' | null>(null);
   const [error, setError] = useState('');
+  const [periodError, setPeriodError] = useState('');
+  // An export refused for the company GSTIN: shown with a link to fix it, not as a toast.
+  const [companyGstinError, setCompanyGstinError] = useState('');
+  const [missingHsnItems, setMissingHsnItems] = useState<MissingHsnExportItem[] | null>(null);
+  const [missingHsnHasOtherBlockingErrors, setMissingHsnHasOtherBlockingErrors] = useState(false);
+  const [showAllMissingHsn, setShowAllMissingHsn] = useState(false);
+  const [checkingMissingHsn, setCheckingMissingHsn] = useState(false);
   const [paper, setPaper, requestPaper] = usePaperChoice(true);
   const [success, setSuccess] = useState('');
   const requestId = useRef(0);
+  // The address a button just sent the page to: that check shows its toasts. Any other
+  // check (opening the page, Back, reload) is silent, because the owner has seen them.
+  const manualKey = useRef('');
+  const scrollToResults = useRef(false);
+  const resultsHeading = useRef<HTMLHeadingElement>(null);
 
   const activeCurrencyCode = company?.currency_code || 'INR';
+  const stepKey = `${step}|${period.fromDate}|${period.toDate}`;
+  const previousStepKey = useRef(stepKey);
 
   const reset = useCallback(() => {
     // Invalidate every pending result, error and finally handler together.
     requestId.current += 1;
-    setStep('select-period');
     setValidation(null);
     setSummary(null);
     setLoading(false);
+    setCheckFailed(false);
     setDownloading(null);
     setError('');
+    setCompanyGstinError('');
+    setMissingHsnItems(null);
+    setMissingHsnHasOtherBlockingErrors(false);
+    setShowAllMissingHsn(false);
+    setCheckingMissingHsn(false);
     setSuccess('');
   }, []);
 
@@ -64,42 +100,56 @@ export default function Gstr1FilingPage() {
 
   useEffect(() => {
     // Financial years can load after someone has already set the dates.
-    if (!periodEdited.current) {
-      setPeriod(defaultFilingPeriod(activeFY));
-      reset();
-    }
-  }, [activeFY, reset]);
+    if (!periodEdited.current) setDefaultPeriod(defaultFilingPeriod(activeFY));
+  }, [activeFY]);
 
   // A return is a statement about one period, so a validation pass or a summary
   // belongs to the period it was run for. Moving the dates has to discard both
   // rather than leave last period's figures on screen under this period's
-  // heading.
+  // heading. It also goes back to step 1, in place (no new history entry).
   function changePeriod(next: { fromDate: string; toDate: string }) {
     periodEdited.current = true;
-    setPeriod(next);
+    setPeriodError('');
+    setDefaultPeriod(next);
     reset();
+    setSearchParams(writeGstr1Params(next), { replace: true });
   }
 
-  async function handleValidate() {
+  function goToStep(next: Gstr1Step) {
+    if (!isUsableGstr1Period(period)) {
+      setPeriodError('Choose a From date on or before the To date.');
+      return;
+    }
+    setPeriodError('');
+    manualKey.current = `${next}|${period.fromDate}|${period.toDate}`;
+    setSearchParams(writeGstr1Params({ ...period, step: next }));
+  }
+
+  function goBack() {
+    reset();
+    setSearchParams(writeGstr1Params(period));
+  }
+
+  const runValidate = useCallback(async (from: string, to: string, quiet: boolean) => {
     const id = ++requestId.current;
     try {
       setLoading(true);
       setError('');
+      setCheckFailed(false);
+      setCompanyGstinError('');
       setSuccess('');
       setValidation(null);
       setSummary(null);
 
       const response = await api.get<Gstr1ValidationResult>(
         '/ledgers/tax-ledger/gstr1/validate',
-        { params: { from_date: period.fromDate, to_date: period.toDate } },
+        { params: { from_date: from, to_date: to } },
       );
       if (id !== requestId.current) return;
+      if (quiet) scrollToResults.current = true;
       setValidation(response.data);
-      // Always move to the results step so validation errors (or the all-clear)
-      // are rendered. Previously we only advanced on success, so an invalid
-      // result left the user on the period screen with nothing shown.
-      setStep('validate');
 
+      if (quiet) return;
       if (response.data.status === 'valid') {
         setSuccess('Validation passed. You can now view the filing summary.');
       } else {
@@ -112,23 +162,29 @@ export default function Gstr1FilingPage() {
       }
     } catch (err) {
       if (id === requestId.current) {
-        setError(getApiErrorMessage(err, 'Unable to validate GSTR-1 data'));
+        setCheckFailed(true);
+        if (!quiet) setError(getApiErrorMessage(err, 'Unable to validate GSTR-1 data'));
       }
     } finally {
-      if (id === requestId.current) setLoading(false);
+      if (id === requestId.current) {
+        setLoading(false);
+        manualKey.current = '';
+      }
     }
-  }
+  }, []);
 
-  async function handleSummary() {
+  const runSummary = useCallback(async (from: string, to: string) => {
     const id = ++requestId.current;
-    setStep('summary');
     try {
       setLoading(true);
       setError('');
+      setCompanyGstinError('');
       setSuccess('');
+      setValidation(null);
+      setSummary(null);
       const response = await api.get<Gstr1Summary>(
         '/ledgers/tax-ledger/gstr1/summary',
-        { params: { from_date: period.fromDate, to_date: period.toDate } },
+        { params: { from_date: from, to_date: to } },
       );
       if (id !== requestId.current) return;
       setSummary(response.data);
@@ -137,15 +193,53 @@ export default function Gstr1FilingPage() {
         setError(getApiErrorMessage(err, 'Unable to load GSTR-1 summary'));
       }
     } finally {
-      if (id === requestId.current) setLoading(false);
+      if (id === requestId.current) {
+        setLoading(false);
+        manualKey.current = '';
+      }
     }
-  }
+  }, []);
+
+  // The address decides what runs: arriving on step 2 or 3 (a button, Back, reload, a
+  // link) asks the server again, so the list is always current. Leaving for step 1
+  // drops whatever was loaded.
+  useEffect(() => {
+    if (previousStepKey.current !== stepKey) {
+      previousStepKey.current = stepKey;
+      setMissingHsnItems(null);
+      setMissingHsnHasOtherBlockingErrors(false);
+      setShowAllMissingHsn(false);
+      setCheckingMissingHsn(false);
+    }
+    const [nextStep, from, to] = stepKey.split('|');
+    if (nextStep === 'select-period') {
+      reset();
+      return;
+    }
+    const quiet = manualKey.current !== stepKey;
+    if (nextStep === 'validate') void runValidate(from, to, quiet);
+    else void runSummary(from, to);
+  }, [stepKey, reset, runValidate, runSummary]);
+
+  // After a check that started by itself, bring the results to the top: on a phone the
+  // date bar fills the first screen, so the owner would land with no list in view.
+  useEffect(() => {
+    if (validation && scrollToResults.current) {
+      scrollToResults.current = false;
+      resultsHeading.current?.scrollIntoView({ block: 'start' });
+    }
+  }, [validation]);
 
   async function handleDownload(format: 'json' | 'csv' | 'pdf') {
     const id = ++requestId.current;
+    setMissingHsnItems(null);
+    setMissingHsnHasOtherBlockingErrors(false);
+    setShowAllMissingHsn(false);
+    setCheckingMissingHsn(false);
     try {
       setDownloading(format);
       setError('');
+      setCompanyGstinError('');
       const response = await api.get(`/ledgers/tax-ledger/gstr1/export-${format}`, {
         params: { from_date: period.fromDate, to_date: period.toDate, paper: format === 'pdf' ? requestPaper : undefined },
         responseType: 'blob',
@@ -158,10 +252,79 @@ export default function Gstr1FilingPage() {
       link.click();
       window.URL.revokeObjectURL(url);
     } catch (err) {
-      const message = await getBlobErrorMessage(err, `Unable to download GSTR-1 ${format.toUpperCase()}`);
-      if (id === requestId.current) setError(message);
+      const details = await getApiErrorDetails(err, `Unable to download GSTR-1 ${format.toUpperCase()}`);
+      if (id !== requestId.current) return;
+
+      const shown = downloadErrorDisplay(details);
+      setCompanyGstinError(shown.companyGstin);
+      if (shown.companyGstin) {
+        setError('');
+        return;
+      }
+
+      if ((format === 'json' || format === 'csv') && getHttpStatusCode(err) === 400) {
+        try {
+          const validationResponse = await api.get<Gstr1ValidationResult>(
+            '/ledgers/tax-ledger/gstr1/validate',
+            { params: { from_date: period.fromDate, to_date: period.toDate } },
+          );
+          if (id !== requestId.current) return;
+          const panel = missingHsnExportPanelState(400, validationResponse.data.errors);
+          if (panel) {
+            setMissingHsnItems(panel.items);
+            setMissingHsnHasOtherBlockingErrors(panel.hasOtherBlockingErrors);
+            setShowAllMissingHsn(false);
+            setError(missingHsnExportToast(panel.items.length));
+            return;
+          }
+        } catch {
+          // If Validate is unavailable, preserve the original export refusal.
+        }
+        if (id !== requestId.current) return;
+      }
+
+      setMissingHsnItems(null);
+      setMissingHsnHasOtherBlockingErrors(false);
+      setShowAllMissingHsn(false);
+      setError(shown.toast);
     } finally {
       if (id === requestId.current) setDownloading(null);
+    }
+  }
+
+  async function handleCheckMissingHsn() {
+    const id = ++requestId.current;
+    try {
+      setCheckingMissingHsn(true);
+      setError('');
+      setSuccess('');
+      const response = await api.get<Gstr1ValidationResult>(
+        '/ledgers/tax-ledger/gstr1/validate',
+        { params: { from_date: period.fromDate, to_date: period.toDate } },
+      );
+      if (id !== requestId.current) return;
+
+      const groupedItems = groupMissingHsnExportItems(response.data.errors);
+      const otherBlockingErrors = hasOtherBlockingGstr1Errors(response.data.errors);
+      if (groupedItems.length > 0) {
+        setMissingHsnItems(groupedItems);
+        setMissingHsnHasOtherBlockingErrors(otherBlockingErrors);
+        setShowAllMissingHsn(false);
+        return;
+      }
+
+      setMissingHsnItems(null);
+      setMissingHsnHasOtherBlockingErrors(false);
+      setShowAllMissingHsn(false);
+      if (otherBlockingErrors) {
+        setError('HSN/SAC codes are done. Other problems still block the export. Press Back and run Validate.');
+      } else {
+        setSuccess('Every item has an HSN/SAC code. You can export now.');
+      }
+    } catch {
+      if (id === requestId.current) setError('Could not check. Try again.');
+    } finally {
+      if (id === requestId.current) setCheckingMissingHsn(false);
     }
   }
 
@@ -214,7 +377,7 @@ export default function Gstr1FilingPage() {
                 <button
                   type="button"
                   className="button button--primary button--small"
-                  onClick={() => { void handleValidate(); }}
+                  onClick={() => goToStep('validate')}
                   disabled={loading}
                 >
                   {loading ? 'Validating…' : 'Validate & proceed'}
@@ -222,7 +385,7 @@ export default function Gstr1FilingPage() {
                 <button
                   type="button"
                   className="button button--ghost button--small"
-                  onClick={() => { void handleSummary(); }}
+                  onClick={() => goToStep('summary')}
                   disabled={loading}
                 >
                   Skip validation
@@ -232,14 +395,14 @@ export default function Gstr1FilingPage() {
 
             {step === 'validate' ? (
               <>
-                <button type="button" className="button button--ghost button--small" onClick={reset}>
+                <button type="button" className="button button--ghost button--small" onClick={goBack}>
                   Back
                 </button>
                 {validation?.status === 'valid' ? (
                   <button
                     type="button"
                     className="button button--primary button--small"
-                    onClick={() => { void handleSummary(); }}
+                    onClick={() => goToStep('summary')}
                   >
                     View summary
                   </button>
@@ -247,7 +410,7 @@ export default function Gstr1FilingPage() {
                   <button
                     type="button"
                     className="button button--secondary button--small"
-                    onClick={() => { void handleValidate(); }}
+                    onClick={() => { void runValidate(period.fromDate, period.toDate, false); }}
                     disabled={loading}
                   >
                     {loading ? 'Re-checking…' : 'Re-run validation'}
@@ -258,7 +421,7 @@ export default function Gstr1FilingPage() {
 
             {step === 'summary' ? (
               <>
-                <button type="button" className="button button--ghost button--small" onClick={reset}>
+                <button type="button" className="button button--ghost button--small" onClick={goBack}>
                   Back
                 </button>
                 <PaperSizePicker value={paper} onChange={setPaper} reportOnly inline />
@@ -285,6 +448,8 @@ export default function Gstr1FilingPage() {
             className="input"
             type="date"
             value={period.fromDate}
+            aria-invalid={Boolean(periodError)}
+            aria-describedby={periodError ? 'gstr1-period-error' : undefined}
             onChange={(e) => changePeriod({ ...period, fromDate: e.target.value })}
           />
         </div>
@@ -295,10 +460,25 @@ export default function Gstr1FilingPage() {
             className="input"
             type="date"
             value={period.toDate}
+            aria-invalid={Boolean(periodError)}
+            aria-describedby={periodError ? 'gstr1-period-error' : undefined}
             onChange={(e) => changePeriod({ ...period, toDate: e.target.value })}
           />
         </div>
       </ScopeBar>
+
+      {periodError ? <p id="gstr1-period-error" className="form-error" role="alert">{periodError}</p> : null}
+      {companyGstinError ? <CompanyGstinCallout message={companyGstinError} /> : null}
+      {missingHsnItems ? (
+        <Gstr1MissingHsnPanel
+          items={missingHsnItems}
+          otherBlockingErrors={missingHsnHasOtherBlockingErrors}
+          showAll={showAllMissingHsn}
+          checking={checkingMissingHsn}
+          onToggleShowAll={() => setShowAllMissingHsn((current) => !current)}
+          onCheckAgain={() => { void handleCheckMissingHsn(); }}
+        />
+      ) : null}
 
       {step === 'select-period' ? (
         <section className="content-grid content-grid--single">
@@ -322,24 +502,36 @@ export default function Gstr1FilingPage() {
         </section>
       ) : null}
 
-      {step === 'validate' && validation ? (
+      {step === 'validate' ? (
         <section className="content-grid content-grid--single">
           <article className="panel stack">
             <div className="panel__header">
               <div>
                 <p className="eyebrow">Step 2</p>
-                <h2 className="nav-panel__title">Validation results</h2>
+                <h2 ref={resultsHeading} className="nav-panel__title gstr1-results-title">Validation results</h2>
               </div>
-              <span
-                className={`status-chip ${
-                  validation.status === 'valid' ? 'status-chip--success' : 'status-chip--error'
-                }`}
-              >
-                {validation.status === 'valid' ? '✓ Valid' : '✕ Invalid'}
-              </span>
+              {validation ? (
+                <span
+                  className={`status-chip ${
+                    validation.status === 'valid' ? 'status-chip--success' : 'status-chip--error'
+                  }`}
+                >
+                  {validation.status === 'valid' ? '✓ Valid' : '✕ Invalid'}
+                </span>
+              ) : null}
             </div>
 
-            <Gstr1ValidationIssues errors={validation.errors} />
+            {validation ? (
+              <Gstr1ValidationIssues errors={validation.errors} />
+            ) : checkFailed ? (
+              <p className="form-error" role="alert">
+                Could not check your bills. Press Re-run validation to try again.
+              </p>
+            ) : (
+              <div className="empty-state" role="status">
+                Checking your bills for {formatDate(period.fromDate)} to {formatDate(period.toDate)}…
+              </div>
+            )}
           </article>
         </section>
       ) : null}
@@ -363,41 +555,94 @@ export default function Gstr1FilingPage() {
    Validation results
    ──────────────────────────────────────────────────────────────────────── */
 
+/** A company GSTIN problem, with the way to fix it: the same for Validate and for the exports. */
+export function CompanyGstinCallout({ message }: { message: string }) {
+  return (
+    <div className="form-error" role="alert">
+      <div>{message}</div>
+      <Link to={COMPANY_GSTIN_PATH} className="link-button link-button--tap">
+        Open company settings →
+      </Link>
+    </div>
+  );
+}
+
+export function partitionGstr1Issues(errors: Gstr1ValidationError[]) {
+  const companyIssue = errors.find((issue) => issue.field === 'Company GSTIN' && !issue.invoice_number);
+  const rest = errors.filter((issue) => issue !== companyIssue);
+  const noGstinIssues: Gstr1ValidationError[] = [];
+  const errorProblems: Gstr1ValidationError[] = [];
+  const warningProblems: Gstr1ValidationError[] = [];
+
+  for (const issue of rest) {
+    if (issue.severity === 'warning' && issue.field === 'GSTIN') {
+      noGstinIssues.push(issue);
+    } else if (issue.severity === 'error') {
+      errorProblems.push(issue);
+    } else {
+      warningProblems.push(issue);
+    }
+  }
+
+  noGstinIssues.sort((a, b) =>
+    a.invoice_number.localeCompare(b.invoice_number, undefined, { numeric: true }),
+  );
+  return {
+    companyIssue,
+    problems: [...errorProblems, ...warningProblems],
+    errorCount: errorProblems.length,
+    warningCount: warningProblems.length,
+    noGstinIssues,
+  };
+}
+
+function SeverityChip({ severity }: { severity: Gstr1ValidationError['severity'] }) {
+  const isError = severity === 'error';
+  return (
+    <span className={`status-chip ${isError ? 'status-chip--error' : 'status-chip--attention'}`}>
+      {isError ? 'Error' : 'Warning'}
+    </span>
+  );
+}
+
 /** The issues a validation pass found. A missing or invalid company GSTIN is
  *  about no one invoice, and the user fixes it in company settings, so it
  *  shows above the table with a link there (#1103) instead of as a table row
  *  whose "Settings" is plain text and, on a phone, cut off. */
 export function Gstr1ValidationIssues({ errors }: { errors: Gstr1ValidationError[] }) {
-  const companyIssue = errors.find((issue) => issue.field === 'Company GSTIN' && !issue.invoice_number);
-  const invoiceIssues = errors.filter((issue) => issue !== companyIssue);
+  const narrow = useMediaQuery(NARROW_QUERY);
+  const [showNoGstinBills, setShowNoGstinBills] = useState(false);
+  const { companyIssue, problems, errorCount, warningCount, noGstinIssues } = partitionGstr1Issues(errors);
+  const hasAny = Boolean(companyIssue) || problems.length > 0 || noGstinIssues.length > 0;
+
+  if (!hasAny) {
+    return <div className="empty-state">No issues found — this period is ready for filing.</div>;
+  }
 
   return (
     <>
-      {companyIssue ? (
-        <div className="form-error" role="alert">
-          <div>{companyIssue.message}</div>
-          <Link to={COMPANY_GSTIN_PATH} className="link-button link-button--tap">
-            Open company settings →
-          </Link>
-        </div>
-      ) : null}
-      {invoiceIssues.length > 0 ? (
-        <div className="table-wrap" style={{ maxHeight: 480, overflow: 'auto' }}>
-          <table className="invoice-feed-table">
-            <caption className="sr-only">GSTR-1 validation errors</caption>
-            <thead>
-              <tr>
-                <th scope="col">Invoice #</th>
-                <th scope="col">Field</th>
-                <th scope="col">Issue</th>
-                <th scope="col">Severity</th>
-              </tr>
-            </thead>
-            <tbody>
-              {invoiceIssues.map((err, i) => (
-                <tr key={i}>
-                  <td className="text-xs">
-                    {/* A period problem is about no one document. */}
+      {companyIssue ? <CompanyGstinCallout message={companyIssue.message} /> : null}
+
+      {problems.length > 0 ? (
+        <>
+          <div className="gstr1-validation-summary">
+            {errorCount > 0 ? (
+              <span className="status-chip status-chip--error">
+                {errorCount === 1 ? '1 error to fix' : `${errorCount} errors to fix`}
+              </span>
+            ) : null}
+            {warningCount > 0 ? (
+              <span className="status-chip status-chip--attention">
+                {warningCount === 1 ? '1 warning to check' : `${warningCount} warnings to check`}
+              </span>
+            ) : null}
+          </div>
+
+          {narrow ? (
+            <div className="sales-person-cards">
+              {problems.map((err, i) => (
+                <div key={i} className="sales-person-card">
+                  <div className="sales-person-card__top">
                     {err.invoice_number ? (
                       <Link
                         className="button button--ghost button--small"
@@ -405,29 +650,96 @@ export function Gstr1ValidationIssues({ errors }: { errors: Gstr1ValidationError
                       >
                         {err.invoice_number}
                       </Link>
-                    ) : '—'}
-                  </td>
-                  <td className="text-xs">{err.field}</td>
-                  <td className="text-xs">{err.message}</td>
-                  <td>
-                    <span
-                      className={`invoice-type-badge ${
-                        err.severity === 'error'
-                          ? 'invoice-type-badge--purchase'
-                          : 'invoice-type-badge--sales'
-                      }`}
-                    >
-                      {err.severity}
-                    </span>
-                  </td>
-                </tr>
+                    ) : (
+                      <strong className="sales-person-card__name">{err.field}</strong>
+                    )}
+                    <SeverityChip severity={err.severity} />
+                  </div>
+                  {err.invoice_number ? <span className="table-subtext">{err.field}</span> : null}
+                  <p className="gstr1-issue-card__message">{err.message}</p>
+                </div>
               ))}
-            </tbody>
-          </table>
+            </div>
+          ) : (
+            <div className="table-wrap">
+              <table className="invoice-feed-table">
+                <caption className="sr-only">GSTR-1 validation errors</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Invoice #</th>
+                    <th scope="col">Field</th>
+                    <th scope="col">Issue</th>
+                    <th scope="col">Severity</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {problems.map((err, i) => (
+                    <tr key={i}>
+                      <td className="text-xs">
+                        {/* A period problem is about no one document. */}
+                        {err.invoice_number ? (
+                          <Link
+                            className="button button--ghost button--small"
+                            to={`/invoices-view?search=${encodeURIComponent(err.invoice_number)}`}
+                          >
+                            {err.invoice_number}
+                          </Link>
+                        ) : '—'}
+                      </td>
+                      <td className="text-xs">{err.field}</td>
+                      <td className="text-xs">{err.message}</td>
+                      <td>
+                        <SeverityChip severity={err.severity} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      ) : !companyIssue && noGstinIssues.length > 0 ? (
+        <p className="table-subtext">No problems to fix.</p>
+      ) : null}
+
+      {noGstinIssues.length > 0 ? (
+        <div className="sales-person-card sales-person-card--total gstr1-no-gstin-box">
+          <div className="gstr1-no-gstin-box__header">
+            <div className="gstr1-no-gstin-box__copy">
+              <strong>
+                {noGstinIssues.length === 1
+                  ? '1 bill has no customer GSTIN.'
+                  : `${noGstinIssues.length} bills have no customer GSTIN.`}
+              </strong>
+              <span className="table-subtext">
+                They are filed as B2C sales. That is fine for walk-in customers.
+              </span>
+            </div>
+            <button
+              type="button"
+              className="button button--ghost button--small"
+              aria-expanded={showNoGstinBills}
+              aria-controls="gstr1-no-gstin-bills"
+              onClick={() => setShowNoGstinBills((open) => !open)}
+            >
+              {showNoGstinBills ? 'Hide bills' : 'Show bills'}
+            </button>
+          </div>
+          {showNoGstinBills ? (
+            <div id="gstr1-no-gstin-bills" className="gstr1-no-gstin-box__bills">
+              {noGstinIssues.map((issue, i) => (
+                <Link
+                  key={`${issue.invoice_number}-${i}`}
+                  className="button button--ghost button--small"
+                  to={`/invoices-view?search=${encodeURIComponent(issue.invoice_number)}`}
+                >
+                  {issue.invoice_number}
+                </Link>
+              ))}
+            </div>
+          ) : null}
         </div>
-      ) : companyIssue ? null : (
-        <div className="empty-state">No issues found — this period is ready for filing.</div>
-      )}
+      ) : null}
     </>
   );
 }

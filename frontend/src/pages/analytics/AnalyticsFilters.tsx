@@ -18,6 +18,8 @@ type Props = {
   showVoucherType?: boolean;
   /** "Party" where the ledger can be a supplier as well as a customer. */
   ledgerLabel?: string;
+  /** Shown under the filters, with both date boxes marked invalid, when From is after To. */
+  rangeError?: string | null;
 };
 
 export default function AnalyticsFilters({
@@ -28,6 +30,7 @@ export default function AnalyticsFilters({
   showProductFilter = false,
   showVoucherType = true,
   ledgerLabel = 'Customer',
+  rangeError = null,
 }: Props) {
   const { fyList } = useFY();
 
@@ -80,6 +83,8 @@ export default function AnalyticsFilters({
           type="date"
           value={filters.fromDate ?? ''}
           onChange={(event) => setDate('fromDate', event.target.value)}
+          aria-invalid={rangeError ? true : undefined}
+          aria-describedby={rangeError ? 'analytics-range-error' : undefined}
         />
       </label>
 
@@ -90,6 +95,8 @@ export default function AnalyticsFilters({
           type="date"
           value={filters.toDate ?? ''}
           onChange={(event) => setDate('toDate', event.target.value)}
+          aria-invalid={rangeError ? true : undefined}
+          aria-describedby={rangeError ? 'analytics-range-error' : undefined}
         />
       </label>
 
@@ -147,6 +154,12 @@ export default function AnalyticsFilters({
           Reset
         </button>
       </div>
+
+      {rangeError && (
+        <p id="analytics-range-error" className="field-error field-error--block analytics-filters__error" role="alert">
+          {rangeError}
+        </p>
+      )}
     </div>
   );
 }

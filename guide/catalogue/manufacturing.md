@@ -11,7 +11,7 @@ Only admins and managers can change a BOM or record production.
 ## Set up a bill of materials
 
 1. In **Products & Stock**, open the product's settings and tick **This product is manufactured in-house**. It then shows a **Made in-house** tag.
-2. Click the **Bill of materials** icon on its row.
+2. Open **⋯** on its row and choose **Bill of materials**.
 3. Choose a **Component product**, enter the **Quantity required** to make **one** unit, and click **Add component**.
 4. Repeat for each component.
 

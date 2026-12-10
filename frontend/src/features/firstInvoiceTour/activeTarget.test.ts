@@ -45,7 +45,7 @@ describe('data-tour-active', () => {
 describe('walkthrough card buttons', () => {
   const css = readFileSync(new URL('../../styles.css', import.meta.url), 'utf8');
 
-  test('Exit walkthrough, Back to the invoice and Finish use the 44px button class', async () => {
+  test('Exit walkthrough, Finish your first bill and Finish use the 44px button class', async () => {
     const { CoachCard, PausedStripView } = await import('../../components/FirstInvoiceTourCoach');
     const html =
       renderToStaticMarkup(createElement(CoachCard, { step: 1, title: 't', body: 'b', onExit: () => {}, onFinish: () => {} })) +

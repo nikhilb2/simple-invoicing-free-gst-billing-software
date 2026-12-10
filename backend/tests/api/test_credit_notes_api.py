@@ -19,6 +19,7 @@ from src.models.credit_note import CreditNote
 from src.models.invoice import InvoiceItem
 from src.models.user import User, UserRole
 from src.services.gst_tax_service import india_today
+from src.models.inventory import Inventory
 from tests.api.legacy_discount import create_invoice_after_gst
 from tests.api.test_product_performance import _create_ledger, _create_product
 
@@ -958,8 +959,47 @@ def test_cancelling_an_invoice_with_an_active_credit_note_is_refused(client, db_
 
     response = client.delete(f"/api/invoices/{invoice['id']}")
     assert response.status_code == 400, response.text
-    assert "credit notes against it" in response.text
+    detail = response.json()["detail"]
+    assert detail["code"] == "invoice_cancel_blocked"
+    assert "credit notes against it" in detail["message"]
+    assert detail["payments"] == []
+    assert detail["credit_notes"] == [{"id": note["id"], "number": note["credit_note_number"]}]
     assert _stock(db_session, product_id) == 94
+
+    # Also allocating a receipt to the same invoice returns BOTH blockers in one answer (#1542).
+    receipt = client.post(
+        "/api/payments/",
+        json={
+            "ledger_id": invoice["ledger_id"],
+            "voucher_type": "receipt",
+            "amount": 100,
+            "date": "2026-05-20T10:00:00",
+            "invoice_allocations": [{"invoice_id": invoice["id"], "allocated_amount": 100}],
+        },
+    )
+    assert receipt.status_code == 200, receipt.text
+    receipt_data = receipt.json()
+    both_resp = client.delete(f"/api/invoices/{invoice['id']}")
+    assert both_resp.status_code == 400, both_resp.text
+    both_detail = both_resp.json()["detail"]
+    assert both_detail["code"] == "invoice_cancel_blocked"
+    assert "credit notes against it" in both_detail["message"]
+    assert both_detail["credit_notes"] == [{"id": note["id"], "number": note["credit_note_number"]}]
+    assert both_detail["payments"] == [{
+        "id": receipt_data["id"],
+        "number": receipt_data["payment_number"],
+        "kind": "receipt",
+        "ledger_id": invoice["ledger_id"],
+    }]
+    assert client.put(
+        f"/api/payments/{receipt_data['id']}",
+        json={
+            "voucher_type": "receipt",
+            "amount": 100,
+            "date": "2026-05-20T10:00:00",
+            "invoice_allocations": [],
+        },
+    ).status_code == 200
 
     # Once the note is cancelled, the invoice cancels and stock is whole.
     response = client.post(f"/api/credit-notes/{note['id']}/cancel")
@@ -1047,6 +1087,36 @@ def test_a_cancelled_credit_note_is_kept_and_no_longer_counts(client, db_session
     assert _stock(db_session, product_id) == 100
 
 
+@pytest.mark.parametrize("place_of_supply", ["29", "27"])
+def test_final_return_after_middle_credit_note_cancellation(client, gst_seller, place_of_supply):
+    invoice = _sale(
+        client,
+        {"quantity": 3, "unit_price": "33.33", "gst_rate": 18},
+        place_of_supply=place_of_supply,
+        apply_round_off=True,
+    )
+    assert invoice["total_amount"] == 118
+
+    def return_one():
+        response = _note(client, invoice, quantity=1)
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    first, middle, last = [return_one() for _ in range(3)]
+    cancelled = client.post(f"/api/credit-notes/{middle['id']}/cancel")
+    assert cancelled.status_code == 200, cancelled.text
+    replacement = return_one()
+
+    active = (first, last, replacement)
+    assert replacement["total_amount"] == middle["total_amount"] == 39.34
+    assert sum(n["taxable_amount"] for n in active) == pytest.approx(
+        invoice["taxable_amount"] + invoice["round_off_amount"]
+    )
+    for field in ("cgst_amount", "sgst_amount", "igst_amount", "total_amount"):
+        assert sum(n[field] for n in active) == pytest.approx(invoice[field]), field
+    assert client.get(f"/api/invoices/{invoice['id']}").json()["credit_status"] == "fully_credited"
+
+
 def test_a_ledger_or_product_left_with_only_a_cancelled_note_cannot_be_deleted(client, db_session):
     """Editing the invoice to another party and product after cancelling its
     note leaves the note on the old ones. Deleting them is refused, not a 500."""
@@ -1068,7 +1138,7 @@ def test_a_ledger_or_product_left_with_only_a_cancelled_note_cannot_be_deleted(c
 
     response = client.delete(f"/api/products/{product_id}")
     assert response.status_code == 400, response.text
-    assert "credit notes" in response.text
+    assert "1 credit note (cancelled)" in response.text
 
 
 def test_date_to_at_the_end_of_the_supported_range_does_not_overflow(client, seeded):
@@ -1201,3 +1271,198 @@ def test_a_supplier_return_short_of_stock_names_the_note_and_the_item(client, db
     assert " #" not in detail
     db_session.expire_all()
     assert db_session.query(CreditNote).count() == 0
+
+
+# ── A supplier return of the same item on two lines (#1368) ────────────────────
+
+
+def test_a_two_line_supplier_return_is_judged_as_one_return(client, db_session):
+    """The same product on two purchase lines is one return of the whole
+    quantity, not two returns judged one after the other: the second line used
+    to be checked against the stock left after the first one was already
+    deducted, so it named the wrong quantity and the wrong stock."""
+    product_id = _create_product(client, f"SKU-{uuid4().hex[:8]}", "Widget", stock=4)
+    ledger_id = _create_ledger(client, f"Supplier {uuid4().hex[:8]}")
+
+    response = client.post("/api/invoices/", json={
+        "ledger_id": ledger_id,
+        "voucher_type": "purchase",
+        "items": [
+            {"product_id": product_id, "quantity": 3, "unit_price": 100},
+            {"product_id": product_id, "quantity": 2, "unit_price": 100},
+        ],
+    })
+    assert response.status_code == 200, response.text
+    bill = response.json()
+    # The purchase brought 5 in on top of the 4 in stock.
+    assert _stock(db_session, product_id) == 9
+    # Take 5 back out, so the bill's 5 are exactly what is left.
+    db = db_session
+    inventory = db.query(Inventory).filter(Inventory.product_id == product_id).one()
+    inventory.quantity = 4
+    db.commit()
+
+    response = client.post("/api/credit-notes/", json={
+        "ledger_id": ledger_id,
+        "invoice_ids": [bill["id"]],
+        "credit_note_type": "return",
+        "direction": "inward",
+        "supplier_credit_note_number": "SUP/CN/78",
+        "supplier_credit_note_date": india_today().isoformat(),
+        "items": [
+            {
+                "invoice_id": bill["id"],
+                "invoice_item_id": bill["items"][0]["id"],
+                "quantity": 3,
+            },
+            {
+                "invoice_id": bill["id"],
+                "invoice_item_id": bill["items"][1]["id"],
+                "quantity": 2,
+            },
+        ],
+    })
+
+    assert response.status_code == 400, response.text
+    detail = response.json()["detail"]
+    # The whole return and the real stock: 5 against 4, not 2 against 1.
+    assert detail.startswith("Can't return 5 Widget on credit note ")
+    assert detail.endswith("stock is only 4.")
+    assert "stock is only 1" not in detail
+    db_session.expire_all()
+    assert db_session.query(CreditNote).count() == 0
+
+
+def test_a_two_line_supplier_return_of_the_whole_stock_succeeds(client, db_session):
+    """The other side of the same judgement: with 5 on hand, returning the same
+    item 3 + 2 is one return of 5, so it succeeds once — one credit note saved,
+    both lines on it, and the stock emptied to 0."""
+    product_id = _create_product(client, f"SKU-{uuid4().hex[:8]}", "Widget", stock=0)
+    ledger_id = _create_ledger(client, f"Supplier {uuid4().hex[:8]}")
+
+    response = client.post("/api/invoices/", json={
+        "ledger_id": ledger_id,
+        "voucher_type": "purchase",
+        "items": [
+            {"product_id": product_id, "quantity": 3, "unit_price": 100},
+            {"product_id": product_id, "quantity": 2, "unit_price": 100},
+        ],
+    })
+    assert response.status_code == 200, response.text
+    bill = response.json()
+    # The purchase brought exactly the 5 that are on hand.
+    assert _stock(db_session, product_id) == 5
+
+    response = client.post("/api/credit-notes/", json={
+        "ledger_id": ledger_id,
+        "invoice_ids": [bill["id"]],
+        "credit_note_type": "return",
+        "direction": "inward",
+        "supplier_credit_note_number": "SUP/CN/79",
+        "supplier_credit_note_date": india_today().isoformat(),
+        "items": [
+            {
+                "invoice_id": bill["id"],
+                "invoice_item_id": bill["items"][0]["id"],
+                "quantity": 3,
+            },
+            {
+                "invoice_id": bill["id"],
+                "invoice_item_id": bill["items"][1]["id"],
+                "quantity": 2,
+            },
+        ],
+    })
+
+    # The create endpoint answers 201 Created, like every other note.
+    assert response.status_code == 201, response.text
+    db_session.expire_all()
+    notes = db_session.query(CreditNote).all()
+    assert len(notes) == 1
+    assert [item.quantity for item in notes[0].items] == [3, 2]
+    assert _stock(db_session, product_id) == 0
+
+
+# ── What already came back on each line (#1600) ───────────────────────────────
+
+
+def _fan_sale(client, quantity):
+    product = _create_product(client, f"SKU-{uuid4().hex[:8]}", "Table fan")
+    return _sale(client, {"quantity": quantity, "unit_price": 500, "gst_rate": 18}, product_id=product)
+
+
+def _returned(client, invoice):
+    """returned_quantity of the bill's line, read from the single bill and from the list."""
+    single = client.get(f"/api/invoices/{invoice['id']}").json()["items"][0]["returned_quantity"]
+    listed = client.get("/api/invoices/", params={"ledger_id": invoice["ledger_id"], "page_size": 500}).json()
+    [row] = [row for row in listed["items"] if row["id"] == invoice["id"]]
+    assert row["items"][0]["returned_quantity"] == single
+    return single
+
+
+def test_each_line_says_how_many_came_back(client, gst_seller):
+    invoice = _fan_sale(client, 3)
+    assert invoice["items"][0]["returned_quantity"] == 0
+    assert _returned(client, invoice) == 0
+
+    first = _note(client, invoice, quantity=1)
+    assert first.status_code == 201, first.text
+    assert _returned(client, invoice) == 1
+
+    # A discount note lowers the value, the goods stay with the customer.
+    assert _note(client, invoice, note_type="discount", discount_amount_inclusive="100").status_code == 201
+    assert _returned(client, invoice) == 1
+
+    assert _note(client, invoice, quantity=2).status_code == 201
+    assert _returned(client, invoice) == 3
+
+    # A cancelled note gives its units back.
+    assert client.post(f"/api/credit-notes/{first.json()['id']}/cancel").status_code == 200
+    assert _returned(client, invoice) == 2
+
+
+def test_a_discount_covering_the_whole_bill_returns_no_goods(client, gst_seller):
+    invoice = _fan_sale(client, 2)
+    discount = _note(client, invoice, note_type="discount", discount_amount_inclusive=str(invoice["total_amount"]))
+    assert discount.status_code == 201, discount.text
+
+    assert _credit_status(client, invoice) == "fully_credited"
+    assert _returned(client, invoice) == 0
+
+
+def test_returning_more_than_is_left_names_the_item_and_the_bill(client, gst_seller):
+    invoice = _fan_sale(client, 2)
+    assert _note(client, invoice, quantity=2).status_code == 201
+
+    response = _note(client, invoice, quantity=1)
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == (
+        f"Only 0 Table fan left to return on {invoice['invoice_number']} (2 sold, 2 already returned)."
+    )
+
+
+def test_asking_for_more_than_was_sold_names_the_item_and_the_bill(client, gst_seller):
+    invoice = _fan_sale(client, 2)
+
+    response = _note(client, invoice, quantity=3)
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == (
+        f"Only 2 Table fan left to return on {invoice['invoice_number']} (2 sold, 0 already returned)."
+    )
+    assert "item " not in response.json()["detail"]
+
+
+def test_a_partly_returned_line_counts_what_already_came_back(client, gst_seller):
+    invoice = _fan_sale(client, 3)
+    assert _note(client, invoice, quantity=1).status_code == 201
+
+    # Over what was sold (the single-line check) and over what is left (the total check).
+    over_sold = _note(client, invoice, quantity=4)
+    over_left = _note(client, invoice, quantity=3)
+
+    expected = f"Only 2 Table fan left to return on {invoice['invoice_number']} (3 sold, 1 already returned)."
+    assert (over_sold.status_code, over_sold.json()["detail"]) == (400, expected)
+    assert (over_left.status_code, over_left.json()["detail"]) == (400, expected)
+    assert _note(client, invoice, quantity=2).status_code == 201

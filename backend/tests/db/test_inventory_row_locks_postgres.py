@@ -10,6 +10,9 @@ have waited, and must add to the quantity it finds after the wait. Skipped when
 DATABASE_URL is not Postgres.
 """
 
+from concurrent.futures import ThreadPoolExecutor
+import threading
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
@@ -108,3 +111,75 @@ def test_two_target_sets_at_once_leave_the_stock_at_the_number(app_db, tenant):
 
     assert [r.status_code for r in responses] == [200, 200], [r.text[:200] for r in responses]
     assert _stock(app_db, product) == TARGET
+
+
+# Issue #1453: a product created with maintain_inventory=False has no inventory row
+# even after inventory tracking is turned on without setting initial stock.
+CREATE_ROW = (
+    "INSERT INTO inventory (company_id, product_id, quantity) "
+    "SELECT company_id, id, 0 FROM products WHERE id = :id"
+)
+
+
+def _inventory_row_count(db, product_id: int) -> int:
+    with db.owner_engine.connect() as conn:
+        return conn.execute(
+            text("SELECT count(*) FROM inventory WHERE product_id = :p"), {"p": product_id}
+        ).scalar_one()
+
+
+def _product_without_inventory(client, db, sku: str) -> int:
+    created = client.post("/api/products/", json={
+        "sku": sku,
+        "name": f"Product {sku}",
+        "price": 100,
+        "gst_rate": 18,
+        "maintain_inventory": False,
+    })
+    assert created.status_code == 200, created.text
+    product_id = created.json()["id"]
+    activated = client.put(f"/api/products/{product_id}/with-inventory", json={"status": "active"})
+    assert activated.status_code == 200, activated.text
+    assert _inventory_row_count(db, product_id) == 0
+    return product_id
+
+
+def test_first_adjustment_survives_a_concurrent_first_insert(app_db, tenant):
+    product_id = _product_without_inventory(tenant["client"], app_db, "DET-1")
+
+    [response] = _pile_up_behind_a_lock(
+        app_db,
+        CREATE_ROW,
+        product_id,
+        [_call("POST", "/api/inventory/adjust", json={"product_id": product_id, "quantity": 5})],
+    )
+
+    assert response.status_code == 200, response.text
+    assert _stock(app_db, product_id) == 5
+
+
+def test_two_first_adjustments_at_once_both_land(app_db, tenant):
+    product_id = _product_without_inventory(tenant["client"], app_db, "RACE-1")
+    ready = threading.Barrier(2)
+
+    def adjust():
+        thread_client = TestClient(app)
+        ready.wait(timeout=10)
+        return thread_client.post("/api/inventory/adjust", json={"product_id": product_id, "quantity": 5})
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = [future.result(timeout=30) for future in [pool.submit(adjust), pool.submit(adjust)]]
+
+    assert [r.status_code for r in responses] == [200, 200], [r.text[:200] for r in responses]
+    assert _stock(app_db, product_id) == 10
+
+
+def test_failed_first_adjustment_leaves_no_inventory_row(app_db, tenant):
+    product_id = _product_without_inventory(tenant["client"], app_db, "FAIL-1")
+
+    response = tenant["client"].post(
+        "/api/inventory/adjust", json={"product_id": product_id, "quantity": -1}
+    )
+
+    assert response.status_code == 400, response.text
+    assert _inventory_row_count(app_db, product_id) == 0

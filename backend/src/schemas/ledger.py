@@ -305,6 +305,12 @@ class TaxLedgerOut(BaseModel):
     liability: TaxLiability = TaxLiability()
     fy_label: str | None = None
     financial_year_id: int | None = None
+    # Set only when the caller asked for a page of entries; totals and liability
+    # still cover every entry.
+    page: int | None = None
+    page_size: int | None = None
+    total: int | None = None
+    total_pages: int | None = None
 
 
 # ── GSTR-1 Schemas ────────────────────────────────────────────────────────
@@ -315,6 +321,12 @@ class Gstr1ValidationError(BaseModel):
     field: str
     message: str
     severity: str = "error"  # "error" | "warning"
+    # Machine-readable identity for grouping missing-HSN export issues (#1592).
+    product_id: int | None = None
+    item_name: str | None = None
+    code: str | None = None
+    # Active credit notes against the bill on a missing-HSN row (#1670).
+    credit_note_numbers: list[str] | None = None
 
 
 class Gstr1ValidationResult(BaseModel):

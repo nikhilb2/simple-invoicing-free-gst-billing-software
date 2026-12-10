@@ -11,6 +11,8 @@
 import { ReactNode, isValidElement } from 'react';
 
 interface EmptyStateProps {
+  /** Optional heading above the message */
+  title?: string;
   /** The descriptive message to show the user */
   message: string;
   /** Optional button config or custom React node to encourage user action */
@@ -25,7 +27,7 @@ interface EmptyStateProps {
  * It uses the existing `.empty-state` CSS class defined in styles.css
  * to maintain visual consistency with the rest of the application.
  */
-export default function EmptyState({ message, action }: EmptyStateProps) {
+export default function EmptyState({ title, message, action }: EmptyStateProps) {
   const renderAction = () => {
     if (!action) return null;
 
@@ -47,6 +49,7 @@ export default function EmptyState({ message, action }: EmptyStateProps) {
 
   return (
     <div className="empty-state">
+      {title ? <h3 className="empty-state__title">{title}</h3> : null}
       <p>{message}</p>
       {/* If an action is provided, we display it centered below the text */}
       {action && (

@@ -18,18 +18,29 @@ export const GST_ZERO_NOTE =
   'You are charging no GST on this product. Choose 0% only for items that are exempt or nil-rated; otherwise pick the rate that applies.';
 
 const HSN_PATTERN = /^(?:\d{4}|\d{6}|\d{8})$/;
+const HSN_ALL_ZERO_PATTERN = /^0+$/;
 
 export const HSN_ERROR = 'HSN/SAC code must be 4, 6 or 8 digits, numbers only. Leave it blank if you do not know it yet.';
+
+/** An all-zero code (0000, 000000, 00000000) passes the length check but is never a real HSN/SAC code (#1525). */
+export const HSN_ALL_ZEROS_ERROR = "An HSN code can't be all zeros. Check your supplier's bill, or save without it and add it later.";
 
 /** What is wrong with an HSN/SAC code, in the owner's words, or '' when it is fine or blank. */
 export function hsnProblem(value: string): string {
   const code = value.trim();
-  return code === '' || HSN_PATTERN.test(code) ? '' : HSN_ERROR;
+  if (code === '') return '';
+  if (HSN_ALL_ZERO_PATTERN.test(code)) return HSN_ALL_ZEROS_ERROR;
+  return HSN_PATTERN.test(code) ? '' : HSN_ERROR;
 }
 
 /** The HSN complaint is about the field being typed in, so editing it withdraws the complaint; other errors stay. */
 export function errorAfterHsnEdit(error: string): string {
-  return error === HSN_ERROR ? '' : error;
+  return error === HSN_ERROR || error === HSN_ALL_ZEROS_ERROR ? '' : error;
+}
+
+/** True for a code made only of zeros after trimming spaces: it has the right length but is never a real code. */
+export function isAllZeroHsn(value: string): boolean {
+  return HSN_ALL_ZERO_PATTERN.test(value.trim());
 }
 
 /** Said under the HSN/SAC field of the quick-add sheet (#1440), with a way out: save without the code. */
@@ -41,7 +52,9 @@ export const HSN_SKIP_LABEL = 'Save without HSN code';
  * it, and only while the code is still wrong. Typing in the field withdraws it.
  */
 export function shownHsnError(refused: boolean, value: string): string {
-  return refused && hsnProblem(value) ? HSN_FIELD_ERROR : '';
+  if (!refused) return '';
+  if (isAllZeroHsn(value)) return HSN_ALL_ZEROS_ERROR;
+  return hsnProblem(value) ? HSN_FIELD_ERROR : '';
 }
 
 /**
@@ -92,7 +105,21 @@ export function asksCurrentStock(countedAtOpen: boolean, maintainInventory: bool
 }
 
 export const CURRENT_STOCK_NEGATIVE = 'Enter 0 or more.';
+export const STOCK_NUMBER_REQUIRED = 'Enter a number, like 25.';
 export const CURRENT_STOCK_HELPER = "We'll start counting from this number. Sales will reduce it.";
+
+/**
+ * Reports an unparseable value in a numeric stock box (e.g. `1e`, `-`, `.`,
+ * `e5`, where the browser keeps the characters on screen, yields `""` as
+ * `value`, and sets `validity.badInput = true`). Empty boxes and valid numbers
+ * (including `1e2` = 100) return `''`.
+ */
+export function stockTypedProblem(value: string, badInput = false): string {
+  if (badInput) return STOCK_NUMBER_REQUIRED;
+  const text = value.trim();
+  if (text !== '' && !Number.isFinite(Number(text))) return STOCK_NUMBER_REQUIRED;
+  return '';
+}
 export const CURRENT_STOCK_ZERO_WARNING = 'With 0 in stock, bills for this item will be refused until you add stock.';
 export const CURRENT_STOCK_NOTE = 'Opening stock when counting was turned on';
 export const CURRENT_STOCK_FAILED = 'Stock counting is on, but we could not save the quantity. Try Save again.';

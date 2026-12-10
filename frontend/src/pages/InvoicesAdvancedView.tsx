@@ -17,12 +17,20 @@ import type { Product } from '../types/api';
 import { useInvoiceFeedViewStore } from '../store/useInvoiceFeedViewStore';
 import { useInvoiceModalStore } from '../store/useInvoiceModalStore';
 import { useInvoiceCancelStore } from '../store/useInvoiceCancelStore';
-import { exportInvoicesCsv, fetchCompanyProfile, fetchInvoicePage, fetchProducts } from '../features/invoices/api';
+import { fetchCompanyProfile, fetchInvoicePage, fetchProducts } from '../features/invoices/api';
 import { invoiceQueryKeys } from '../features/invoices/queryKeys';
+import { fetchSalesPersons, salesPersonQueryKeys } from '../features/salesPersons/api';
+import { removedSalesPersonIds } from '../features/salesPersons/salesPersons';
 import EmptyState from '../components/EmptyState';
 import PageSizeSelect, { readStoredPageSize, storePageSize } from '../components/PageSizeSelect';
 import { numericParam, textParam } from '../utils/deepLink';
 import { invoiceFeedSummaryLine, isInvoiceFeedFiltered } from '../utils/invoiceFeedSummary';
+import ExportBillsDialog from '../components/ExportBillsDialog';
+import { quickRange, type QuickRangePreset } from '../utils/exportPeriod';
+import FirstBillEmptyState from '../components/FirstBillEmptyState';
+import { useCompanyHasInvoice } from '../features/firstInvoiceTour/useCompanyHasInvoice';
+import { FEED_EMPTY_NO_INVOICES } from '../utils/salesEmptyMessages';
+import { isFirstRun } from '../utils/getStarted';
 
 type Breakdown = {
   credit: number;
@@ -48,41 +56,15 @@ function calculateBreakdown(rows: Invoice[]): Breakdown {
   };
 }
 
-function toISODate(d: Date): string {
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
-
-type DatePreset = 'today' | 'this_month' | 'prev_month';
-
-function computePreset(preset: DatePreset): { from: string; to: string } {
-  const now = new Date();
-  switch (preset) {
-    case 'today':
-      return { from: toISODate(now), to: toISODate(now) };
-    case 'this_month':
-      return {
-        from: toISODate(new Date(now.getFullYear(), now.getMonth(), 1)),
-        to: toISODate(new Date(now.getFullYear(), now.getMonth() + 1, 0)),
-      };
-    case 'prev_month':
-      return {
-        from: toISODate(new Date(now.getFullYear(), now.getMonth() - 1, 1)),
-        to: toISODate(new Date(now.getFullYear(), now.getMonth(), 0)),
-      };
-  }
-}
-
 export default function InvoicesAdvancedView() {
+  const companyHasInvoice = useCompanyHasInvoice();
   const { activeFY, loading: fyLoading } = useFY();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { requestCancel } = useInvoiceCancelStore();
   const [actionError, setActionError] = useState('');
   const [actionSuccess, setActionSuccess] = useState('');
-  const [exporting, setExporting] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [paymentInvoice, setPaymentInvoice] = useState<Invoice | null>(null);
 
@@ -144,36 +126,14 @@ export default function InvoicesAdvancedView() {
     });
   }
 
-  async function handleExportCsv() {
-    setExporting(true);
-    setActionError('');
-    try {
-      await exportInvoicesCsv({
-        search: invoiceSearch,
-        showCancelled,
-        financialYearId: shouldUseAllFY ? undefined : activeFY?.id,
-        productId: productId ?? undefined,
-        includeDescription: searchDescription,
-        voucherType,
-        dateFrom,
-        dateTo,
-      });
-      setActionSuccess('Invoice CSV downloaded.');
-    } catch (err) {
-      setActionError(getApiErrorMessage(err, 'Unable to export invoices'));
-    } finally {
-      setExporting(false);
-    }
-  }
-
-  function handleApplyPreset(preset: 'today' | 'this_month' | 'prev_month' | 'current_fy') {
+  function handleApplyPreset(preset: QuickRangePreset | 'current_fy') {
     if (preset === 'current_fy') {
       if (activeFY) {
         setDateRange(activeFY.start_date.slice(0, 10), activeFY.end_date.slice(0, 10));
       }
       return;
     }
-    const { from, to } = computePreset(preset);
+    const { from, to } = quickRange(preset);
     setDateRange(from, to);
   }
 
@@ -223,6 +183,9 @@ export default function InvoicesAdvancedView() {
       if (!isNaN(parsed)) {
         setProductId(parsed);
         setAllowAllFY(true);
+        // The "can't delete this product" message counts cancelled bills too, so
+        // the feed it links to has to show them.
+        setShowCancelled(true);
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -353,6 +316,15 @@ export default function InvoicesAdvancedView() {
   const company = companyQuery.data ?? null;
   const activeCurrencyCode = company?.currency_code || 'INR';
   const products = productsQuery.data ?? [];
+  /* Sales person (#1483): a column and a card line while the setting is on. The full
+     list only says which names were removed; the bill carries its own name. */
+  const salesPersonsOn = Boolean(company?.enable_sales_persons);
+  const salesPersonsQuery = useQuery({
+    queryKey: salesPersonQueryKeys.list(true),
+    queryFn: () => fetchSalesPersons(true),
+    enabled: salesPersonsOn,
+  });
+  const removedIds = useMemo(() => removedSalesPersonIds(salesPersonsQuery.data), [salesPersonsQuery.data]);
 
   const loading =
     fyLoading ||
@@ -504,11 +476,12 @@ export default function InvoicesAdvancedView() {
             <button
               type="button"
               className="button button--primary button--small"
-              onClick={handleExportCsv}
-              disabled={exporting}
+              onClick={() => setExportOpen(true)}
+              aria-haspopup="dialog"
             >
               <Download size={16} />
-              {exporting ? 'Preparing…' : 'Export CSV'}
+              Export
+              <ChevronDown size={16} className="invoice-feed-view__chevron" aria-hidden="true" />
             </button>
             {isFiltered && (
               <button
@@ -570,6 +543,8 @@ export default function InvoicesAdvancedView() {
             <span className="invoice-feed-view__field-label">Quick range</span>
             <div className="button-row">
               <button type="button" className="button button--ghost button--small" onClick={() => handleApplyPreset('today')}>Today</button>
+              <button type="button" className="button button--ghost button--small" onClick={() => handleApplyPreset('this_week')}>This week</button>
+              <button type="button" className="button button--ghost button--small" onClick={() => handleApplyPreset('last_week')}>Last week</button>
               <button type="button" className="button button--ghost button--small" onClick={() => handleApplyPreset('this_month')}>This month</button>
               <button type="button" className="button button--ghost button--small" onClick={() => handleApplyPreset('prev_month')}>Prev month</button>
               {activeFY && (
@@ -671,6 +646,8 @@ export default function InvoicesAdvancedView() {
       <section className="panel invoice-feed-view__content">
         {loading ? (
           <EmptyState message="Loading invoices..." />
+        ) : invoices.length === 0 && isFirstRun(companyHasInvoice) ? (
+          <FirstBillEmptyState onFinish={() => navigate('/invoices')} />
         ) : invoices.length === 0 ? (
           <EmptyState
             message={
@@ -680,7 +657,7 @@ export default function InvoicesAdvancedView() {
                 // way out, since an empty result is as often a stale filter as
                 // it is a genuinely absent invoice.
                 ? `No invoices match “${invoiceSearch}”. Search covers invoice number, ledger, product and serial/IMEI — check the term, or clear the filters.`
-                : 'No invoices registered yet. Create your first invoice to get started.'
+                : FEED_EMPTY_NO_INVOICES
             }
             action={
               invoiceSearch
@@ -702,6 +679,8 @@ export default function InvoicesAdvancedView() {
                   onCreditNote={handleCreditNote}
                   onDuplicate={handleDuplicate}
                   onRecordPayment={setPaymentInvoice}
+                  salesPersonsOn={salesPersonsOn}
+                  removedSalesPersonIds={removedIds}
                 />
               ))}
           </div>
@@ -710,6 +689,8 @@ export default function InvoicesAdvancedView() {
             invoices={invoices}
             currencyCode={activeCurrencyCode}
             onRowClick={openPreview}
+            salesPersonsOn={salesPersonsOn}
+            removedSalesPersonIds={removedIds}
           />
         )}
       </section>
@@ -779,6 +760,28 @@ export default function InvoicesAdvancedView() {
           onError={setActionError}
         />
       ) : null}
+
+      {exportOpen && (
+        <ExportBillsDialog
+          filters={{
+            search: invoiceSearch,
+            showCancelled,
+            financialYearId: shouldUseAllFY ? undefined : activeFY?.id,
+            productId: productId ?? undefined,
+            includeDescription: searchDescription,
+            voucherType,
+            dateFrom,
+            dateTo,
+          }}
+          activeFY={activeFY}
+          onClose={() => setExportOpen(false)}
+          onDone={(message) => {
+            setExportOpen(false);
+            setActionError('');
+            setActionSuccess(message);
+          }}
+        />
+      )}
 
       <StatusToasts
         success={actionSuccess}

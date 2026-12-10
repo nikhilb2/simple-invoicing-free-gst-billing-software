@@ -1,5 +1,6 @@
 import { FileText, Plus } from 'lucide-react';
 import EmptyState from '../../components/EmptyState';
+import FirstBillEmptyState from '../../components/FirstBillEmptyState';
 import LoadingState from '../../components/LoadingState';
 import Pagination from '../../components/Pagination';
 import type { CreditNote, CreditNoteType, Invoice, Ledger } from '../../types/api';
@@ -24,6 +25,9 @@ type CreditNotesListProps = {
   highlightId: number | null;
   loading: boolean;
   hasFilters: boolean;
+  /** The company has no bill of any kind (#1584): lead back to the composer. */
+  firstRun?: boolean;
+  onFinishFirstBill?: () => void;
   page: number;
   totalPages: number;
   total: number;
@@ -48,6 +52,8 @@ export default function CreditNotesList({
   highlightId,
   loading,
   hasFilters,
+  firstRun = false,
+  onFinishFirstBill,
   page,
   totalPages,
   total,
@@ -63,7 +69,11 @@ export default function CreditNotesList({
     <>
       {loading && notes.length === 0 ? <LoadingState message="Loading credit notes..." /> : null}
 
-      {!loading && notes.length === 0 ? (
+      {!loading && notes.length === 0 && firstRun && onFinishFirstBill ? (
+        <FirstBillEmptyState onFinish={onFinishFirstBill} />
+      ) : null}
+
+      {!loading && notes.length === 0 && !(firstRun && onFinishFirstBill) ? (
         <EmptyState
           message={hasFilters ? EMPTY_FILTERED : EMPTY_NO_NOTES}
           action={hasFilters ? undefined : (

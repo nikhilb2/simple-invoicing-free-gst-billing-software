@@ -44,7 +44,7 @@ describe('TourPausedStrip', () => {
     expect(html).toContain('Step 3 of 3 · Walkthrough paused');
     expect(html).toContain('Your invoice is waiting');
     expect(html).toContain('You left the invoice page. Carry on whenever you&#x27;re ready.');
-    expect(html).toContain('>Back to the invoice</button>');
+    expect(html).toContain('>Finish your first bill</button>');
     expect(html).toContain('>Exit walkthrough</button>');
     expect(html).not.toContain('tour-coach__dot');
   });
