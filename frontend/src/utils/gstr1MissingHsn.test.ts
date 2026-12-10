@@ -1,11 +1,13 @@
 import { describe, expect, test } from 'vitest';
 import type { Gstr1ValidationError } from '../types/api';
 import {
+  dayMonthYear,
   getHttpStatusCode,
   groupMissingHsnExportItems,
   hasOtherBlockingGstr1Errors,
   missingHsnExportPanelState,
   missingHsnExportToast,
+  monthYear,
 } from './gstr1MissingHsn';
 
 function missing(
@@ -140,5 +142,81 @@ describe('missing-HSN export refusal handling', () => {
     expect(panel?.items[0].creditNotes).toEqual({ 'INV-1': ['CN-2026-003'] });
     expect(panel?.hasOtherBlockingErrors).toBe(false);
     expect(hasOtherBlockingGstr1Errors([...errors, otherError])).toBe(true);
+  });
+
+  test('opens the checklist for a credit note on a bill from an earlier month (#1690)', () => {
+    const noteRow: Gstr1ValidationError = {
+      invoice_number: 'CN-2026-001',
+      field: 'HSN (Zip Folder)',
+      message: 'Missing HSN, which Table 12 needs. Zip Folder is on INV-2026-003 (15 Oct 2026), ...',
+      severity: 'error',
+      code: 'credit_note_missing_hsn_other_bill',
+      product_id: 7,
+      item_name: 'Zip Folder',
+      bill_number: 'INV-2026-003',
+      bill_date: '2026-10-15',
+      credit_note_number: 'CN-2026-001',
+      credit_note_date: '2026-11-10',
+    };
+    const panel = missingHsnExportPanelState(400, [noteRow]);
+
+    expect(panel).toEqual({
+      items: [{
+        key: 'product:7',
+        productId: 7,
+        itemName: 'Zip Folder',
+        invoiceNumbers: ['INV-2026-003'],
+        earlierBills: {
+          'INV-2026-003': { billDate: '2026-10-15', creditNotes: [{ number: 'CN-2026-001', date: '2026-11-10' }] },
+        },
+      }],
+      hasOtherBlockingErrors: false,
+    });
+    expect(missingHsnExportToast(panel?.items.length ?? 0)).toBe('GSTR-1 not exported: 1 item needs an HSN/SAC code.');
+    expect(hasOtherBlockingGstr1Errors([noteRow])).toBe(false);
+    expect(hasOtherBlockingGstr1Errors([noteRow, otherError])).toBe(true);
+    expect(missingHsnExportPanelState(400, [noteRow, otherError])?.hasOtherBlockingErrors).toBe(true);
+  });
+
+  test('joins an earlier bill to the same item as this month\'s bills, once per note', () => {
+    const earlier: Gstr1ValidationError = {
+      invoice_number: 'CN-2026-001',
+      field: 'HSN (Widget)',
+      message: 'Missing HSN',
+      severity: 'error',
+      code: 'credit_note_missing_hsn_other_bill',
+      product_id: 7,
+      item_name: 'Widget',
+      bill_number: 'INV-2026-003',
+      bill_date: '2026-10-15',
+      credit_note_number: 'CN-2026-001',
+      credit_note_date: '2026-11-10',
+    };
+    const [item] = groupMissingHsnExportItems([missing(7, 'Widget', 'INV-2026-010'), earlier, earlier]);
+
+    expect(item.invoiceNumbers).toEqual(['INV-2026-003', 'INV-2026-010']);
+    expect(item.earlierBills?.['INV-2026-003'].creditNotes).toEqual([{ number: 'CN-2026-001', date: '2026-11-10' }]);
+    expect(item.creditNotes).toBeUndefined();
+  });
+
+  test('keeps a credit note row with another problem out of the checklist', () => {
+    const rateRow: Gstr1ValidationError = {
+      invoice_number: 'CN-2026-001',
+      field: 'GST Rate (Widget)',
+      message: '17.99% is not a GST rate.',
+      severity: 'error',
+      code: null,
+    };
+    expect(missingHsnExportPanelState(400, [rateRow])).toBeNull();
+  });
+});
+
+describe('date labels', () => {
+  test('read the same in every locale', () => {
+    expect(dayMonthYear('2026-10-15')).toBe('15 Oct 2026');
+    expect(dayMonthYear('2026-11-05T00:00:00')).toBe('5 Nov 2026');
+    expect(monthYear('2026-10-15')).toBe('October 2026');
+    expect(dayMonthYear(null)).toBe('');
+    expect(monthYear('not a date')).toBe('');
   });
 });

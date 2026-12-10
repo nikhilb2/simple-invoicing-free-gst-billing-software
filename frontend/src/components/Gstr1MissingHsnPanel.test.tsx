@@ -150,4 +150,60 @@ describe('Gstr1MissingHsnPanel', () => {
     expect(html).toContain('and 1 more</li>');
     expect(html).not.toContain('INV-2026-007: credit note');
   });
+
+  describe('a credit note on a bill from an earlier month (#1690)', () => {
+    function earlierBillItem(): MissingHsnExportItem {
+      return {
+        key: 'product:7',
+        productId: 7,
+        itemName: 'Zip Folder',
+        invoiceNumbers: ['INV-2026-003'],
+        earlierBills: {
+          'INV-2026-003': { billDate: '2026-10-15', creditNotes: [{ number: 'CN-2026-001', date: '2026-11-10' }] },
+        },
+      };
+    }
+
+    test('names the item, the bill with its date and the note with its date, and keeps the note date in step 3', () => {
+      const html = render([earlierBillItem()]);
+
+      expect(html).toContain('Add HSN/SAC to 1 item before exporting');
+      expect(html).toContain('Open each item and save its HSN/SAC code.');
+      expect(html).toContain('href="/catalogue?product_id=7"');
+      expect(html).toContain('target="_blank"');
+      expect(html).toContain('INV-2026-003 (credit note, bill dated 15 Oct 2026)');
+      expect(html).toContain("A bill with a credit note can&#x27;t be saved until the credit note is cancelled");
+      expect(html).toContain(
+        '<li>INV-2026-003 (October 2026, before this return): credit note CN-2026-001, dated 10 Nov 2026</li>',
+      );
+      expect(html).toContain('Open Credit / Debit Notes and cancel the credit note.');
+      expect(html).toContain('Open the bill and save it again.');
+      expect(html).toContain(
+        '<li>Make the credit note again with the same date, 10 Nov 2026, so it stays in this return. It gets a new number.</li>',
+      );
+      expect(html).not.toContain('Make the credit note again with the same date. It gets a new number.');
+      expect(html).not.toContain('Other problems also block the export');
+      expect(html).toContain('Check again</button>');
+    });
+
+    test('shows the other-problems line when another problem also blocks the export', () => {
+      expect(render([earlierBillItem()], false, true)).toContain('Other problems also block the export.');
+    });
+
+    test('lists a bill once when two of its items are on the same note', () => {
+      const other = { ...earlierBillItem(), key: 'product:8', productId: 8, itemName: 'Gel Pen' };
+      const html = render([earlierBillItem(), other]);
+      expect((html.match(/before this return\): credit note CN-2026-001/g) || []).length).toBe(1);
+    });
+
+    test('asks for each note\'s own date when this month\'s bills also have notes', () => {
+      const sameMonth = item(2);
+      sameMonth.creditNotes = { 'INV-2026-001': ['CN-2026-004'] };
+      const html = render([earlierBillItem(), sameMonth]);
+
+      expect(html).toContain('<li>INV-2026-001: credit note CN-2026-004</li>');
+      expect(html).toContain('INV-2026-003 (October 2026, before this return): credit note CN-2026-001, dated 10 Nov 2026');
+      expect(html).toContain('Make each credit note again with the date it had, so it stays in this return.');
+    });
+  });
 });

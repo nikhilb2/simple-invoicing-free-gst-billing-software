@@ -1116,6 +1116,11 @@ export type Gstr1ValidationError = {
   item_name?: string | null;
   code?: string | null;
   credit_note_numbers?: string[] | null;
+  /** A credit note's missing-HSN row on a bill from an earlier month (#1690). */
+  bill_number?: string | null;
+  bill_date?: string | null;
+  credit_note_number?: string | null;
+  credit_note_date?: string | null;
 };
 
 export type Gstr1ValidationResult = {

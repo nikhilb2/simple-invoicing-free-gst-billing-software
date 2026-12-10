@@ -2363,22 +2363,61 @@ def _note_item_name(item: CreditNoteItem, product_names: dict[int, str] | None =
     return product_name or desc.strip() or "an unnamed item"
 
 
+def _earlier_bill(original: Invoice | None, period_start: date | None) -> Invoice | None:
+    """The note's bill when it is dated before this return, so it has no row here (#1690)."""
+    if original is None or period_start is None or original.invoice_date is None:
+        return None
+    return original if original.invoice_date.date() < period_start else None
+
+
+def _day_month_year(value: date | datetime) -> str:
+    """15 Oct 2026."""
+    return f"{value.day} {value.strftime('%b %Y')}"
+
+
+def _earlier_bill_missing_hsn(
+    cn: CreditNote, cn_num: str, item: CreditNoteItem, item_name: str, bill: Invoice,
+) -> tuple[str, str, str, dict]:
+    """A note's missing HSN on a bill from an earlier month: the steps and what the checklist shows (#1690)."""
+    bill_num = bill.invoice_number or f"INV-{bill.id}"
+    note_date = cn.credit_note_date
+    message = (
+        f"Missing HSN, which Table 12 needs. {item_name} is on {bill_num} ({_day_month_year(bill.invoice_date)}), "
+        "a bill from an earlier month that can't be saved while this note is against it. "
+        f"Add the HSN/SAC code to {item_name}, cancel credit note {cn_num}, save {bill_num} again, "
+        f"then raise the note again with the date {_day_month_year(note_date)} (it takes a new number)"
+    )
+    details = {
+        "product_id": item.product_id or (item.invoice_item.product_id if item.invoice_item else None),
+        "item_name": item_name,
+        "bill_number": bill_num,
+        "bill_date": bill.invoice_date.date(),
+        "credit_note_number": cn_num,
+        "credit_note_date": note_date.date(),
+    }
+    return f"HSN ({item_name})", message, "credit_note_missing_hsn_other_bill", details
+
+
 def _note_filing_errors(
     cn: CreditNote,
     invoices_by_id: dict[int, Invoice],
     company_pos: str,
     product_names: dict[int, str] | None = None,
     bill_lines_missing_hsn: Collection[int] = (),
-) -> list[tuple[str, str, str | None]]:
-    """What stops an outward credit note being filed, as (field, message, code).
+    period_start: date | None = None,
+) -> list[tuple[str, str, str | None, dict | None]]:
+    """What stops an outward credit note being filed, as (field, message, code, details).
 
     A line whose missing HSN is already reported on its bill line (an id in
     `bill_lines_missing_hsn`) gets the code `credit_note_missing_hsn` (#1670).
+    A line on a bill dated before `period_start` gets
+    `credit_note_missing_hsn_other_bill`, its own steps, and `details` for the
+    export checklist (#1690).
     """
-    errors: list[tuple[str, str, str | None]] = []
+    errors: list[tuple[str, str, str | None, dict | None]] = []
     cn_num = cn.credit_note_number or f"CN-{cn.id}"
     if not is_gstr1_document_number(cn_num):
-        errors.append(("Credit Note Number", f"GSTR-1 needs a number of {GSTR1_DOCUMENT_NUMBER_RULE}", None))
+        errors.append(("Credit Note Number", f"GSTR-1 needs a number of {GSTR1_DOCUMENT_NUMBER_RULE}", None, None))
 
     # Only its number reaches the file, so nothing else on it can block one.
     if _is_zero_value_note(cn) or _note_deadline_warnings(cn, invoices_by_id):
@@ -2389,16 +2428,26 @@ def _note_filing_errors(
         hsn_error = _validate_hsn(_note_item_hsn(item))
         if hsn_error:
             on_bill = hsn_error == "Missing HSN" and item.invoice_item_id in bill_lines_missing_hsn
-            errors.append((
-                f"HSN ({item_name})",
-                f"{hsn_error}, which Table 12 needs. {_note_line_fix(cn_num, item, invoices_by_id, 'correct the HSN')}",
-                "credit_note_missing_hsn" if on_bill else None,
-            ))
+            earlier_bill = (
+                None if on_bill or hsn_error != "Missing HSN"
+                else _earlier_bill(invoices_by_id.get(item.invoice_id), period_start)
+            )
+            if earlier_bill is not None:
+                errors.append(_earlier_bill_missing_hsn(cn, cn_num, item, item_name, earlier_bill))
+            else:
+                errors.append((
+                    f"HSN ({item_name})",
+                    f"{hsn_error}, which Table 12 needs. "
+                    f"{_note_line_fix(cn_num, item, invoices_by_id, 'correct the HSN')}",
+                    "credit_note_missing_hsn" if on_bill else None,
+                    None,
+                ))
         if not is_gst_rate_slab(item.gst_rate):
             errors.append((
                 f"GST Rate ({item_name})",
                 f"{float(item.gst_rate or 0):g}% is not a GST rate. "
                 f"{_note_line_fix(cn_num, item, invoices_by_id, 'correct the rate')}",
+                None,
                 None,
             ))
 
@@ -2414,6 +2463,7 @@ def _note_filing_errors(
                 "save the original invoice again, then raise the note again with the same date "
                 "(it takes a new number)",
                 None,
+                None,
             ))
 
     without_state = [inv for inv in originals.values() if inv and needs_place_of_supply(inv)]
@@ -2424,6 +2474,7 @@ def _note_filing_errors(
             "with a code that isn't a state. Cancel this note, edit the invoice to choose one, and raise the "
             "note again with the same date",
             None,
+            None,
         ))
         return errors
 
@@ -2432,7 +2483,7 @@ def _note_filing_errors(
         float(cn.igst_amount or 0), float(cn.cgst_amount or 0), float(cn.sgst_amount or 0), pos, company_pos,
     )
     if heads_error:
-        errors.append(("Place of Supply", heads_error, None))
+        errors.append(("Place of Supply", heads_error, None, None))
     return errors
 
 
@@ -2932,7 +2983,7 @@ def _validate_gstr1_export(
 
     for cn in credit_notes:
         cn_num = cn.credit_note_number or f"CN-{cn.id}"
-        for _, message, _ in _note_filing_errors(cn, invoices_by_id or {}, company_pos):
+        for _, message, _, _ in _note_filing_errors(cn, invoices_by_id or {}, company_pos):
             errors.append(f"Credit note {cn_num}: {message}.")
 
     return errors
@@ -3131,11 +3182,12 @@ def gstr1_validate(
             errors.append(Gstr1ValidationError(
                 invoice_number=cn_num, field="Section 34 deadline", message=message, severity="warning",
             ))
-        for field, message, code in _note_filing_errors(
-            cn, invoices_by_id, company_pos, note_product_names, bill_lines_missing_hsn,
+        for field, message, code, details in _note_filing_errors(
+            cn, invoices_by_id, company_pos, note_product_names, bill_lines_missing_hsn, from_date,
         ):
             errors.append(Gstr1ValidationError(
                 invoice_number=cn_num, field=field, message=message, severity="error", code=code,
+                **(details or {}),
             ))
         if not _is_zero_value_note(cn) and not deadline_warnings:
             for item in cn.items:

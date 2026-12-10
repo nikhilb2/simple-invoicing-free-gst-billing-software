@@ -323,6 +323,12 @@ class Gstr1ValidationError(BaseModel):
     code: str | None = None
     # Active credit notes against the bill on a missing-HSN row (#1670).
     credit_note_numbers: list[str] | None = None
+    # A credit note's missing-HSN row on a bill from an earlier month (#1690).
+    # invoice_number stays the note's number.
+    bill_number: str | None = None
+    bill_date: date | None = None
+    credit_note_number: str | None = None
+    credit_note_date: date | None = None
 
 
 class Gstr1ValidationResult(BaseModel):

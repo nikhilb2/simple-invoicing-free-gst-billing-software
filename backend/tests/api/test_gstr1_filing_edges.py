@@ -357,7 +357,9 @@ def test_a_note_on_a_line_with_no_hsn_says_how_to_fix_it(client, seller, db_sess
     assert f"edit {sold['invoice_number']} to correct the HSN" in detail
     assert "raise the note again" in detail
     errors = [e for e in _validate(client)["errors"] if e["invoice_number"] == note["credit_note_number"]]
-    assert "Cancel credit note" in errors[0]["message"]
+    # Validate names the item first and the date to use for the new note (#1690).
+    assert errors[0]["code"] == "credit_note_missing_hsn_other_bill"
+    assert f"cancel credit note {note['credit_note_number']}" in errors[0]["message"]
 
 
 def test_a_note_on_a_line_with_a_bad_rate_says_how_to_fix_it(client, seller, db_session):
@@ -801,24 +803,63 @@ def test_missing_hsn_row_lists_active_credit_notes_and_the_note_row_has_its_own_
     assert note_row["code"] == "credit_note_missing_hsn"
 
 
-def test_a_credit_note_on_a_bill_from_another_period_keeps_its_missing_hsn_as_another_problem(
+def _day_month_year(iso):
+    value = date.fromisoformat(iso[:10])
+    return f"{value.day} {value.strftime('%b %Y')}"
+
+
+def test_a_credit_note_on_a_bill_from_another_period_gets_its_own_missing_hsn_code(
     client, seller, db_session,
 ):
     # October bill, November note, November bill: only the November bill gets a
-    # missing-HSN row, so the note's line is a problem of its own (#1670 review).
+    # missing-HSN row, so the note's line gets its own code and the details the
+    # export checklist needs (#1670 review, #1690).
     product = _create_product(client, "HSN-OP", "Zip Folder", hsn_sac=None)
     buyer = _create_ledger(client, "Walk-in")
     earlier = _sale(client, buyer, product)
     this_period = _sale(client, buyer, product)
     note = _note(client, [earlier])
     _move_out_of_period(db_session, earlier)
+    bill_date = db_session.get(Invoice, earlier["id"]).invoice_date.date().isoformat()
 
     errors = _validate(client)["errors"]
 
     assert [e["invoice_number"] for e in errors if e.get("code") == "missing_hsn"] == [this_period["invoice_number"]]
     [note_row] = _note_missing_hsn_rows(errors, note)
+    bill, cn = earlier["invoice_number"], note["credit_note_number"]
     assert note_row["severity"] == "error"
-    assert note_row["code"] is None
+    assert note_row["code"] == "credit_note_missing_hsn_other_bill"
+    assert note_row["invoice_number"] == cn
+    assert note_row["product_id"] == product
+    assert note_row["item_name"] == "Zip Folder"
+    assert note_row["bill_number"] == bill
+    assert note_row["bill_date"] == bill_date
+    assert note_row["credit_note_number"] == cn
+    assert note_row["credit_note_date"] == _in_period()
+    assert note_row["message"] == (
+        f"Missing HSN, which Table 12 needs. Zip Folder is on {bill} ({_day_month_year(bill_date)}), "
+        "a bill from an earlier month that can't be saved while this note is against it. "
+        f"Add the HSN/SAC code to Zip Folder, cancel credit note {cn}, save {bill} again, "
+        f"then raise the note again with the date {_day_month_year(_in_period())} (it takes a new number)"
+    )
+    # The export is still refused until the note is made again.
+    assert client.get("/api/ledgers/tax-ledger/gstr1/export-json", params=_period()).status_code == 400
+
+
+def test_a_credit_note_on_an_earlier_bill_with_only_a_bad_rate_keeps_its_old_wording(client, seller, db_session):
+    widget = _create_product(client, "S-R", "Widget", hsn_sac="8471")
+    sold = _sale(client, _create_ledger(client, "Walk-in"), widget)
+    note = _note(client, [sold])
+    db_session.query(CreditNoteItem).filter(CreditNoteItem.credit_note_id == note["id"]).update({"gst_rate": 17.99})
+    _move_out_of_period(db_session, sold)
+
+    rows = [e for e in _validate(client)["errors"] if e["invoice_number"] == note["credit_note_number"]]
+
+    [rate_row] = [e for e in rows if e["field"].startswith("GST Rate")]
+    assert rate_row["code"] is None
+    assert rate_row["bill_number"] is None
+    assert f"edit {sold['invoice_number']} to correct the rate" in rate_row["message"]
+    assert not [e for e in rows if e.get("code") == "credit_note_missing_hsn_other_bill"]
 
 
 def test_a_cancelled_credit_note_is_not_listed_on_the_missing_hsn_row(client, seller):

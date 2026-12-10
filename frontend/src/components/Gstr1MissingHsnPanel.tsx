@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import type { MissingHsnExportItem } from '../utils/gstr1MissingHsn';
+import { dayMonthYear, monthYear, type EarlierBill, type MissingHsnExportItem } from '../utils/gstr1MissingHsn';
 
 type Props = {
   items: MissingHsnExportItem[];
@@ -11,25 +11,71 @@ type Props = {
   onCheckAgain: () => void;
 };
 
-function billsLabel(invoiceNumbers: string[], creditNotes: MissingHsnExportItem['creditNotes']): string {
-  const visible = invoiceNumbers
-    .slice(0, 6)
-    .map((number) => (creditNotes?.[number]?.length ? `${number} (credit note)` : number));
-  const remaining = invoiceNumbers.length - visible.length;
+function billLabel(number: string, item: MissingHsnExportItem): string {
+  const earlier = item.earlierBills?.[number];
+  if (earlier) {
+    const dated = dayMonthYear(earlier.billDate);
+    return dated ? `${number} (credit note, bill dated ${dated})` : `${number} (credit note)`;
+  }
+  return item.creditNotes?.[number]?.length ? `${number} (credit note)` : number;
+}
+
+function billsLabel(item: MissingHsnExportItem): string {
+  const visible = item.invoiceNumbers.slice(0, 6).map((number) => billLabel(number, item));
+  const remaining = item.invoiceNumbers.length - visible.length;
   return remaining > 0 ? `${visible.join(', ')} and ${remaining} more` : visible.join(', ');
 }
 
+type CreditNoteBill = { invoiceNumber: string; notes: string[]; earlier?: EarlierBill };
+
 /** One line per bill that has an active credit note, across every item. */
-function creditNoteBills(items: MissingHsnExportItem[]): { invoiceNumber: string; notes: string[] }[] {
-  const byBill = new Map<string, string[]>();
+function creditNoteBills(items: MissingHsnExportItem[]): CreditNoteBill[] {
+  const byBill = new Map<string, CreditNoteBill>();
   for (const item of items) {
     for (const [invoiceNumber, notes] of Object.entries(item.creditNotes ?? {})) {
-      byBill.set(invoiceNumber, notes);
+      byBill.set(invoiceNumber, { invoiceNumber, notes });
+    }
+    for (const [invoiceNumber, earlier] of Object.entries(item.earlierBills ?? {})) {
+      // Two items on one note give the bill twice; keep every note once.
+      const seen = byBill.get(invoiceNumber)?.earlier?.creditNotes ?? [];
+      const creditNotes = [...seen, ...earlier.creditNotes.filter((note) => !seen.some((s) => s.number === note.number))];
+      byBill.set(invoiceNumber, {
+        invoiceNumber,
+        notes: creditNotes.map((note) => note.number),
+        earlier: { ...earlier, creditNotes },
+      });
     }
   }
-  return [...byBill.entries()]
-    .sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }))
-    .map(([invoiceNumber, notes]) => ({ invoiceNumber, notes }));
+  return [...byBill.values()].sort((a, b) => a.invoiceNumber.localeCompare(b.invoiceNumber, undefined, { numeric: true }));
+}
+
+function creditNoteBillLine(bill: CreditNoteBill): string {
+  const noun = `credit ${bill.notes.length === 1 ? 'note' : 'notes'}`;
+  if (!bill.earlier) return `${bill.invoiceNumber}: ${noun} ${bill.notes.join(', ')}`;
+
+  const month = monthYear(bill.earlier.billDate);
+  const where = month ? `${bill.invoiceNumber} (${month}, before this return)` : bill.invoiceNumber;
+  const dates = new Set(bill.earlier.creditNotes.map((note) => dayMonthYear(note.date)));
+  const notes = dates.size === 1
+    ? `${bill.notes.join(', ')}${[...dates][0] ? `, dated ${[...dates][0]}` : ''}`
+    : bill.earlier.creditNotes.map((note) => `${note.number}, dated ${dayMonthYear(note.date)}`).join('; ');
+  return `${where}: ${noun} ${notes}`;
+}
+
+/** Step 3. A note on an earlier bill must keep its date, or it falls into another return (#1690). */
+function remakeStep(bills: CreditNoteBill[]): string {
+  const earlier = bills.filter((bill) => bill.earlier);
+  if (earlier.length === 0) return 'Make the credit note again with the same date. It gets a new number.';
+
+  const notes = earlier.flatMap((bill) => bill.earlier?.creditNotes ?? []);
+  const dates = new Set(notes.map((note) => dayMonthYear(note.date)));
+  const [date] = [...dates];
+  if (earlier.length === bills.length && dates.size === 1 && date) {
+    return notes.length === 1
+      ? `Make the credit note again with the same date, ${date}, so it stays in this return. It gets a new number.`
+      : `Make the credit notes again with the same date, ${date}, so they stay in this return. Each gets a new number.`;
+  }
+  return 'Make each credit note again with the date it had, so it stays in this return. It gets a new number.';
 }
 
 export default function Gstr1MissingHsnPanel({
@@ -91,7 +137,7 @@ export default function Gstr1MissingHsnPanel({
               )}
             </div>
             <div className="gstr1-missing-hsn-row__bills">
-              {billsLabel(item.invoiceNumbers, item.creditNotes)}
+              {billsLabel(item)}
             </div>
           </li>
         ))}
@@ -117,9 +163,7 @@ export default function Gstr1MissingHsnPanel({
           </p>
           <ul className="gstr1-missing-hsn-credit__bills">
             {shownCreditBills.map((bill) => (
-              <li key={bill.invoiceNumber}>
-                {bill.invoiceNumber}: credit {bill.notes.length === 1 ? 'note' : 'notes'} {bill.notes.join(', ')}
-              </li>
+              <li key={bill.invoiceNumber}>{creditNoteBillLine(bill)}</li>
             ))}
             {hiddenCreditBills > 0 ? <li className="gstr1-missing-hsn-credit__more">and {hiddenCreditBills} more</li> : null}
           </ul>
@@ -129,7 +173,7 @@ export default function Gstr1MissingHsnPanel({
               credit is taken off, until you make the note again in step 3.
             </li>
             <li>Open the bill and save it again.</li>
-            <li>Make the credit note again with the same date. It gets a new number.</li>
+            <li>{remakeStep(creditBills)}</li>
           </ol>
           <p className="gstr1-missing-hsn-credit__then">Then press Check again.</p>
         </div>
