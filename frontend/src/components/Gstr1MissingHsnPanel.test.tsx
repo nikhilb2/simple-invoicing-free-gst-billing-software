@@ -151,7 +151,7 @@ describe('Gstr1MissingHsnPanel', () => {
     expect(html).not.toContain('INV-2026-007: credit note');
   });
 
-  describe('a credit note on a bill from an earlier month (#1690)', () => {
+  describe('a credit note on a bill from an earlier month (issue 1690)', () => {
     function earlierBillItem(): MissingHsnExportItem {
       return {
         key: 'product:7',
