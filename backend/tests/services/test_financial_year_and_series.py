@@ -1,3 +1,4 @@
+
 """
 Unit tests for:
   - src.services.financial_year.get_fy_for_date
@@ -211,7 +212,7 @@ class TestFormatNumber:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# generate_next_number — FY-date and format-borrowing
+# generate_next_number — FY-date and own-series format
 # ─────────────────────────────────────────────────────────────────────────────
 
 def _make_db_for_generate(
@@ -223,28 +224,20 @@ def _make_db_for_generate(
     """
     Build a mock db suitable for generate_next_number.
 
-    Query routing (in order of appearance in generate_next_number):
-      1. InvoiceSeries (with_for_update) for target FY       → target_series
-      2. InvoiceSeries (with_for_update) for NULL fallback    → only reached if target is None
-      3. InvoiceSeries for active FY format borrowing         → active_series
-      4. FinancialYear for FY label                           → linked_fy
-      5. Invoice / Payment / CreditNote duplicate check       → taken when the
-         generated number appears in existing_numbers
+    Query routing:
+      1. InvoiceSeries for the target financial year.
+      2. InvoiceSeries NULL fallback if the target series is missing.
+      3. FinancialYear for the target FY label.
+      4. Invoice / Payment / CreditNote duplicate check.
     """
-    # series_call_count is in _make_db_for_generate scope so that all
-    # db.query(InvoiceSeries) calls share the same counter via closure.
     series_call_count = {"n": 0}
 
     def query_side_effect(model):
-        from src.models.invoice import Invoice  # noqa: PLC0415
-        from src.models.payment import Payment  # noqa: PLC0415
-        from src.models.credit_note import CreditNote  # noqa: PLC0415
+        from src.models.invoice import Invoice
+        from src.models.payment import Payment
+        from src.models.credit_note import CreditNote
 
         mock_q = MagicMock()
-
-        # Identity checks only: `model` is `Model.id` for the duplicate-check
-        # queries, and `model in (ModelA, ModelB)` would invoke
-        # SQLAlchemy's == and try to build a SQL expression Out of the class.
 
         if model is InvoiceSeries:
             def filter_side(*args, **kwargs):
@@ -253,18 +246,15 @@ def _make_db_for_generate(
                 with_update = MagicMock()
 
                 if series_call_count["n"] == 1:
-                    # First call: target FY series lookup (with_for_update path)
                     with_update.first.return_value = target_series
                     inner.with_for_update.return_value = with_update
                     inner.first.return_value = target_series
                 elif series_call_count["n"] == 2 and target_series is None:
-                    # Second call: NULL fy_id fallback (only when target not found)
                     with_update.first.return_value = None
                     inner.with_for_update.return_value = with_update
                     inner.first.return_value = None
                 else:
-                    # Active FY format-borrowing lookup
-                    inner.first.return_value = active_series
+                    inner.first.return_value = target_series
 
                 return inner
 
@@ -274,16 +264,11 @@ def _make_db_for_generate(
             inner = MagicMock()
             inner.first.return_value = linked_fy
             mock_q.filter.return_value = inner
-            # The company's years, for the "no year covers this date" check:
-            # just linked_fy when given, else none (year-less numbering).
             years = [linked_fy] if linked_fy is not None else []
             mock_q.order_by.return_value.all.return_value = years
             inner.order_by.return_value.all.return_value = years
 
         elif model is Invoice.id or model is Payment.id or model is CreditNote.id:
-            # Duplicate check. The generated number is the right-hand side of
-            # the filter expression; report it as taken when it is listed in
-            # existing_numbers, otherwise free.
             def dup_filter(*args):
                 inner = MagicMock()
                 expr = args[0] if args else None
@@ -295,7 +280,6 @@ def _make_db_for_generate(
             mock_q.filter.side_effect = dup_filter
 
         else:
-            # Any other query — never collides
             inner = MagicMock()
             inner.first.return_value = None
             mock_q.filter.return_value = inner
@@ -315,7 +299,6 @@ class TestGenerateNextNumber:
     ])
     def test_returns_fallback_when_no_series(self, voucher_type, prefix):
         db = MagicMock()
-        # Both series lookups return None
         mock_q = MagicMock()
         mock_q.filter.return_value.with_for_update.return_value.first.return_value = None
         mock_q.filter.return_value.first.return_value = None
@@ -338,24 +321,26 @@ class TestGenerateNextNumber:
         assert result == "INV-2025-26-001"
         assert target.next_sequence == 2
 
-    def test_backdated_borrows_active_fy_format_settings(self):
-        """
-        When financial_year_id != active_financial_year_id, format settings
-        come from the active FY's series, but the counter and FY label come
-        from the target FY.
-        """
+    def test_backdated_uses_its_own_fy_format_settings(self):
+        """A backdated invoice uses its target FY's own format and sequence."""
         past_fy = make_fy(9, "2024-25", date(2024, 4, 1), date(2025, 3, 31))
-        active_fy = make_fy(10, "2025-26", date(2025, 4, 1), date(2026, 3, 31), is_active=True)
-
-        # Past FY series has stale MM-YYYY format (seeded before user changed it)
-        target = make_series(1, financial_year_id=9, prefix="OLD", year_format="MM-YYYY")
-        # Active FY series has the user-configured FY format
-        active = make_series(2, financial_year_id=10, prefix="RES", year_format="FY")
+        target = make_series(
+            1,
+            financial_year_id=9,
+            prefix="OLD",
+            year_format="FY",
+        )
+        active = make_series(
+            2,
+            financial_year_id=10,
+            prefix="RES",
+            year_format="FY",
+        )
 
         db = _make_db_for_generate(
             target_series=target,
             active_series=active,
-            linked_fy=past_fy,  # label for the TARGET (past) FY
+            linked_fy=past_fy,
         )
         result = generate_next_number(
             db,
@@ -363,10 +348,10 @@ class TestGenerateNextNumber:
             financial_year_id=9,
             active_financial_year_id=10,
         )
-        # Format from active series (RES, FY), label from past FY (2024-25),
-        # sequence from past series
-        assert result == "RES-2024-25-001"
-        assert target.next_sequence == 2  # counter incremented on target series
+
+        assert result == "OLD-2024-25-001"
+        assert target.next_sequence == 2
+        assert active.next_sequence == 1
 
     def test_invoice_date_used_in_yyyy_format(self):
         """invoice_date determines the YYYY part, not today's date."""
@@ -397,7 +382,7 @@ class TestGenerateNextNumber:
         assert result == "INV-07-2025-001"
 
     def test_no_active_fy_id_uses_target_series_format(self):
-        """When active_financial_year_id is None, no format borrowing occurs."""
+        """When active_financial_year_id is None, target series format is used."""
         fy = make_fy(10, "2025-26", date(2025, 4, 1), date(2026, 3, 31))
         target = make_series(1, financial_year_id=10, year_format="FY")
         db = _make_db_for_generate(target_series=target, linked_fy=fy)
@@ -411,19 +396,21 @@ class TestGenerateNextNumber:
         assert result == "INV-2025-26-001"
 
     def test_counter_increments_on_target_series_not_active(self):
-        """The counter must advance on the TARGET series, never the active one."""
+        """The counter must advance on the target series, never the active one."""
         past_fy = make_fy(9, "2024-25", date(2024, 4, 1), date(2025, 3, 31))
         target = make_series(1, financial_year_id=9, year_format="FY", next_sequence=5)
         active = make_series(2, financial_year_id=10, prefix="RES", year_format="FY", next_sequence=1)
 
         db = _make_db_for_generate(
-            target_series=target, active_series=active, linked_fy=past_fy
+            target_series=target,
+            active_series=active,
+            linked_fy=past_fy,
         )
         generate_next_number(
             db, "sales", financial_year_id=9, active_financial_year_id=10
         )
         assert target.next_sequence == 6
-        assert active.next_sequence == 1  # untouched
+        assert active.next_sequence == 1
 
     def test_generate_next_number_applies_suffix(self):
         fy = make_fy(10, "2025-26", date(2025, 4, 1), date(2026, 3, 31), is_active=True)
@@ -458,7 +445,6 @@ class TestGenerateNextNumberSkipsUsedNumbers:
         )
 
         assert result == "CN-2026-002"
-        # Both attempted numbers are spent on the counter.
         assert target.next_sequence == 3
 
     def test_taken_debit_note_number_is_skipped(self):

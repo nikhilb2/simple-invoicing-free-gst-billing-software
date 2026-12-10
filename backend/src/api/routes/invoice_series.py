@@ -1,3 +1,4 @@
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from typing import Optional
@@ -10,7 +11,11 @@ from src.models.invoice_series import InvoiceSeries
 from src.models.user import User, UserRole
 from src.schemas.invoice_series import InvoiceSeriesOut, InvoiceSeriesUpdate
 from src.services.financial_year import get_active_fy
-from src.services.series import gstr1_number_problem, gstr1_series_warning, shared_number_conflict
+from src.services.series import (
+    gstr1_number_problem,
+    gstr1_series_warning,
+    shared_number_conflict,
+)
 from src.api.deps import get_active_company
 
 router = APIRouter()
@@ -31,23 +36,11 @@ def _series_fy(db: Session, series: InvoiceSeries, company: CompanyProfile) -> O
     return get_active_fy(db, company_id=company.id)
 
 
-def _active_series(db: Session, series: InvoiceSeries, company: CompanyProfile) -> Optional[InvoiceSeries]:
-    """The active year's row for this voucher type, whose format every year's numbers take."""
-    active_fy = get_active_fy(db, company_id=company.id)
-    if active_fy is None:
-        return None
-    return db.query(InvoiceSeries).filter(
-        InvoiceSeries.company_id == company.id,
-        InvoiceSeries.voucher_type == series.voucher_type,
-        InvoiceSeries.financial_year_id == active_fy.id,
-    ).first()
-
-
 def _series_out(db: Session, series: InvoiceSeries, company: CompanyProfile) -> InvoiceSeriesOut:
     out = InvoiceSeriesOut.model_validate(series)
     if _reaches_gstr1(series, company):
         out.gstr1_warning = gstr1_series_warning(
-            series, _series_fy(db, series, company), _active_series(db, series, company),
+            series, _series_fy(db, series, company),
         )
     return out
 
@@ -78,40 +71,40 @@ def update_invoice_series(
         InvoiceSeries.id == series_id,
         InvoiceSeries.company_id == active_company.id,
     ).first()
+
     if not series:
         raise HTTPException(status_code=404, detail=f"Invoice series {series_id} not found")
 
     def format_of(row) -> tuple:
-        return (row.prefix, row.suffix, row.include_year, row.year_format, row.separator, row.pad_digits)
+        return (
+            row.prefix,
+            row.suffix,
+            row.include_year,
+            row.year_format,
+            row.separator,
+            row.pad_digits,
+        )
 
     format_before = format_of(series)
+
     series.prefix = payload.prefix.strip().upper()
     series.suffix = payload.suffix.strip().upper()
     series.include_year = payload.include_year
     series.year_format = payload.year_format
     series.separator = payload.separator
     series.pad_digits = payload.pad_digits
+
     if payload.next_sequence is not None:
         series.next_sequence = payload.next_sequence
 
-    # Numbers cannot be edited once issued, so a format GSTR-1 refuses has to be
-    # caught here rather than on filing day. A series already off the rule can
-    # still have its counter moved, so the check waits for a change of format.
+    # Validate the format of this financial year's series independently.
+    # Other financial years use their own numbering formats.
     if _reaches_gstr1(series, active_company) and format_of(series) != format_before:
-        problem = gstr1_number_problem(series, _series_fy(db, series, active_company))
-        # The active year's format is also what backdated documents are numbered
-        # with, under their own year's label.
-        active = _active_series(db, series, active_company)
-        if not problem and active is not None and active.id == series.id:
-            other_years = db.query(InvoiceSeries).filter(
-                InvoiceSeries.company_id == active_company.id,
-                InvoiceSeries.voucher_type == series.voucher_type,
-                InvoiceSeries.id != series.id,
-            ).all()
-            for other in other_years:
-                problem = gstr1_number_problem(other, _series_fy(db, other, active_company), series)
-                if problem:
-                    break
+        problem = gstr1_number_problem(
+            series,
+            _series_fy(db, series, active_company),
+        )
+
         if problem:
             db.rollback()
             raise HTTPException(status_code=400, detail=problem)
@@ -121,11 +114,17 @@ def update_invoice_series(
     # format change is judged: a company already in this state can still move
     # its counter, and billing is never blocked.
     if format_of(series) != format_before:
-        conflict = shared_number_conflict(db, series, _series_fy(db, series, active_company))
+        conflict = shared_number_conflict(
+            db,
+            series,
+            _series_fy(db, series, active_company),
+        )
+
         if conflict:
             db.rollback()
             raise HTTPException(status_code=400, detail=conflict)
 
     db.commit()
     db.refresh(series)
+
     return _series_out(db, series, active_company)
