@@ -136,6 +136,8 @@ class EwayBillOutput(BaseModel):
 class EwayBillValidationError(BaseModel):
     field: str
     message: str
+    # Present for missing-HSN lines so the frontend can link to the exact Catalogue item.
+    product_name: str | None = None
 
 
 class EwayBillPreCheckResult(BaseModel):

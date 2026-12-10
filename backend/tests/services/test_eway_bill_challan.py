@@ -182,11 +182,44 @@ def test_challan_number_too_long_is_reported_as_a_challan_problem():
     assert errors[0].message.startswith("Challan number")
 
 
-def test_missing_hsn_is_reported():
+def test_missing_hsn_is_reported_with_the_catalogue_fix():
     challan = make_challan()
     challan.items[0].hsn_sac = None
-    errors = validate_invoice(challan, challan.items, {5: Product(id=5, name="Widget", sku="W")})
-    assert errors and "missing HSN/SAC" in errors[0].message
+    product = Product(id=5, name="Loose Fittings", sku="W")
+    errors = validate_invoice(challan, challan.items, {5: product})
+    assert len(errors) == 1
+    assert errors[0].message == "Loose Fittings has no HSN code. Add it in Catalogue"
+    assert errors[0].product_name == "Loose Fittings"
+
+
+def test_mixed_goods_and_uncoded_line_only_reports_the_missing_hsn():
+    challan = make_challan()
+    missing_item = DeliveryChallanItem(
+        id=2,
+        product_id=6,
+        hsn_sac=None,
+        quantity=1,
+        unit_price=50,
+        gst_rate=18,
+        taxable_amount=50,
+        tax_amount=9,
+        cgst_amount=0,
+        sgst_amount=0,
+        igst_amount=9,
+        line_total=59,
+    )
+    challan.items.append(missing_item)
+    products = {
+        5: Product(id=5, name="Widget", sku="WID-1"),
+        6: Product(id=6, name="Loose Fittings", sku="LF-1"),
+    }
+    errors = validate_invoice(challan, challan.items, products)
+    assert len(errors) == 1
+    assert errors[0].field == "item_2_hsn"
+    assert errors[0].message == "Loose Fittings has no HSN code. Add it in Catalogue"
+    assert not any("only has services" in error.message for error in errors)
+
+
 
 
 def test_services_only_challan_says_challan():

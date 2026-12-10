@@ -895,6 +895,22 @@ def test_only_services_is_refused(db_session, invoice, product_with_hsn):
     assert [e.field for e in errors] == ["invoice_items"]
 
 
+def test_mixed_goods_and_uncoded_item_only_reports_the_missing_hsn(db_session, invoice, product_with_hsn, product_no_hsn):
+    goods = _item(invoice, product_with_hsn, hsn="7318")
+    uncoded = _item(invoice, product_no_hsn, hsn=None, taxable="50.00")
+    db_session.add_all([goods, uncoded])
+    db_session.flush()
+    errors = validate_invoice(
+        invoice,
+        [goods, uncoded],
+        {product_with_hsn.id: product_with_hsn, product_no_hsn.id: product_no_hsn},
+    )
+    assert len(errors) == 1
+    assert errors[0].field == f"item_{uncoded.id}_hsn"
+    assert errors[0].message == "Bad Widget has no HSN code. Add it in Catalogue"
+    assert errors[0].product_name == "Bad Widget"
+
+
 def test_hsn_must_be_four_six_or_eight_digits(db_session, invoice, product_with_hsn):
     item = _item(invoice, product_with_hsn, hsn="12345")
     db_session.add(item)

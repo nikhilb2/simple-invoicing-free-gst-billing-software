@@ -528,7 +528,7 @@ def test_generate_refuses_a_missing_hsn(client, db, invoice):
     db.flush()
     resp = client.post(f"/api/invoices/{invoice.id}/eway-bill/generate", json=_valid_form())
     assert resp.status_code == 422
-    assert "missing HSN/SAC" in resp.json()["detail"]["errors"][0]["message"]
+    assert resp.json()["detail"]["errors"][0]["message"] == "E-Way Product has no HSN code. Add it in Catalogue"
 
 
 def test_generate_fastapi_validation_is_a_detail_list(client, invoice):

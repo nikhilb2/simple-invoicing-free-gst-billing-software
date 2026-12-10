@@ -261,21 +261,26 @@ def validate_invoice(
     # HSN is mandatory on every item, and at least one has to be goods: the portal
     # refuses a bill with only SAC (service) codes.
     goods_found = False
+    every_code_valid = True
     for inv_item in (items or []):
         product = products_map.get(inv_item.product_id)
         hsn = _item_hsn(inv_item, product)
         product_name = product.name if product else f"Product #{inv_item.product_id}"
         if not hsn:
+            every_code_valid = False
             errors.append(EwayBillValidationError(
                 field=f"item_{inv_item.id}_hsn",
-                message=f"Item '{product_name}' is missing HSN/SAC code. Please add it in Products.",
+                message=f"{product_name} has no HSN code. Add it in Catalogue",
+                product_name=product_name,
             ))
         elif not HSN_SAC_REGEX.fullmatch(hsn):
+            every_code_valid = False
             errors.append(EwayBillValidationError(
                 field=f"item_{inv_item.id}_hsn",
                 message=f"Item '{product_name}' has HSN/SAC code '{hsn}'. It must be 4, 6 or 8 digits.",
             ))
-        goods_found = goods_found or (bool(hsn) and not hsn.startswith("99"))
+        else:
+            goods_found = goods_found or not hsn.startswith("99")
 
         # A Hindi-only name or description would be written to the file as "".
         line_description = _s(inv_item.description)
@@ -301,7 +306,7 @@ def validate_invoice(
                             "leave it empty. Change the description in Catalogue.",
                 ))
 
-    if items and not goods_found:
+    if items and every_code_valid and not goods_found:
         errors.append(EwayBillValidationError(
             field=f"{noun}_items",
             message=f"An E-Way Bill needs at least one item of goods. This {noun} only has services (SAC codes).",

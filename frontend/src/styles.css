@@ -12901,3 +12901,12 @@ a.ledger-chip:focus-visible {
     scroll-margin-top: calc(var(--app-header-height) + 8px);
   }
 }
+
+
+/* Keep the inline Catalogue link easy to tap on phones without changing line spacing. */
+@media (max-width: 767px) {
+  .eway-bill-validation-message__catalogue-link {
+    padding-block: 13px;
+    margin-block: -13px;
+  }
+}

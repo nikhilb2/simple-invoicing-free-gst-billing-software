@@ -20,10 +20,7 @@ import {
 
 // ── Types matching the backend schemas ──
 
-type EwayBillValidationError = {
-  field: string;
-  message: string;
-};
+import { EwayBillValidationMessage, type EwayBillValidationError } from './EwayBillValidationMessage';
 
 type EwayBillFormData = {
   seller_gstin: string;
@@ -445,7 +442,7 @@ export default function EwayBillModal({ invoice, challan, onClose }: Props) {
             <ul style={{ margin: 0, paddingLeft: '20px', color: 'var(--muted)', fontSize: '0.9rem' }}>
               {errors.map((e, i) => (
                 <li key={i} style={{ marginTop: i === 0 ? 0 : '8px' }}>
-                  {e.message}
+                  <EwayBillValidationMessage error={e} onClose={onClose} />
                   {isCatalogueProblem(e.field) && (
                     <div style={{ marginTop: '8px' }}>
                       <Link to="/catalogue" onClick={onClose} className="button button--small button--secondary eway-address-warning__action">
