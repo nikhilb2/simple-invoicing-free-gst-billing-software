@@ -190,6 +190,26 @@ describe('supplier return serials (issue 1608)', () => {
     expect(creditSerialRows(['P1'], [other], PURCHASE, 'inward')[0]).toEqual({ serialNumber: 'P1', tickable: false, detail: 'No longer in stock' });
   });
 
+  it('ignores a voided duplicate of the same serial that belongs to another bill', () => {
+    const elsewhere = { id: 7, invoice_number: 'PUR-7', invoice_date: '2026-11-20' };
+    // Bill 7 was cancelled and re-entered as bill 1 with the same IMEIs: voided rows come last.
+    const live = [unit('P1', 'in_stock', null), unit('P2', 'in_stock', null)];
+    const voided = [
+      { ...unit('P1', 'void', null, 'Cancelled'), purchase_invoice: elsewhere },
+      { ...unit('P2', 'void', null, 'Returned to supplier on credit note DN-2026-005'), purchase_invoice: elsewhere },
+    ];
+    const rows = creditSerialRows(['P1', 'P2'], [...live, ...voided], PURCHASE, 'inward');
+    expect(rows.map((row) => [row.tickable, row.detail])).toEqual([[true, null], [true, null]]);
+    // Only the other bill's rows exist: nothing came in on this bill.
+    expect(creditSerialRows(['P1'], voided, PURCHASE, 'inward')[0]).toEqual({ serialNumber: 'P1', tickable: false, detail: 'No longer in stock' });
+  });
+
+  it('reads an invoice number that contains a dot in the refusal message', () => {
+    const msg = 'Serial P1 has already been sold on INV.2026.009. Cancel it first.';
+    expect(refusedSerialMessage('P1', 'inward', msg)).toContain('it was sold on INV.2026.009. Cancel');
+    expect(refusedSerialMessage('P1', 'inward', 'Serial P1 has already been sold on INV-9.')).toContain('sold on INV-9. Cancel');
+  });
+
   it('counts only the tickable units and drops ticks that became disabled', () => {
     const rows = creditSerialRows(item.serial_numbers, units, PURCHASE, 'inward');
     expect(tickedCounter(['P1'], rows)).toBe('1 of 1 ticked');

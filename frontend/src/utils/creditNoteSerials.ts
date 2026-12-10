@@ -121,10 +121,13 @@ export function sentBackNoteNumber(note: string | null | undefined): string | nu
  * Only an `in_stock` unit that came in on this very bill can go back.
  */
 function supplierSerialRows(billSerials: string[], units: Serial[], invoiceId: number): CreditSerialRow[] {
-  const byNumber = new Map(units.map((unit) => [unit.serial_number.toUpperCase(), unit]));
+  // Only this bill's units: the same number on another bill (a cancelled and re-entered bill) must not shadow them.
+  const byNumber = new Map(
+    units.filter((unit) => unit.purchase_invoice?.id === invoiceId).map((unit) => [unit.serial_number.toUpperCase(), unit]),
+  );
   return billSerials.map((serialNumber) => {
     const unit = byNumber.get(serialNumber.toUpperCase());
-    if (unit?.status === 'in_stock' && unit.purchase_invoice?.id === invoiceId) {
+    if (unit?.status === 'in_stock') {
       return { serialNumber, tickable: true, detail: null };
     }
     if (unit?.status === 'sold') {
@@ -177,7 +180,7 @@ export function refusedSerialMessage(
   if (direction === 'inward') {
     const tail = 'The list is updated; tick the ones going back.';
     if (/^Serial \S+ has already been sold/.test(serverMessage.trim())) {
-      const sale = /has already been sold on (\S+?)\./.exec(serverMessage)?.[1];
+      const sale = /has already been sold on (\S+?)\.(?:\s|$)/.exec(serverMessage)?.[1];
       return `${serialNumber} can't go back to the supplier: it was sold${sale ? ` on ${sale}` : ''}. Cancel that sale first. ${tail}`;
     }
     return `${serialNumber} can't go back to the supplier: it was already sent back on another note. ${tail}`;
