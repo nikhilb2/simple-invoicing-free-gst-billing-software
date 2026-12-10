@@ -1162,11 +1162,11 @@ export default function CompanyPage() {
       await api.put<CompanyProfileUpdate>('/company/', buildPayload());
       // The sidebar reads enable_tcs from this query to show the TCS page.
       await queryClient.invalidateQueries({ queryKey: ['company-setup-required'] });
-      setSuccess('Company profile saved. New invoices will now show this as billing company.');
       await queryClient.invalidateQueries({ queryKey: ['company', 'profile'] });
       setIdentityErrors({});
       // Keep the form mounted so reloading its saved values does not jump to the top.
       await loadCompanyProfile(false);
+      setSuccess('Company profile saved. New invoices will now show this as billing company.');
       // After the reload, so the form is clean again and the dirty effect below leaves it be.
       setSavedNextStep('company');
       const next = pendingNavRef.current;
