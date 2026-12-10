@@ -1,13 +1,20 @@
 import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router-dom';
+import type { ComponentProps } from 'react';
 import { describe, expect, it } from 'vitest';
 import type { InvoiceDesignChoice } from '../types/api';
 import InvoiceDesignCard from './InvoiceDesignCard';
 import { EMPTY_TEXT_STYLES } from '../utils/invoiceTextStyles';
 import InvoiceTextStylesSection, { STANDARD_TEXT_STYLES_NOTE } from './InvoiceTextStylesSection';
 
-const render = (value: Partial<InvoiceDesignChoice> = {}, hasLogo = true) =>
+const render = (
+  value: Partial<InvoiceDesignChoice> = {},
+  hasLogo = true,
+  step: Pick<ComponentProps<typeof InvoiceDesignCard>, 'firstInvoiceStep'> = {},
+) =>
   renderToStaticMarkup(
-    <InvoiceDesignCard
+    <MemoryRouter><InvoiceDesignCard
+      {...step}
       value={{ invoice_design: 'standard', invoice_accent: 'blue', invoice_logo_position: 'left', invoice_text_styles: EMPTY_TEXT_STYLES, ...value }}
       onChange={() => {}}
       hasLogo={hasLogo}
@@ -15,10 +22,20 @@ const render = (value: Partial<InvoiceDesignChoice> = {}, hasLogo = true) =>
       dirty={false}
       onPreview={() => {}}
       onSave={() => {}}
-    />,
+    /></MemoryRouter>,
   );
 
 describe('InvoiceDesignCard', () => {
+  it('links to the first invoice only after a successful design save for an eligible company', () => {
+    const step = { saved: true, hasInvoice: false, canCreate: true };
+    const firstRun = render({}, true, { firstInvoiceStep: step });
+    expect(firstRun).toContain('href="/invoices"');
+    expect(firstRun).toContain('Next: create your first invoice.');
+    expect(render({}, true, { firstInvoiceStep: { ...step, hasInvoice: true } }))
+      .not.toContain('Next: create your first invoice.');
+    expect(render({}, true, { firstInvoiceStep: { ...step, saved: false } }))
+      .not.toContain('Next: create your first invoice.');
+  });
   it('shows Standard, Modern, Classic in order with their subtitles', () => {
     const html = render();
     const order = ['Standard', 'Plain, with light grey lines', 'Modern', 'Colour band with your logo', 'Classic', 'Boxed, black and white, like Tally prints'];
