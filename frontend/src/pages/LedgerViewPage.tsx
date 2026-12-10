@@ -993,8 +993,6 @@ export default function LedgerViewPage() {
           <div className="invoice-list">
             {loadingStatement ? (
               <EmptyState message="Loading statement..." />
-            ) : statement && statement.entries.length === 0 ? (
-              <EmptyState message="No voucher entries in the selected period." />
             ) : null}
             {!loadingStatement && statement && Math.round(statement.opening_balance * 100) !== 0 ? (
               <div className="invoice-row">
@@ -1009,6 +1007,9 @@ export default function LedgerViewPage() {
                 </span>
                 <div className="invoice-row__actions" />
               </div>
+            ) : null}
+            {!loadingStatement && statement && statement.entries.length === 0 ? (
+              <EmptyState message="No voucher entries in the selected period." />
             ) : null}
             {!loadingStatement && statement
               ? statement.entries.map((entry, idx) => (
