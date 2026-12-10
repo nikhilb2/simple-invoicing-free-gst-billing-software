@@ -5214,6 +5214,15 @@ a.invoice-row {
     grid-template-columns: 1fr;
   }
 
+  /* The 1fr above replaces minmax(0, 1fr), so the column is sized from its
+     content. On the composer the long conversion-banner sentence makes that
+     expensive, and it is redone on every keystroke (400-590ms per key with
+     100 lines on a throttled phone). Keep the 0 minimum here. */
+  .invoice-composer-page .content-grid,
+  .invoice-composer-page .stack {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   /* Stacked, the form sits above the list rather than beside it — sticking it
      would pin it over the list it is meant to sit next to. */
   .content-grid--aside-form > :first-child {
