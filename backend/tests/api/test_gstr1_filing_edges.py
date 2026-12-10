@@ -776,6 +776,63 @@ def test_missing_hsn_validation_rows_include_product_identity_for_grouping(clien
     assert all(row["severity"] == "error" for row in rows)
 
 
+def _note_missing_hsn_rows(errors, note):
+    # A note can share its number with a bill here, so tell its row by the Table 12 message.
+    return [
+        e for e in errors
+        if e["invoice_number"] == note["credit_note_number"] and e["field"] == "HSN (Zip Folder)"
+        and e["message"].startswith("Missing HSN, which Table 12 needs")
+    ]
+
+
+def test_missing_hsn_row_lists_active_credit_notes_and_the_note_row_has_its_own_code(client, seller):
+    product = _create_product(client, "HSN-CN", "Zip Folder", hsn_sac=None)
+    buyer = _create_ledger(client, "Walk-in")
+    with_note = _sale(client, buyer, product)
+    without_note = _sale(client, buyer, product)
+    note = _note(client, [with_note])
+
+    errors = _validate(client)["errors"]
+    rows = {e["invoice_number"]: e for e in errors if e.get("code") == "missing_hsn"}
+
+    assert rows[with_note["invoice_number"]]["credit_note_numbers"] == [note["credit_note_number"]]
+    assert rows[without_note["invoice_number"]]["credit_note_numbers"] is None
+    [note_row] = _note_missing_hsn_rows(errors, note)
+    assert note_row["code"] == "credit_note_missing_hsn"
+
+
+def test_a_credit_note_on_a_bill_from_another_period_keeps_its_missing_hsn_as_another_problem(
+    client, seller, db_session,
+):
+    # October bill, November note, November bill: only the November bill gets a
+    # missing-HSN row, so the note's line is a problem of its own (#1670 review).
+    product = _create_product(client, "HSN-OP", "Zip Folder", hsn_sac=None)
+    buyer = _create_ledger(client, "Walk-in")
+    earlier = _sale(client, buyer, product)
+    this_period = _sale(client, buyer, product)
+    note = _note(client, [earlier])
+    _move_out_of_period(db_session, earlier)
+
+    errors = _validate(client)["errors"]
+
+    assert [e["invoice_number"] for e in errors if e.get("code") == "missing_hsn"] == [this_period["invoice_number"]]
+    [note_row] = _note_missing_hsn_rows(errors, note)
+    assert note_row["severity"] == "error"
+    assert note_row["code"] is None
+
+
+def test_a_cancelled_credit_note_is_not_listed_on_the_missing_hsn_row(client, seller):
+    product = _create_product(client, "HSN-CX", "Zip Folder", hsn_sac=None)
+    sold = _sale(client, _create_ledger(client, "Walk-in"), product)
+    cancelled = _note(client, [sold])
+    assert client.post(f"/api/credit-notes/{cancelled['id']}/cancel").status_code == 200
+    active = _note(client, [sold])
+
+    [row] = [e for e in _validate(client)["errors"] if e.get("code") == "missing_hsn"]
+
+    assert row["credit_note_numbers"] == [active["credit_note_number"]]
+
+
 def test_invalid_nonempty_hsn_is_not_marked_as_missing_hsn():
     # Product creation validates HSNs up front; exercise the shared GSTR-1
     # classifier directly so invalid non-empty values are not grouped as missing.

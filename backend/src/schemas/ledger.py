@@ -321,6 +321,8 @@ class Gstr1ValidationError(BaseModel):
     product_id: int | None = None
     item_name: str | None = None
     code: str | None = None
+    # Active credit notes against the bill on a missing-HSN row (#1670).
+    credit_note_numbers: list[str] | None = None
 
 
 class Gstr1ValidationResult(BaseModel):

@@ -107,4 +107,46 @@ describe('Gstr1MissingHsnPanel', () => {
     expect(html).toContain('Checking…');
     expect(html).toContain('disabled=""');
   });
+
+  test('marks a bill with a credit note and explains the way out once', () => {
+    const withNotes = item(1);
+    withNotes.invoiceNumbers = ['INV-2026-007', 'INV-2026-008'];
+    withNotes.creditNotes = { 'INV-2026-008': ['CN-2026-003', 'CN-2026-005'] };
+    const html = render([withNotes, { ...item(2), creditNotes: { 'INV-2026-008': ['CN-2026-003', 'CN-2026-005'] } }]);
+
+    expect(html).toContain('INV-2026-007, INV-2026-008 (credit note)');
+    expect(html).not.toContain('INV-2026-007 (credit note)');
+    expect(html).toContain("A bill with a credit note can&#x27;t be saved until the credit note is cancelled");
+    expect((html.match(/INV-2026-008: credit notes CN-2026-003, CN-2026-005/g) || []).length).toBe(1);
+    expect(html).toContain('Open Credit / Debit Notes and cancel the credit note.');
+    expect(html).toContain('Open the bill and save it again.');
+    expect(html).toContain('Make the credit note again with the same date. It gets a new number.');
+    expect(html).toContain('Then press Check again.');
+    expect(html.indexOf('Then open each bill and save it again.')).toBeLessThan(html.indexOf('gstr1-missing-hsn-credit'));
+    expect(html.indexOf('Then press Check again.')).toBeLessThan(html.indexOf('Check again</button>'));
+  });
+
+  test('uses the singular for one credit note', () => {
+    const one = item(1);
+    one.creditNotes = { 'INV-2026-001': ['CN-2026-003'] };
+    expect(render([one])).toContain('INV-2026-001: credit note CN-2026-003');
+  });
+
+  test('has no credit-note box when no bill has a credit note', () => {
+    const html = render([item(1)]);
+    expect(html).not.toContain('gstr1-missing-hsn-credit');
+    expect(html).not.toContain('(credit note)');
+  });
+
+  test('lists at most six credit-note bills and then says how many more', () => {
+    const bills = Array.from({ length: 7 }, (_, index) => `INV-2026-00${index + 1}`);
+    const seven = item(1);
+    seven.invoiceNumbers = bills;
+    seven.creditNotes = Object.fromEntries(bills.map((bill, index) => [bill, [`CN-2026-00${index + 1}`]]));
+    const html = render([seven]);
+
+    expect((html.match(/: credit note CN-/g) || []).length).toBe(6);
+    expect(html).toContain('and 1 more</li>');
+    expect(html).not.toContain('INV-2026-007: credit note');
+  });
 });

@@ -5,6 +5,8 @@ export type MissingHsnExportItem = {
   productId: number | null;
   itemName: string;
   invoiceNumbers: string[];
+  /** Active credit notes by bill number; only bills that have one (#1670). */
+  creditNotes?: Record<string, string[]>;
 };
 
 /** Groups validation's per-bill-line missing-HSN errors into one row per product. */
@@ -19,10 +21,15 @@ export function groupMissingHsnExportItems(errors: Gstr1ValidationError[]): Miss
     const key = productId === null ? `name:${itemName.toLocaleLowerCase()}` : `product:${productId}`;
     const existing = grouped.get(key);
 
+    const notes = error.invoice_number && error.credit_note_numbers?.length
+      ? { [error.invoice_number]: error.credit_note_numbers }
+      : undefined;
+
     if (existing) {
       if (error.invoice_number && !existing.invoiceNumbers.includes(error.invoice_number)) {
         existing.invoiceNumbers.push(error.invoice_number);
       }
+      if (notes) existing.creditNotes = { ...existing.creditNotes, ...notes };
       continue;
     }
 
@@ -31,6 +38,7 @@ export function groupMissingHsnExportItems(errors: Gstr1ValidationError[]): Miss
       productId,
       itemName,
       invoiceNumbers: error.invoice_number ? [error.invoice_number] : [],
+      ...(notes ? { creditNotes: notes } : {}),
     });
   }
 
@@ -59,9 +67,15 @@ export function getHttpStatusCode(error: unknown): number | null {
   return typeof status === 'number' ? status : null;
 }
 
-/** Whether validation found a blocking error other than a missing HSN/SAC code. */
+/** Whether validation found a blocking error other than a missing HSN/SAC code (on a bill or its credit note). */
 export function hasOtherBlockingGstr1Errors(errors: Gstr1ValidationError[]): boolean {
-  return errors.some((error) => error.severity === 'error' && error.code !== 'missing_hsn');
+  // A credit note's own missing HSN is the same problem as the bill's, so it is not "other".
+  return errors.some(
+    (error) =>
+      error.severity === 'error' &&
+      error.code !== 'missing_hsn' &&
+      error.code !== 'credit_note_missing_hsn',
+  );
 }
 
 export type MissingHsnExportPanelState = {

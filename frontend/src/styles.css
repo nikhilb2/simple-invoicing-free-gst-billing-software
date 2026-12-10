@@ -12902,6 +12902,47 @@ a.ledger-chip:focus-visible {
   align-self: flex-start;
 }
 
+/* A bill with a credit note cannot be saved until the note is cancelled (#1670). */
+.gstr1-missing-hsn-credit {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid rgb(var(--rgb-danger) / 0.18);
+  border-radius: 10px;
+  background: rgb(var(--rgb-panel) / 0.55);
+  color: var(--text);
+}
+
+.gstr1-missing-hsn-credit p,
+.gstr1-missing-hsn-credit ul,
+.gstr1-missing-hsn-credit ol {
+  margin: 0;
+}
+
+.gstr1-missing-hsn-credit__title {
+  font-size: 0.95rem;
+  font-weight: 800;
+}
+
+.gstr1-missing-hsn-credit__bills {
+  list-style: none;
+  padding: 0;
+  font-size: 0.9rem;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.gstr1-missing-hsn-credit__steps {
+  list-style: decimal;
+  padding-left: 1.3rem;
+  font-size: 0.9rem;
+}
+
+.gstr1-missing-hsn-credit__then {
+  font-size: 0.9rem;
+}
+
 @media (max-width: 767px) {
   .gstr1-missing-hsn-row {
     grid-template-columns: minmax(0, 1fr);

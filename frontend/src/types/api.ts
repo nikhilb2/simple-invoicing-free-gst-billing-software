@@ -1115,6 +1115,7 @@ export type Gstr1ValidationError = {
   product_id?: number | null;
   item_name?: string | null;
   code?: string | null;
+  credit_note_numbers?: string[] | null;
 };
 
 export type Gstr1ValidationResult = {

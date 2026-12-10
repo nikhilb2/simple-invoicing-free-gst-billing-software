@@ -122,4 +122,23 @@ describe('missing-HSN export refusal handling', () => {
   test('does not open the panel when validation has no missing-HSN rows', () => {
     expect(missingHsnExportPanelState(400, [otherError])).toBeNull();
   });
+
+  test('carries credit note numbers per bill and drops the other-problems flag for the note\'s own missing HSN', () => {
+    const errors: Gstr1ValidationError[] = [
+      { ...missing(7, 'Widget', 'INV-1'), credit_note_numbers: ['CN-2026-003'] },
+      missing(7, 'Widget', 'INV-2'),
+      {
+        invoice_number: 'CN-2026-003',
+        field: 'HSN (item #9)',
+        message: 'Missing HSN, which Table 12 needs.',
+        severity: 'error',
+        code: 'credit_note_missing_hsn',
+      },
+    ];
+    const panel = missingHsnExportPanelState(400, errors);
+
+    expect(panel?.items[0].creditNotes).toEqual({ 'INV-1': ['CN-2026-003'] });
+    expect(panel?.hasOtherBlockingErrors).toBe(false);
+    expect(hasOtherBlockingGstr1Errors([...errors, otherError])).toBe(true);
+  });
 });
