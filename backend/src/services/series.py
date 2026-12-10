@@ -295,19 +295,7 @@ def generate_next_number(
     # include_year, pad_digits).  This ensures the user-configured numbering
     # style is applied consistently even for backdated/forward-dated invoices.
     format_series = series
-    if (
-        active_financial_year_id is not None
-        and active_financial_year_id != financial_year_id
-    ):
-        active_series_query = db.query(InvoiceSeries).filter(
-            InvoiceSeries.voucher_type == voucher_type,
-            InvoiceSeries.financial_year_id == active_financial_year_id,
-        )
-        if company_id is not None:
-            active_series_query = active_series_query.filter(InvoiceSeries.company_id == company_id)
-        active_series = active_series_query.first()
-        if active_series is not None:
-            format_series = active_series
+
 
     # Resolve the FY for the "FY", "YYYY" and "MM-YYYY" year formats.  Always use
     # the TARGET FY (financial_year_id) so a December 2025 invoice gets "2025-26",
