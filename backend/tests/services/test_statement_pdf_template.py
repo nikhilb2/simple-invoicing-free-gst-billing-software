@@ -120,19 +120,20 @@ class TestVoucherNumberFallback:
         html = render()
         assert "<td>INV-2025-001</td>" in html
 
-    def test_falls_back_to_voucher_type_and_entry_id(self):
+    def test_falls_back_to_voucher_type_without_entry_id(self):
         html = render(entries=[make_entry(reference_number=None)])
-        assert "<td>Sales #17</td>" in html
+        assert "<td>Sales</td>" in html
+        assert "#17" not in html
 
     def test_escapes_the_voucher_type_in_the_fallback(self):
         html = render(
             entries=[make_entry(reference_number=None, voucher_type="A & B")]
         )
-        assert "<td>A &amp; B #17</td>" in html
+        assert "<td>A &amp; B</td>" in html
 
     def test_fallback_has_no_leading_space_without_a_voucher_type(self):
         html = render(entries=[make_entry(reference_number=None, voucher_type="")])
-        assert "<td>#17</td>" in html
+        assert "<td></td>" in html
 
 
 class TestRunningBalance:
@@ -190,6 +191,12 @@ class TestRunningBalance:
         assert "₹3,500.00 Dr" in html
         assert "₹2,500.00 Cr" in html
         assert "-₹" not in html
+
+    def test_non_inr_amounts_use_the_currency_symbol(self):
+        html = self.render_balance(currency="USD")
+        assert "$3,900.00 Dr" in html
+        assert "$2,400.00" in html
+        assert "2,400.00 USD" not in html
 
     def test_zero_balance_has_no_side(self):
         html = self.render_balance(
