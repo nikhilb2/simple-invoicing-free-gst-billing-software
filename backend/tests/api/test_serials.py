@@ -7,6 +7,7 @@ consuming them on a sale, and the core invariant
 ``inventory.quantity == count(serials WHERE status='in_stock')`` holding across
 create → edit → cancel → restore.
 """
+from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -1517,3 +1518,77 @@ def test_cancelling_the_return_sends_the_unit_back_to_the_customer(client, db_se
     assert unit.status == STATUS_SOLD
     assert unit.sales_invoice_id == sold_two_phones["sale"]["id"]
     assert assert_serial_invariant(db_session, sold_two_phones["product_id"]) == 1
+
+
+# ---------------------------------------------------------------------------
+# A supplier credit note names the serials going back (#1608)
+# ---------------------------------------------------------------------------
+
+
+def _send_back_units(client, supplier_id, purchase, serials, number="SUP-CN-1608", quantity=None):
+    return client.post("/api/credit-notes/", json={
+        "ledger_id": supplier_id,
+        "invoice_ids": [purchase["id"]],
+        "credit_note_type": "return",
+        "direction": "inward",
+        "supplier_credit_note_number": number,
+        "supplier_credit_note_date": date.today().isoformat(),
+        "items": [{
+            "invoice_id": purchase["id"],
+            "invoice_item_id": purchase["items"][0]["id"],
+            "quantity": len(serials) if quantity is None else quantity,
+            "serial_numbers": serials,
+        }],
+    })
+
+
+@pytest.fixture
+def bought_three_phones(client, db_session):
+    supplier_id = _create_ledger(client, name="Back-to-supplier Supplier")
+    customer_id = _create_ledger(client, name="Back-to-supplier Customer", gst="27ABCDE9999F1ZW")
+    product_id = _create_product(client, db_session, sku="SER-CN-SUP", name="Galaxy M14 phone")
+    purchase = _stock_of(client, supplier_id, product_id, ["SUP-1", "SUP-2", "SUP-3"])
+    return {"supplier_id": supplier_id, "customer_id": customer_id, "product_id": product_id, "purchase": purchase}
+
+
+def test_a_supplier_return_takes_the_ticked_units_out_of_stock(client, db_session, bought_three_phones):
+    b = bought_three_phones
+    note = _send_back_units(client, b["supplier_id"], b["purchase"], ["SUP-1"])
+    assert note.status_code == 201, note.text
+    assert _serial_row(db_session, "SUP-1").status == STATUS_VOID
+    assert assert_serial_invariant(db_session, b["product_id"]) == 2
+
+    # The default list leaves it out; asking for void shows it with the note the form reads.
+    assert "SUP-1" not in _listed_units(client, b["product_id"])
+    voided = client.get("/api/serials/", params={"product_id": b["product_id"], "status": "void"}).json()["items"]
+    assert [(u["serial_number"], u["note"]) for u in voided] == [
+        ("SUP-1", f"Returned to supplier on credit note {note.json()['credit_note_number']}")
+    ]
+    # The bill still lists all three units, in order.
+    invoice = client.get(f"/api/invoices/{b['purchase']['id']}").json()
+    assert _line_serials(invoice) == ["SUP-1", "SUP-2", "SUP-3"]
+
+
+def test_a_supplier_return_refuses_a_unit_sent_back_or_sold_with_a_refusal_the_form_can_match(client, db_session, bought_three_phones):
+    b = bought_three_phones
+    assert _send_back_units(client, b["supplier_id"], b["purchase"], ["SUP-1"]).status_code == 201
+    sale = _create_invoice(client, b["customer_id"], "sales", b["product_id"], 1, ["SUP-2"])
+
+    again = _send_back_units(client, b["supplier_id"], b["purchase"], ["SUP-1"], number="SUP-CN-2")
+    assert again.status_code == 400, again.text
+    assert again.json()["detail"].startswith("Serial SUP-1 ")
+
+    sold = _send_back_units(client, b["supplier_id"], b["purchase"], ["SUP-2"], number="SUP-CN-3")
+    assert sold.status_code == 400, sold.text
+    assert sold.json()["detail"].startswith("Serial SUP-2 has already been sold")
+    assert sale["invoice_number"] in sold.json()["detail"]
+    assert _serial_row(db_session, "SUP-2").status == STATUS_SOLD
+    assert assert_serial_invariant(db_session, b["product_id"]) == 1
+
+
+def test_a_supplier_return_needs_one_serial_per_unit(client, db_session, bought_three_phones):
+    b = bought_three_phones
+    response = _send_back_units(client, b["supplier_id"], b["purchase"], [], quantity=1)
+    assert response.status_code == 400, response.text
+    assert "provide 1 serial number for this return (0 provided)" in response.json()["detail"]
+    assert assert_serial_invariant(db_session, b["product_id"]) == 3

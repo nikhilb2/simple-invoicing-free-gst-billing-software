@@ -73,3 +73,32 @@ describe('CreditNoteSerialList (issue 1603)', () => {
     expect(html).not.toContain('serial-line__message');
   });
 });
+
+describe('CreditNoteSerialList on a supplier note (issue 1608)', () => {
+  const supplierRows: CreditSerialRow[] = [
+    { serialNumber: 'DEMO-IMEI-0001', tickable: true, detail: null },
+    { serialNumber: 'DEMO-IMEI-0002', tickable: false, detail: 'Now sold on INV-2026-009' },
+    { serialNumber: 'DEMO-IMEI-0003', tickable: false, detail: 'Sent back on DN-2026-001' },
+  ];
+
+  it('asks which ones are going back to the supplier and keeps the same classes', () => {
+    const html = render({ direction: 'inward', rows: supplierRows, picked: ['DEMO-IMEI-0001'] });
+    expect(html).toContain('<legend class="credit-serials__legend">Which ones are going back to the supplier?</legend>');
+    expect(html).toContain('1 of 1 ticked');
+    expect(html).toMatch(/<label class="serial-picker__row is-disabled"><input type="checkbox" disabled=""\/><span class="serial-picker__number">DEMO-IMEI-0002<\/span><span class="serial-picker__meta">Now sold on INV-2026-009<\/span>/);
+    expect(html).toMatch(/<span class="serial-picker__meta">Sent back on DN-2026-001<\/span>/);
+    expect(html).toContain('<p class="credit-serials__hint">Credit qty follows what you tick.</p>');
+  });
+
+  it('shows the amber hint while nothing is ticked', () => {
+    const html = render({ direction: 'inward', rows: supplierRows });
+    expect(html).toContain('<p class="serial-line__message">Tick at least one to include it in this note. Credit qty follows what you tick.</p>');
+  });
+
+  it('says none can go back when every unit is gone', () => {
+    const html = render({ direction: 'inward', rows: supplierRows.slice(1) });
+    expect(html).toContain('None of the units on this bill can go back to the supplier.');
+    expect(html).not.toContain('already been returned');
+    expect(html).toContain('0 of 0 ticked');
+  });
+});

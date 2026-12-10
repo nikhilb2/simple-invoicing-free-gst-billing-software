@@ -16,6 +16,16 @@ export const SERIALS_HINT_EMPTY = 'Tick at least one to include it in this note.
 export const SERIALS_HINT_TICKED = 'Credit qty follows what you tick.';
 export const SERIALS_ALL_RETURNED = 'Every unit on this bill has already been returned.';
 export const SERIALS_LOAD_FAILED = "Couldn't load the serial numbers for this item.";
+// The supplier side (#1608): the same list, with its own words where "returned" would be wrong.
+export const SERIALS_HEADING_SUPPLIER = 'Which ones are going back to the supplier?';
+export const SERIALS_NONE_LEFT_SUPPLIER = 'None of the units on this bill can go back to the supplier.';
+
+/** The heading and the "nothing left to tick" line for a note's direction. */
+export function serialsCopy(direction: CreditNoteDirection): { heading: string; noneLeft: string } {
+  return direction === 'inward'
+    ? { heading: SERIALS_HEADING_SUPPLIER, noneLeft: SERIALS_NONE_LEFT_SUPPLIER }
+    : { heading: SERIALS_HEADING, noneLeft: SERIALS_ALL_RETURNED };
+}
 
 /** One serial the bill sold, as the form shows it. */
 export type CreditSerialRow = {
@@ -29,25 +39,25 @@ export type CreditSerialRow = {
 /**
  * Whether a credit note line takes its quantity from ticked serial numbers.
  *
- * Only a customer return moves serials (a discount note takes none; the
- * supplier side is not covered yet). A line billed before tracking was switched
+ * Only a return moves serials (a discount note takes none), to a customer or
+ * back to a supplier (#1608). A line billed before tracking was switched
  * on (`serials_applied === false`) carries none and keeps its quantity box.
  * The page loads only part of the product list, so a product that is not
  * loaded (`trackSerials: null`) is judged by whether the bill line has serials.
  */
 export function isSerialReturnLine({
   creditNoteType,
-  direction,
   trackSerials,
   item,
 }: {
   creditNoteType: 'return' | 'discount';
-  direction: CreditNoteDirection;
+  /** Kept so callers can pass the note's direction; serials move on either side. */
+  direction?: CreditNoteDirection;
   /** The product's current setting, or null when the product is not in the loaded list. */
   trackSerials: boolean | null;
   item: Pick<InvoiceItem, 'serial_numbers' | 'serials_applied'>;
 }): boolean {
-  if (creditNoteType !== 'return' || direction !== 'outward') return false;
+  if (creditNoteType !== 'return') return false;
   if (item.serials_applied === false) return false;
   // A loaded product decides: tracking off means a typed quantity, even if the
   // bill line kept its serials. Only an unloaded product falls back to the bill.
@@ -70,7 +80,13 @@ export function returnedOnNoteNumber(note: string | null | undefined): string | 
  * means it came back; `sold` on another invoice means it was sold again. A unit
  * missing from the list (written off since) cannot come back either.
  */
-export function creditSerialRows(billSerials: string[], units: Serial[], invoiceId: number): CreditSerialRow[] {
+export function creditSerialRows(
+  billSerials: string[],
+  units: Serial[],
+  invoiceId: number,
+  direction: CreditNoteDirection = 'outward',
+): CreditSerialRow[] {
+  if (direction === 'inward') return supplierSerialRows(billSerials, units, invoiceId);
   const byNumber = new Map(units.map((unit) => [unit.serial_number.toUpperCase(), unit]));
   return billSerials.map((serialNumber) => {
     const unit = byNumber.get(serialNumber.toUpperCase());
@@ -89,6 +105,41 @@ export function creditSerialRows(billSerials: string[], units: Serial[], invoice
     }
     const noteNumber = returnedOnNoteNumber(unit.note);
     return { serialNumber, tickable: false, detail: noteNumber ? `Returned on ${noteNumber}` : 'Already returned' };
+  });
+}
+
+/** The note a supplier return stamped on a unit ("Returned to supplier on credit note DN-2026-001"). */
+export function sentBackNoteNumber(note: string | null | undefined): string | null {
+  const match = /^Returned to supplier on credit note (\S+)$/.exec((note ?? '').trim());
+  return match ? match[1] : null;
+}
+
+/**
+ * The units a purchase bill brought in, in the bill's order (#1608).
+ *
+ * `units` must include voided ones: a unit sent back to the supplier is voided.
+ * Only an `in_stock` unit that came in on this very bill can go back.
+ */
+function supplierSerialRows(billSerials: string[], units: Serial[], invoiceId: number): CreditSerialRow[] {
+  const byNumber = new Map(units.map((unit) => [unit.serial_number.toUpperCase(), unit]));
+  return billSerials.map((serialNumber) => {
+    const unit = byNumber.get(serialNumber.toUpperCase());
+    if (unit?.status === 'in_stock' && unit.purchase_invoice?.id === invoiceId) {
+      return { serialNumber, tickable: true, detail: null };
+    }
+    if (unit?.status === 'sold') {
+      const sale = unit.sales_invoice;
+      return {
+        serialNumber,
+        tickable: false,
+        detail: sale ? `Now sold on ${sale.invoice_number || `#${sale.id}`}` : 'Now sold',
+      };
+    }
+    if (unit?.status === 'void' && /^Returned to supplier/.test((unit.note ?? '').trim())) {
+      const noteNumber = sentBackNoteNumber(unit.note);
+      return { serialNumber, tickable: false, detail: noteNumber ? `Sent back on ${noteNumber}` : 'Already sent back' };
+    }
+    return { serialNumber, tickable: false, detail: 'No longer in stock' };
   });
 }
 
@@ -118,7 +169,19 @@ export function refusedSerial(message: string, lineSerials: string[]): string | 
   return lineSerials.find((serialNumber) => serialNumber.toUpperCase() === code) ?? null;
 }
 
-export function refusedSerialMessage(serialNumber: string): string {
+export function refusedSerialMessage(
+  serialNumber: string,
+  direction: CreditNoteDirection = 'outward',
+  serverMessage = '',
+): string {
+  if (direction === 'inward') {
+    const tail = 'The list is updated; tick the ones going back.';
+    if (/^Serial \S+ has already been sold/.test(serverMessage.trim())) {
+      const sale = /has already been sold on (\S+?)\./.exec(serverMessage)?.[1];
+      return `${serialNumber} can't go back to the supplier: it was sold${sale ? ` on ${sale}` : ''}. Cancel that sale first. ${tail}`;
+    }
+    return `${serialNumber} can't go back to the supplier: it was already sent back on another note. ${tail}`;
+  }
   return `${serialNumber} can't be returned: it was already returned on another note. The list is updated; tick the ones coming back.`;
 }
 

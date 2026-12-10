@@ -10,6 +10,8 @@ import {
   returnLineQuantity,
   returnPayloadItems,
   returnedOnNoteNumber,
+  sentBackNoteNumber,
+  serialsCopy,
   tickedCounter,
 } from './creditNoteSerials';
 
@@ -113,10 +115,12 @@ describe('returnPayloadItems (issue 1603)', () => {
 describe('isSerialReturnLine (issue 1603)', () => {
   const item = { serial_numbers: ['A1'], serials_applied: true };
 
-  it('is a customer return of a tracked line only', () => {
+  it('is a return of a tracked line only, never a discount note', () => {
     expect(isSerialReturnLine({ creditNoteType: 'return', direction: 'outward', trackSerials: true, item })).toBe(true);
     expect(isSerialReturnLine({ creditNoteType: 'discount', direction: 'outward', trackSerials: true, item })).toBe(false);
-    expect(isSerialReturnLine({ creditNoteType: 'return', direction: 'inward', trackSerials: true, item })).toBe(false);
+    // A supplier return moves serials too (#1608).
+    expect(isSerialReturnLine({ creditNoteType: 'return', direction: 'inward', trackSerials: true, item })).toBe(true);
+    expect(isSerialReturnLine({ creditNoteType: 'discount', direction: 'inward', trackSerials: true, item })).toBe(false);
   });
 
   it('keeps the quantity box for a line billed before tracking was on', () => {
@@ -150,6 +154,73 @@ describe('refusedSerial (issue 1603)', () => {
   it('words the inline message as the spec does', () => {
     expect(refusedSerialMessage('DEMO-IMEI-0004')).toBe(
       "DEMO-IMEI-0004 can't be returned: it was already returned on another note. The list is updated; tick the ones coming back.",
+    );
+  });
+});
+
+describe('supplier return serials (issue 1608)', () => {
+  const PURCHASE = 1;
+  const item = { serial_numbers: ['P1', 'P2', 'P3', 'P4'], serials_applied: true };
+  // A purchase bill of four phones: P1 in stock, P2 sold, P3 sent back, P4 written off.
+  const units: Serial[] = [
+    unit('P1', 'in_stock', null),
+    unit('P2', 'sold', { id: 9, number: 'INV-2026-009' }),
+    unit('P3', 'void', null, 'Returned to supplier on credit note DN-2026-001'),
+    unit('P4', 'void', null, 'Written off'),
+  ];
+
+  it('lists every unit the bill brought in, in the bill order, with the reason a unit cannot go back', () => {
+    expect(creditSerialRows(item.serial_numbers, units, PURCHASE, 'inward')).toEqual([
+      { serialNumber: 'P1', tickable: true, detail: null },
+      { serialNumber: 'P2', tickable: false, detail: 'Now sold on INV-2026-009' },
+      { serialNumber: 'P3', tickable: false, detail: 'Sent back on DN-2026-001' },
+      { serialNumber: 'P4', tickable: false, detail: 'No longer in stock' },
+    ]);
+  });
+
+  it('says "Already sent back" when the note number cannot be read, and "No longer in stock" for a unit that is not listed', () => {
+    const rows = creditSerialRows(['P3', 'P9'], [unit('P3', 'void', null, 'Returned to supplier')], PURCHASE, 'inward');
+    expect(rows.map((row) => row.detail)).toEqual(['Already sent back', 'No longer in stock']);
+    expect(sentBackNoteNumber('Returned to supplier on credit note DN-2026-001')).toBe('DN-2026-001');
+    expect(sentBackNoteNumber('Returned on credit note CN-1')).toBeNull();
+  });
+
+  it('only ticks an in-stock unit that came in on this very bill', () => {
+    const other = { ...unit('P1', 'in_stock', null), purchase_invoice: { id: 7, invoice_number: 'PUR-7', invoice_date: '2026-12-01' } };
+    expect(creditSerialRows(['P1'], [other], PURCHASE, 'inward')[0]).toEqual({ serialNumber: 'P1', tickable: false, detail: 'No longer in stock' });
+  });
+
+  it('counts only the tickable units and drops ticks that became disabled', () => {
+    const rows = creditSerialRows(item.serial_numbers, units, PURCHASE, 'inward');
+    expect(tickedCounter(['P1'], rows)).toBe('1 of 1 ticked');
+    expect(keepTickable(['P1', 'P2'], rows)).toEqual(['P1']);
+  });
+
+  it('the customer side is unchanged', () => {
+    expect(creditSerialRows(['P1'], [unit('P1', 'in_stock', null)], PURCHASE)[0].detail).toBe('Already returned');
+  });
+
+  it('sends the ticked serials in the bill order and leaves out a line with no ticks', () => {
+    const lines = [
+      { invoiceId: PURCHASE, invoiceItemId: 40, quantityKey: '1:40', serialLine: true },
+      { invoiceId: PURCHASE, invoiceItemId: 41, quantityKey: '1:41', serialLine: true },
+    ];
+    expect(returnPayloadItems(lines, {}, { '1:40': ['P1', 'P4'], '1:41': [] })).toEqual([
+      { invoice_id: PURCHASE, invoice_item_id: 40, quantity: 2, serial_numbers: ['P1', 'P4'] },
+    ]);
+  });
+
+  it('has its own heading, none-left line and refusals', () => {
+    expect(serialsCopy('inward')).toEqual({
+      heading: 'Which ones are going back to the supplier?',
+      noneLeft: 'None of the units on this bill can go back to the supplier.',
+    });
+    expect(serialsCopy('outward').heading).toBe('Which ones are coming back?');
+    expect(refusedSerialMessage('DEMO-IMEI-0002', 'inward', 'Serial DEMO-IMEI-0002 has already been sold on INV-2026-009. Cancel that sale before returning it to the supplier')).toBe(
+      "DEMO-IMEI-0002 can't go back to the supplier: it was sold on INV-2026-009. Cancel that sale first. The list is updated; tick the ones going back.",
+    );
+    expect(refusedSerialMessage('DEMO-IMEI-0002', 'inward', 'Serial DEMO-IMEI-0002 is no longer in stock')).toBe(
+      "DEMO-IMEI-0002 can't go back to the supplier: it was already sent back on another note. The list is updated; tick the ones going back.",
     );
   });
 });

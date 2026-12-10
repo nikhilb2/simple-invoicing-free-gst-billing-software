@@ -851,7 +851,7 @@ export default function CreditNotesPage() {
       ));
       const refused = refusedLine ? refusedSerial(message, serialTicks[refusedLine.quantityKey] ?? []) : null;
       if (refusedLine && refused) {
-        setSerialErrors((current) => ({ ...current, [refusedLine.quantityKey]: refusedSerialMessage(refused) }));
+        setSerialErrors((current) => ({ ...current, [refusedLine.quantityKey]: refusedSerialMessage(refused, direction, message) }));
         void queryClient.invalidateQueries({ queryKey: serialQueryKeys.allUnits(refusedLine.item.product_id) });
       } else {
         setError(message);
@@ -1336,6 +1336,7 @@ export default function CreditNotesPage() {
                             idPrefix={`credit-line-serials-${lineIndex}`}
                             productId={line.item.product_id}
                             invoiceId={line.invoice.id}
+                            direction={direction}
                             billSerials={line.item.serial_numbers ?? []}
                             picked={serialTicks[line.quantityKey] ?? []}
                             error={serialErrors[line.quantityKey] ?? null}
