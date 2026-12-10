@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import type { InvoiceSeries, InvoiceSeriesUpdate } from '../types/api';
-import { buildSeriesPreview, clampNextSequenceInput, effectiveNextSequence, gstr1SeriesFormatError, parseNextSequenceInput } from './seriesPreview';
+import { buildSeriesPreview, clampNextSequenceInput, effectiveNextSequence, gstr1SeriesFormatError, parseNextSequenceInput, seriesNumberFormatChanged, seriesSavePayload, untouchedNextSequence } from './seriesPreview';
 
 const format: Required<InvoiceSeriesUpdate> = {
   prefix: 'INV', suffix: '', include_year: true, year_format: 'YYYY',
@@ -166,5 +166,61 @@ describe('preview shows the API next number (#1687)', () => {
   test('falls back to the stored counter when the API sends no next number', () => {
     expect(effectiveNextSequence({ next_sequence: 7 })).toBe(7);
     expect(effectiveNextSequence({ next_sequence: 7, next_free_sequence: null })).toBe(7);
+  });
+});
+
+describe('Save keeps the stored counter unless the owner typed one (#1694)', () => {
+  // INV-001 to 003 were issued last year; "Include year" is off and the new year is
+  // active, so the stored counter is 1 and the API says the next bill gets 4.
+  const saved = {
+    id: 1, voucher_type: 'sales', financial_year_id: 2, prefix: 'INV', suffix: '',
+    include_year: false, year_format: 'YYYY', separator: '-', pad_digits: 3,
+    next_sequence: 1, next_free_sequence: 4, created_at: null,
+  } as InvoiceSeries;
+  const draft: Required<InvoiceSeriesUpdate> = {
+    prefix: 'INV', suffix: '', include_year: false, year_format: 'YYYY',
+    separator: '-', pad_digits: 3, next_sequence: 4,
+  };
+
+  test('unchanged card shows 4 / INV-004 and Save sends no counter', () => {
+    expect(untouchedNextSequence(draft, saved)).toBe(4);
+    expect(buildSeriesPreview(draft, untouchedNextSequence(draft, saved), null, now)).toBe('INV-004');
+    expect(seriesSavePayload(draft, false)).not.toHaveProperty('next_sequence');
+  });
+
+  test('changing the prefix to SI shows SI-001 and Save sends no counter', () => {
+    const si = { ...draft, prefix: 'si' };
+    expect(seriesNumberFormatChanged(si, saved)).toBe(true);
+    expect(untouchedNextSequence(si, saved)).toBe(1);
+    expect(buildSeriesPreview(si, untouchedNextSequence(si, saved), null, now)).toBe('SI-001');
+    const payload = seriesSavePayload(si, false);
+    expect(payload).not.toHaveProperty('next_sequence');
+    expect(payload.prefix).toBe('si');
+  });
+
+  test('turning Include year on starts from the stored counter, number 1 of that year', () => {
+    const withYear = { ...draft, include_year: true };
+    expect(untouchedNextSequence(withYear, saved)).toBe(1);
+    expect(buildSeriesPreview(withYear, untouchedNextSequence(withYear, saved), null, now, 2026)).toBe('INV-2026-001');
+  });
+
+  test('a typed 10 is sent', () => {
+    expect(seriesSavePayload({ ...draft, next_sequence: 10 }, true)).toEqual({ ...draft, next_sequence: 10 });
+  });
+
+  test.each<[Partial<InvoiceSeriesUpdate>, boolean]>([
+    [{ suffix: '/A' }, true],
+    [{ separator: '/' }, true],
+    [{ include_year: true }, true],
+    [{ year_format: 'FY' }, false],
+    [{ pad_digits: 4 }, false],
+    [{ prefix: ' inv ' }, false],
+  ])('format change %j: %s', (patch, changed) => {
+    expect(seriesNumberFormatChanged({ ...draft, ...patch }, saved)).toBe(changed);
+  });
+
+  test('year format counts once the year is printed', () => {
+    const yearly = { ...saved, include_year: true };
+    expect(seriesNumberFormatChanged({ ...draft, include_year: true, year_format: 'FY' }, yearly)).toBe(true);
   });
 });

@@ -2,6 +2,7 @@ import re
 from datetime import date, datetime
 from typing import Optional
 
+from sqlalchemy import Integer, cast, func
 from sqlalchemy.orm import Session
 
 from src.core.config import settings
@@ -162,14 +163,17 @@ def gstr1_series_warning(
     series: InvoiceSeries,
     fy: Optional[FinancialYear],
     format_series: Optional[InvoiceSeries] = None,
+    next_sequence: Optional[int] = None,
 ) -> Optional[str]:
     """What to tell the user about a series running out of room, or None.
 
     Unlike gstr1_number_problem this judges the numbers the series will actually
     issue next, so a format that is fine for years stays quiet until it isn't.
+    ``next_sequence`` is the counter the next bill really gets, when the caller
+    knows it (the stored one can sit behind numbers already used).
     """
     formatted_by = format_series or series
-    seq = series.next_sequence or 1
+    seq = next_sequence or series.next_sequence or 1
     number = _format_number(formatted_by, seq, fy)
     if not is_gstr1_document_number(number):
         return (
@@ -217,6 +221,10 @@ def _number_column(voucher_type: str):
     return model, column
 
 
+# The most a series counter may hold; the settings API refuses more (#1694).
+MAX_SEQUENCE = 999_999_999
+
+
 def _highest_used_sequence(
     db: Session,
     voucher_type: str,
@@ -227,26 +235,25 @@ def _highest_used_sequence(
 ) -> int:
     """The highest counter this company has already printed in this exact format.
 
-    One query. Matches numbers that start with the format's head and end with
-    its suffix and read a whole number in between, so INV-010 and INV-10 both
-    count as 10 while INV-2026-004 or BILL-009 do not count for prefix INV.
+    One aggregate query. Matches numbers that start with the format's head, end
+    with its suffix and read a whole number of at most nine digits in between,
+    so INV-010 and INV-10 both count as 10 while INV-2026-004 or BILL-009 do not
+    count for prefix INV. Longer numbers (the timestamps an old fallback issued,
+    e.g. INV-1796904638) are past what the counter can hold, so they are ignored.
     Returns 0 when nothing matches.
     """
     model, column = _number_column(voucher_type)
     head = _number_head(series, fy, invoice_date)
     suffix = series.suffix or ""
-    pattern = re.compile(rf"^{re.escape(head)}(\d+){re.escape(suffix)}$")
-    query = db.query(column).filter(column.startswith(head, autoescape=True))
-    if suffix:
-        query = query.filter(column.endswith(suffix, autoescape=True))
+    digits = len(str(MAX_SEQUENCE))
+    counter = func.substr(column, len(head) + 1, func.length(column) - len(head) - len(suffix))
+    query = db.query(func.max(cast(counter, Integer))).filter(
+        column.startswith(head, autoescape=True),
+        column.regexp_match(rf"^{re.escape(head)}[0-9]{{1,{digits}}}{re.escape(suffix)}$"),
+    )
     if company_id is not None:
         query = query.filter(company_scope(model.company_id, company_id))
-    highest = 0
-    for (number,) in query.all():
-        match = pattern.match(number or "")
-        if match:
-            highest = max(highest, int(match.group(1)))
-    return highest
+    return query.scalar() or 0
 
 
 def _next_free_sequence(
@@ -260,12 +267,18 @@ def _next_free_sequence(
 ) -> tuple[int, str]:
     """The first counter at or after the stored one whose number is free, and that number.
 
-    Jumps past the highest number already used in this format instead of
-    stepping, so a new financial year that restarts at 1 costs one query however
-    many numbers the last year used. Never invents a number outside the format.
+    The stored counter's number is normally free, which costs one indexed lookup.
+    Only when it is taken (rollback leftovers, a new year that restarts at 1 with
+    "Include year" off) does it jump past the highest number already used in
+    this format, so it never steps through a whole year's numbers. Never
+    invents a number outside the format.
     """
+    seq = series.next_sequence or 1
+    number = _format_number(format_series, seq, fy, invoice_date)
+    if not _number_taken(db, voucher_type, number, company_id):
+        return seq, number
     seq = max(
-        series.next_sequence or 1,
+        seq + 1,
         _highest_used_sequence(db, voucher_type, format_series, fy, invoice_date, company_id) + 1,
     )
     # The jump leaves nothing taken above it; this only guards odd leftovers.

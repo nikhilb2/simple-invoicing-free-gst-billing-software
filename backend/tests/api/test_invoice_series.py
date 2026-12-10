@@ -680,3 +680,105 @@ def test_list_reports_the_counter_the_next_bill_will_really_get(client, db_sessi
     item = response.json()[0]
     assert item["next_sequence"] == 1
     assert item["next_free_sequence"] == 4
+
+
+# Settings saves of a series whose stored counter sits behind numbers last year
+# used, with "Include year" off (#1694 review). The card leaves next_sequence out
+# unless the owner typed one, so the route keeps the stored counter.
+def _last_year_used_three(db_session, extra_numbers=()):
+    from src.models.invoice import Invoice
+
+    _seed_company(db_session, 1, "Company A")
+    old = FinancialYear(
+        company_id=1, label="2025-26", start_date=date(2025, 4, 1),
+        end_date=date(2026, 3, 31), is_active=False,
+    )
+    new = FinancialYear(
+        company_id=1, label="2026-27", start_date=date(2026, 4, 1),
+        end_date=date(2027, 3, 31), is_active=True,
+    )
+    db_session.add_all([old, new])
+    db_session.commit()
+    series = _seed_series(db_session, 1, 1, financial_year_id=new.id)
+    series.include_year = False
+    for n in ("INV-001", "INV-002", "INV-003", *extra_numbers):
+        db_session.add(Invoice(invoice_number=n, company_id=1, total_amount=0, created_by=1))
+    db_session.commit()
+    return new.id
+
+
+def _next_bill(db_session, fy_id):
+    from src.services.series import generate_next_number
+
+    db_session.expire_all()
+    return generate_next_number(db_session, "sales", fy_id, company_id=1)
+
+
+def _no_year(**overrides):
+    return _fmt(include_year=False, **overrides)
+
+
+def test_save_with_no_change_keeps_the_next_free_number(client, db_session):
+    fy_id = _last_year_used_three(db_session)
+    assert client.get("/api/invoice-series/").json()[0]["next_free_sequence"] == 4
+
+    response = client.put("/api/invoice-series/1", json=_no_year())
+    assert response.status_code == 200, response.text
+    assert response.json()["next_free_sequence"] == 4
+    assert _next_bill(db_session, fy_id) == "INV-004"
+
+
+def test_prefix_change_starts_the_new_series_at_1(client, db_session):
+    fy_id = _last_year_used_three(db_session)
+
+    response = client.put("/api/invoice-series/1", json=_no_year(prefix="SI"))
+    assert response.status_code == 200, response.text
+    assert response.json()["next_free_sequence"] == 1
+    assert _next_bill(db_session, fy_id) == "SI-001"
+
+
+def test_turning_include_year_on_starts_at_1_of_that_year(client, db_session):
+    fy_id = _last_year_used_three(db_session)
+
+    response = client.put("/api/invoice-series/1", json=_fmt())
+    assert response.status_code == 200, response.text
+    assert response.json()["next_free_sequence"] == 1
+    assert _next_bill(db_session, fy_id) == "INV-2026-001"
+
+
+def test_typed_next_number_is_the_next_bill(client, db_session):
+    fy_id = _last_year_used_three(db_session)
+
+    response = client.put("/api/invoice-series/1", json=_no_year(next_sequence=10))
+    assert response.status_code == 200, response.text
+    assert response.json()["next_free_sequence"] == 10
+    assert _next_bill(db_session, fy_id) == "INV-010"
+
+
+def test_old_timestamp_numbers_do_not_push_the_counter_past_its_limit(client, db_session):
+    # The old fallback issued INV-<unix time> once 1000 numbers were skipped.
+    fy_id = _last_year_used_three(db_session, extra_numbers=("INV-1796904638",))
+
+    free = client.get("/api/invoice-series/").json()[0]["next_free_sequence"]
+    assert free == 4
+    saved = client.put("/api/invoice-series/1", json=_no_year(next_sequence=free))
+    assert saved.status_code == 200, saved.text
+    assert _next_bill(db_session, fy_id) == "INV-004"
+
+
+def test_gstr1_warning_judges_the_number_the_next_bill_really_gets(client, db_session):
+    fy_id = _last_year_used_three(db_session)
+    company = db_session.get(CompanyProfile, 1)
+    company.gst = "27ABCDE1234F1Z0"
+    series = db_session.get(InvoiceSeries, 1)
+    series.prefix = "ABCDEFGHIJKL"
+    from src.models.invoice import Invoice
+    for n in ("ABCDEFGHIJKL-001", "ABCDEFGHIJKL-949"):
+        db_session.add(Invoice(invoice_number=n, company_id=1, total_amount=0, created_by=1))
+    db_session.commit()
+
+    item = client.get("/api/invoice-series/").json()[0]
+    assert item["next_sequence"] == 1
+    assert item["next_free_sequence"] == 950
+    assert item["gstr1_warning"].startswith("50 numbers left before GSTR-1 refuses this series")
+    assert _next_bill(db_session, fy_id) == "ABCDEFGHIJKL-950"

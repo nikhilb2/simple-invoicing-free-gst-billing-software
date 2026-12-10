@@ -19,7 +19,7 @@ import { clearSetupDraft, companyFocusField, companyFormCurrency, isCompanyConfi
 import { createSubmitGuard, isConnectionOrServerError, SAVE_FAILED_MESSAGE } from '../utils/saveFeedback';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { isCurrencyChange } from '../utils/currencyChange';
-import { buildSeriesPreview, clampNextSequenceInput, effectiveNextSequence, gstr1SeriesFormatError, MAX_NEXT_SEQUENCE, parseNextSequenceInput } from '../utils/seriesPreview';
+import { buildSeriesPreview, clampNextSequenceInput, effectiveNextSequence, gstr1SeriesFormatError, MAX_NEXT_SEQUENCE, parseNextSequenceInput, seriesSavePayload, untouchedNextSequence } from '../utils/seriesPreview';
 import { purchaseTdsSetting } from '../utils/tds';
 import { companyIdentityErrors, firstIdentityErrorField, type CompanyIdentityErrors } from '../utils/companyFieldErrors';
 import { GSTIN_LENGTH, gstinError, normalizeGstinInput } from '../utils/gstin';
@@ -435,6 +435,8 @@ function InvoiceSeriesCard({ sectionRef, savedGstin }: { sectionRef?: React.RefO
   const [seriesList, setSeriesList] = useState<InvoiceSeries[]>([]);
   const [drafts, setDrafts] = useState<Record<number, SeriesRowState>>({});
   const [nextSequenceText, setNextSequenceText] = useState<Record<number, string>>({});
+  // Rows whose Next number box the owner changed; only those send a counter on Save.
+  const [nextSequenceEdited, setNextSequenceEdited] = useState<Record<number, boolean>>({});
   const [saving, setSaving] = useState<Record<number, boolean>>({});
   const [rowError, setRowError] = useState<Record<number, string>>({});
   const [rowSuccess, setRowSuccess] = useState<Record<number, string>>({});
@@ -454,12 +456,10 @@ function InvoiceSeriesCard({ sectionRef, savedGstin }: { sectionRef?: React.RefO
         if (cancelled) return;
         setSeriesList(res.data);
         const initial: Record<number, SeriesRowState> = {};
-        const initialText: Record<number, string> = {};
         for (const s of res.data) {
-          // Show the number the next bill really gets, not the stored counter,
-          // which can sit behind numbers an earlier year already used (#1687).
-          const nextSequence = effectiveNextSequence(s);
-          initialText[s.id] = String(nextSequence);
+          // Until the owner types in it, the box shows the number the next bill
+          // really gets (untouchedNextSequence), not the stored counter, which can
+          // sit behind numbers an earlier year already used (#1687).
           initial[s.id] = {
             prefix: s.prefix,
             suffix: s.suffix,
@@ -467,11 +467,12 @@ function InvoiceSeriesCard({ sectionRef, savedGstin }: { sectionRef?: React.RefO
             year_format: s.year_format,
             separator: s.separator,
             pad_digits: s.pad_digits,
-            next_sequence: nextSequence,
+            next_sequence: effectiveNextSequence(s),
           };
         }
         setDrafts(initial);
-        setNextSequenceText(initialText);
+        setNextSequenceText({});
+        setNextSequenceEdited({});
       } catch {
         // non-admin users won't see this card
       } finally {
@@ -492,11 +493,22 @@ function InvoiceSeriesCard({ sectionRef, savedGstin }: { sectionRef?: React.RefO
     const bounded = clampNextSequenceInput(raw);
     setNextSequenceText((prev) => ({ ...prev, [id]: bounded }));
     const value = parseNextSequenceInput(bounded);
-    if (value !== null) patchDraft(id, { next_sequence: value });
+    if (value !== null) {
+      patchDraft(id, { next_sequence: value });
+      setNextSequenceEdited((prev) => ({ ...prev, [id]: true }));
+    }
   }
 
-  function nextSequenceTextOf(id: number): string {
-    return nextSequenceText[id] ?? String(drafts[id]?.next_sequence ?? '');
+  function shownNextSequence(s: InvoiceSeries, draft: SeriesRowState): number {
+    return nextSequenceEdited[s.id] ? draft.next_sequence : untouchedNextSequence(draft, s);
+  }
+
+  function forgetNextSequenceText(id: number) {
+    setNextSequenceText((prev) => {
+      const rest = { ...prev };
+      delete rest[id];
+      return rest;
+    });
   }
 
   async function saveSeries(s: InvoiceSeries) {
@@ -508,11 +520,15 @@ function InvoiceSeriesCard({ sectionRef, savedGstin }: { sectionRef?: React.RefO
     setRowError((prev) => ({ ...prev, [s.id]: '' }));
     setRowSuccess((prev) => ({ ...prev, [s.id]: '' }));
     try {
-      const res = await api.put<InvoiceSeries>(`/invoice-series/${s.id}`, draft);
+      const res = await api.put<InvoiceSeries>(
+        `/invoice-series/${s.id}`,
+        seriesSavePayload(draft, Boolean(nextSequenceEdited[s.id])),
+      );
       setSeriesList((prev) => prev.map((x) => (x.id === s.id ? res.data : x)));
-      const savedNext = effectiveNextSequence(res.data);
-      setNextSequenceText((prev) => ({ ...prev, [s.id]: String(savedNext) }));
-      setDrafts((prev) => ({ ...prev, [s.id]: { ...prev[s.id], next_sequence: savedNext } }));
+      // The box goes back to the response's next free number.
+      forgetNextSequenceText(s.id);
+      setNextSequenceEdited((prev) => ({ ...prev, [s.id]: false }));
+      setDrafts((prev) => ({ ...prev, [s.id]: { ...prev[s.id], next_sequence: effectiveNextSequence(res.data) } }));
       setRowSuccess((prev) => ({ ...prev, [s.id]: 'Saved' }));
       setTimeout(() => setRowSuccess((prev) => ({ ...prev, [s.id]: '' })), 2500);
     } catch (err) {
@@ -546,10 +562,12 @@ function InvoiceSeriesCard({ sectionRef, savedGstin }: { sectionRef?: React.RefO
           const draft = drafts[s.id];
           if (!draft) return null;
           const fyStartYear = activeFY?.start_date ? Number(activeFY.start_date.slice(0, 4)) : null;
-          const preview = buildSeriesPreview(draft, draft.next_sequence, activeFY?.label, undefined, fyStartYear);
-          const longest = buildSeriesPreview(draft, Math.max(draft.next_sequence, 9999), activeFY?.label, undefined, fyStartYear);
-          const formatError = gstr1SeriesFormatError(draft, s, savedGstin, activeFY?.label, undefined, fyStartYear);
-          const nextSequenceInvalid = parseNextSequenceInput(nextSequenceTextOf(s.id)) === null;
+          const nextSequence = shownNextSequence(s, draft);
+          const shownNextSequenceText = nextSequenceText[s.id] ?? String(nextSequence);
+          const preview = buildSeriesPreview(draft, nextSequence, activeFY?.label, undefined, fyStartYear);
+          const longest = buildSeriesPreview(draft, Math.max(nextSequence, 9999), activeFY?.label, undefined, fyStartYear);
+          const formatError = gstr1SeriesFormatError({ ...draft, next_sequence: nextSequence }, s, savedGstin, activeFY?.label, undefined, fyStartYear);
+          const nextSequenceInvalid = parseNextSequenceInput(shownNextSequenceText) === null;
           return (
             <div key={s.id} className="panel" style={{ padding: '16px' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
@@ -631,11 +649,14 @@ function InvoiceSeriesCard({ sectionRef, savedGstin }: { sectionRef?: React.RefO
                     min={1}
                     max={MAX_NEXT_SEQUENCE}
                     step={1}
-                    value={nextSequenceTextOf(s.id)}
+                    value={shownNextSequenceText}
                     onChange={(e) => changeNextSequence(s.id, e.target.value)}
                     onBlur={() => {
-                      if (nextSequenceInvalid) {
+                      if (!nextSequenceInvalid) return;
+                      if (nextSequenceEdited[s.id]) {
                         setNextSequenceText((prev) => ({ ...prev, [s.id]: String(draft.next_sequence) }));
+                      } else {
+                        forgetNextSequenceText(s.id);
                       }
                     }}
                     aria-invalid={nextSequenceInvalid ? true : undefined}

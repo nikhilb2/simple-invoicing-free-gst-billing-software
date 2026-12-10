@@ -54,6 +54,7 @@ def _series_out(db: Session, series: InvoiceSeries, company: CompanyProfile) -> 
     if _reaches_gstr1(series, company):
         out.gstr1_warning = gstr1_series_warning(
             series, _series_fy(db, series, company), _active_series(db, series, company),
+            next_sequence=out.next_free_sequence,
         )
     return out
 

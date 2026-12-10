@@ -84,3 +84,42 @@ export function gstr1SeriesFormatError(
 export function effectiveNextSequence(series: Pick<InvoiceSeries, 'next_sequence' | 'next_free_sequence'>): number {
   return series.next_free_sequence ?? series.next_sequence;
 }
+
+/**
+ * Whether the draft prints its numbers with a different head or tail than the saved
+ * series: prefix, suffix, separator, Include year or (with the year on) year format.
+ * Padding is left out, because the API counts INV-004 and INV-0004 as the same number.
+ */
+type SavedNumberFormat = Pick<InvoiceSeries, 'prefix' | 'suffix' | 'separator' | 'include_year' | 'year_format'>;
+
+export function seriesNumberFormatChanged(draft: InvoiceSeriesUpdate, saved: SavedNumberFormat): boolean {
+  return draft.prefix.trim().toUpperCase() !== saved.prefix
+    || draft.suffix.trim().toUpperCase() !== saved.suffix
+    || draft.separator !== saved.separator
+    || draft.include_year !== saved.include_year
+    || (draft.include_year && draft.year_format !== saved.year_format);
+}
+
+/**
+ * What the "Next number" box shows while the owner has not typed in it. The API's
+ * next free number was worked out for the saved format, so while the draft's format
+ * differs the box starts from the stored counter, which a Save keeps (#1694).
+ */
+export function untouchedNextSequence(
+  draft: InvoiceSeriesUpdate,
+  saved: SavedNumberFormat & Pick<InvoiceSeries, 'next_sequence' | 'next_free_sequence'>,
+): number {
+  return seriesNumberFormatChanged(draft, saved) ? saved.next_sequence : effectiveNextSequence(saved);
+}
+
+/**
+ * The body of a series Save. The counter goes only when the owner changed the box;
+ * left out, the API keeps the stored counter, so a new format starts at its own
+ * next free number instead of the old format's (#1694).
+ */
+export function seriesSavePayload(draft: Required<InvoiceSeriesUpdate>, nextSequenceEdited: boolean): InvoiceSeriesUpdate {
+  if (nextSequenceEdited) return draft;
+  const format: InvoiceSeriesUpdate = { ...draft };
+  delete format.next_sequence;
+  return format;
+}

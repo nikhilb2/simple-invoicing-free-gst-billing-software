@@ -67,7 +67,7 @@ def test_no_timestamp_fallback_for_a_configured_series(db_session):
 
 def test_unpadded_and_padded_forms_both_count(db_session):
     company_id, fy_id, series = _setup(db_session)
-    _use(db_session, company_id, ["INV-010", "INV-12"])
+    _use(db_session, company_id, ["INV-001", "INV-010", "INV-12"])
 
     assert generate_next_number(db_session, "sales", fy_id, company_id=company_id) == "INV-013"
 
@@ -85,7 +85,7 @@ def test_other_prefixes_and_other_companies_do_not_move_the_counter(db_session):
 
 def test_prefix_with_like_wildcards_is_matched_literally(db_session):
     company_id, fy_id, series = _setup(db_session, prefix="A_B")
-    _use(db_session, company_id, ["AXB-900", "A%B-800", "A_B-005"])
+    _use(db_session, company_id, ["AXB-900", "A%B-800", "A_B-001", "A_B-005"])
 
     assert generate_next_number(db_session, "sales", fy_id, company_id=company_id) == "A_B-006"
 
@@ -98,3 +98,36 @@ def test_stored_counter_ahead_of_used_numbers_is_kept(db_session):
 
     assert peek_next_sequence(db_session, series) == 50
     assert generate_next_number(db_session, "sales", fy_id, company_id=company_id) == "INV-050"
+
+
+def test_ten_digit_timestamp_numbers_are_ignored(db_session):
+    # The old fallback issued INV-<unix time>; following it would push the counter
+    # past 999,999,999 and settings could no longer be saved (#1694 review).
+    company_id, fy_id, series = _setup(db_session)
+    _use(db_session, company_id, ["INV-001", "INV-002", "INV-003", "INV-1796904638"])
+
+    assert peek_next_sequence(db_session, series) == 4
+    assert generate_next_number(db_session, "sales", fy_id, company_id=company_id) == "INV-004"
+
+
+def test_nine_digit_numbers_still_count(db_session):
+    company_id, fy_id, series = _setup(db_session)
+    _use(db_session, company_id, ["INV-001", "INV-123456789"])
+
+    assert peek_next_sequence(db_session, series) == 123456790
+
+
+def test_free_stored_counter_skips_the_highest_number_lookup(db_session, monkeypatch):
+    import src.services.series as series_service
+
+    company_id, fy_id, series = _setup(db_session)
+    series.next_sequence = 4
+    db_session.commit()
+    _use(db_session, company_id, ["INV-001", "INV-002", "INV-003"])
+
+    def must_not_run(*args, **kwargs):
+        raise AssertionError("looked up the highest number although the stored one is free")
+
+    monkeypatch.setattr(series_service, "_highest_used_sequence", must_not_run)
+    assert peek_next_sequence(db_session, series) == 4
+    assert generate_next_number(db_session, "sales", fy_id, company_id=company_id) == "INV-004"
