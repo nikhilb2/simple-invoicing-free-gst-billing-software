@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { Plus } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { voucherTypeLabel } from '../utils/getStarted';
+import { showComposerSubmitHint } from '../features/firstInvoiceTour/tourSteps';
 import { plural } from '../utils/formatting';
 import { isQuotationVoucher, type ComposerVoucherType } from '../utils/quotationDraft';
 
@@ -107,4 +108,13 @@ export function QuotationsFirstRunNote() {
       </Link>
     </div>
   );
+}
+
+/** Beside Create invoice on a first bill, so creating it does not feel final (#1706). */
+export const COMPOSER_SUBMIT_HINT_ID = 'composer-submit-hint';
+export const COMPOSER_SUBMIT_HINT = 'You can still edit or cancel this bill after you create it.';
+
+export function ComposerSubmitHint(props: Parameters<typeof showComposerSubmitHint>[0]) {
+  if (!showComposerSubmitHint(props)) return null;
+  return <p className="field-hint composer-submit__hint" id={COMPOSER_SUBMIT_HINT_ID}>{COMPOSER_SUBMIT_HINT}</p>;
 }

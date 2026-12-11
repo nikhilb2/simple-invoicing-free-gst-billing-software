@@ -136,7 +136,7 @@ describe('the steps', () => {
     expect(guideFor(EMPTY).action?.body).toBe('Type the name, then tap Add new customer. You stay on this page.');
     expect(guideFor({ ...EMPTY, ledgerFormOpen: true }).action?.body).toBe('Tap Save. You can add phone and address later.');
     expect(guideFor({ ...READY, stockShortage: true }).action?.body).toBe('Not enough in stock for this bill. Tap here to add it. Your bill stays as it is.');
-    expect(guideFor(READY).action?.body).toBe('Tap Create invoice. This saves a real bill.');
+    expect(guideFor(READY).action?.body).toBe('Tap Create invoice. You can still edit or cancel it later.');
   });
 
   test('"Tap" on a touch screen, "Click" with a mouse', () => {

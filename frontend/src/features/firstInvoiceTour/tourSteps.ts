@@ -188,7 +188,7 @@ const CREATE: Guide = {
   action: {
     selector: tour('create-invoice'),
     title: 'Create the invoice',
-    body: 'Tap Create invoice. This saves a real bill.',
+    body: 'Tap Create invoice. You can still edit or cancel it later.',
   },
 };
 
@@ -325,4 +325,23 @@ export function showComposerNextStep({
   isNewSalesInvoice: boolean;
 }): boolean {
   return !tourRunning && hasInvoice === false && isNewSalesInvoice;
+}
+
+/**
+ * Whether the line beside Create invoice shows (#1706): a new sales invoice
+ * in a company with no invoice yet, and no "can't create yet" reason taking
+ * its place in the bar. Unlike the next-step line it also shows while the
+ * walkthrough runs, next to its step 3 card, so there is no tour check here.
+ * `hasInvoice` is null or undefined until that is known, which shows nothing.
+ */
+export function showComposerSubmitHint({
+  hasInvoice,
+  isNewSalesInvoice,
+  submitReason,
+}: {
+  hasInvoice: boolean | null | undefined;
+  isNewSalesInvoice: boolean;
+  submitReason: string;
+}): boolean {
+  return isNewSalesInvoice && hasInvoice === false && !submitReason;
 }

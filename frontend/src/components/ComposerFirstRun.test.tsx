@@ -4,7 +4,10 @@ import { describe, expect, it } from 'vitest';
 import {
   BILL_TYPE_HINT,
   BillTypeRow,
+  COMPOSER_SUBMIT_HINT,
+  COMPOSER_SUBMIT_HINT_ID,
   ComposerInvoiceCount,
+  ComposerSubmitHint,
   FIRST_ITEM_HINT,
   FIRST_CUSTOMER_TEXT,
   FirstCustomerHint,
@@ -127,5 +130,33 @@ describe('QuotationsFirstRunNote', () => {
     expect(html).toContain('href="/invoices"');
     expect(html).toContain('button button--ghost button--small');
     expect(html).toContain('New invoice');
+  });
+});
+
+describe('ComposerSubmitHint', () => {
+  const render = (props: Partial<Parameters<typeof ComposerSubmitHint>[0]> = {}) => renderToStaticMarkup(
+    <ComposerSubmitHint isNewSalesInvoice hasInvoice={false} submitReason="" {...props} />,
+  );
+
+  it('shows beside Create invoice on a new sales invoice in a company with no invoice yet', () => {
+    expect(render()).toBe(
+      '<p class="field-hint composer-submit__hint" id="composer-submit-hint">You can still edit or cancel this bill after you create it.</p>',
+    );
+    expect(COMPOSER_SUBMIT_HINT).toBe('You can still edit or cancel this bill after you create it.');
+    expect(COMPOSER_SUBMIT_HINT_ID).toBe('composer-submit-hint');
+  });
+
+  it('hides while a reason it cannot be created yet is showing, so the bar grows by one line only', () => {
+    expect(render({ submitReason: 'Choose a customer.' })).toBe('');
+  });
+
+  it('hides once the company has an invoice, and before that is known', () => {
+    expect(render({ hasInvoice: true })).toBe('');
+    expect(render({ hasInvoice: undefined })).toBe('');
+    expect(render({ hasInvoice: null })).toBe('');
+  });
+
+  it('hides when it is not a new sales invoice, such as an edit, a quotation, a purchase, a payment or a receipt', () => {
+    expect(render({ isNewSalesInvoice: false })).toBe('');
   });
 });

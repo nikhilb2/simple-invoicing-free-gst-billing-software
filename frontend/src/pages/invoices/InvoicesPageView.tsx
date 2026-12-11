@@ -89,9 +89,9 @@ import { invoiceQueryKeys } from '../../features/invoices/queryKeys';
 import { missingQuantity, readStockShortage } from '../../features/invoices/stockShortage';
 import { useFirstInvoiceTourStore } from '../../store/useFirstInvoiceTourStore';
 import ComposerNextStep from '../../components/ComposerNextStep';
-import { BillTypeRow, ComposerInvoiceCount, FirstCustomerHint, FirstItemButton, VoucherTypeSelect } from '../../components/ComposerFirstRun';
+import { BillTypeRow, COMPOSER_SUBMIT_HINT_ID, ComposerInvoiceCount, ComposerSubmitHint, FirstCustomerHint, FirstItemButton, VoucherTypeSelect } from '../../components/ComposerFirstRun';
 import { useCompanyHasInvoice } from '../../features/firstInvoiceTour/useCompanyHasInvoice';
-import { FIRST_INVOICE_QUERY_KEY } from '../../features/firstInvoiceTour/tourSteps';
+import { FIRST_INVOICE_QUERY_KEY, showComposerSubmitHint } from '../../features/firstInvoiceTour/tourSteps';
 import { useInvoiceComposerStore } from '../../store/useInvoiceComposerStore';
 import LedgerQuickCreateModal from './components/LedgerQuickCreateModal';
 import ProductQuickCreateModal, { serialAndDecimalOptionsVisible } from './components/ProductQuickCreateModal';
@@ -2550,6 +2550,10 @@ export default function InvoicesPage() {
     changeOpened: placeOfSupplyChangeFor !== null && placeOfSupplyChangeFor === selectedLedgerId,
   });
   const isDefaultEntryTitle = isDefaultEntry({ editingInvoiceId, editingQuotation, conversion, challanConversion });
+  const isNewSalesInvoice = !isQuote && voucherType === 'sales' && isDefaultEntryTitle;
+  /* First bill only (#1706): beside Create invoice, unless a reason it can't
+     be created yet is showing in the bar instead. */
+  const showSubmitHint = showComposerSubmitHint({ isNewSalesInvoice, hasInvoice: companyHasInvoice, submitReason });
   const pickerItem = pickerItemId !== null ? items.find((item) => item.id === pickerItemId) ?? null : null;
   const pickerProduct = pickerItem ? findProduct(Number(pickerItem.productId)) : undefined;
 
@@ -2638,7 +2642,7 @@ export default function InvoicesPage() {
           })() : null}
 
           <ComposerNextStep
-            isNewSalesInvoice={!isQuote && voucherType === 'sales' && isDefaultEntryTitle}
+            isNewSalesInvoice={isNewSalesInvoice}
             ledgerChosen={Boolean(selectedLedgerId)}
             productChosen={Boolean(items[0]?.productId)}
           />
@@ -3708,6 +3712,7 @@ export default function InvoicesPage() {
                 </button>
               ) : null}
               <div className="composer-submit" ref={composerBarRef}>
+                <ComposerSubmitHint isNewSalesInvoice={isNewSalesInvoice} hasInvoice={companyHasInvoice} submitReason={submitReason} />
                 {/* Tapping the strip goes back to the first problem. The fields keep their
                     own messages, so it needs no keyboard stop of its own. */}
                 {submitReason ? <p className="form-error composer-submit__reason" role="alert" onClick={revealFirstProblem}>{submitReason}</p> : null}
@@ -3725,7 +3730,7 @@ export default function InvoicesPage() {
                   {submitting ? 'Saving...' : `${editingQuotation ? 'Update' : 'Create'} ${documentName}`}
                 </button>
               ) : (
-                <button data-tour="create-invoice" className="button button--primary" disabled={submitting} title={editingInvoiceId ? 'Update invoice' : 'Create invoice'} aria-label={editingInvoiceId ? 'Update invoice' : 'Create invoice'}>
+                <button data-tour="create-invoice" className="button button--primary" disabled={submitting} title={editingInvoiceId ? 'Update invoice' : 'Create invoice'} aria-label={editingInvoiceId ? 'Update invoice' : 'Create invoice'} aria-describedby={showSubmitHint ? COMPOSER_SUBMIT_HINT_ID : undefined}>
                   {submitting ? (editingInvoiceId ? 'Updating invoice...' : 'Creating invoice...') : editingInvoiceId ? 'Update invoice' : 'Create invoice'}
                 </button>
               )}
