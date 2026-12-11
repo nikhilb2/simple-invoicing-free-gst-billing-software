@@ -5,6 +5,7 @@ import PaymentModeAccount from './PaymentModeAccount';
 import type { CompanyAccount } from '../types/api';
 
 vi.mock('../context/FYContext', () => ({ useFY: () => ({ fyList: [], activeFY: null }) }));
+vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ isAdmin: false }) }));
 
 function render(overrides: Partial<Parameters<typeof ReceiptModal>[0]> = {}) {
   return renderToString(

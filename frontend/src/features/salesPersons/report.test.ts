@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
+  reportEmailAttachmentHint,
+  reportEmailSubject,
+  reportPdfFilename,
   BILL_STATUS_OPTIONS,
   betweenLabel,
   billsTitle,
   buildSalesReportParams,
   canRecordPayments,
+  canShareReports,
   defaultSalesRange,
   exportsDisabled,
   filenameFromDisposition,
@@ -16,6 +20,9 @@ import {
   parseSalesReportFilters,
   paymentStatusChip,
   rangeLabel,
+  reportShareIntro,
+  reportShareLabel,
+  reportShareMessage,
   salesPersonFilterOptions,
   salesReportCsvPath,
   salesReportPdfPath,
@@ -213,5 +220,66 @@ describe('Export CSV and PDF (#1551)', () => {
     expect(exportsDisabled('none', empty)).toBe(true);
     expect(exportsDisabled(1, { ...empty, total: 3 })).toBe(false);
     expect(exportsDisabled('all', undefined)).toBe(false);
+  });
+});
+
+describe('sharing a report on WhatsApp (#1551)', () => {
+  const range = { fromDate: '2026-12-01', toDate: '2026-12-07' };
+
+  it('is for admin and manager only', () => {
+    expect(canShareReports('admin')).toBe(true);
+    expect(canShareReports('manager')).toBe(true);
+    expect(canShareReports('staff')).toBe(false);
+    expect(canShareReports(null)).toBe(false);
+    expect(canShareReports(undefined)).toBe(false);
+  });
+
+  it('writes the message Naina drew, with the filter and no amount', () => {
+    expect(reportShareMessage('Ravi Kumar', 'Sharma Traders', range, 'unpaid')).toBe(
+      'Sales report for Ravi Kumar from Sharma Traders\n1 Dec 2026 to 7 Dec 2026, unpaid bills\nOpen it to see each bill and download the PDF:',
+    );
+    expect(reportShareMessage('Ravi Kumar', 'Sharma Traders', range, 'paid').split('\n')[1]).toBe('1 Dec 2026 to 7 Dec 2026, paid bills');
+    expect(reportShareMessage('Ravi Kumar', 'Sharma Traders', range, 'all').split('\n')[1]).toBe('1 Dec 2026 to 7 Dec 2026');
+    expect(reportShareMessage('Ravi Kumar', 'Sharma Traders', range, 'unpaid')).not.toMatch(/₹|Rs/);
+  });
+
+  it('leaves out the business when the company has no name', () => {
+    expect(reportShareMessage('Ravi Kumar', '  ', range, 'all').split('\n')[0]).toBe('Sales report for Ravi Kumar');
+    expect(reportShareMessage('Ravi Kumar', null, range, 'all').split('\n')[0]).toBe('Sales report for Ravi Kumar');
+  });
+
+  it('names the person, dates and filter in the dialog', () => {
+    expect(reportShareLabel('Ravi Kumar')).toBe('Sales report: Ravi Kumar');
+    expect(reportShareIntro('Ravi Kumar', range, 'unpaid')).toBe(
+      'Anyone with this link can view this report, with no sign-in. It shows Ravi Kumar’s unpaid bills from 1 Dec 2026 to 7 Dec 2026, with current figures. Another date range or filter makes a new link. Revoke it here to stop it working.',
+    );
+    expect(reportShareIntro('Ravi Kumar', range, 'all')).toContain('Ravi Kumar’s bills from');
+    expect(reportShareIntro('Ravi Kumar', range, 'paid')).toContain('Ravi Kumar’s paid bills from');
+  });
+});
+
+describe('emailing a report (#1551)', () => {
+  const range = { fromDate: '2026-12-01', toDate: '2026-12-07' };
+
+  it('fills the subject with the business, the dates and the filter (no bracket for All)', () => {
+    expect(reportEmailSubject('Sharma Traders', range, 'unpaid')).toBe(
+      'Sales report from Sharma Traders: 1 Dec 2026 to 7 Dec 2026 (unpaid bills)',
+    );
+    expect(reportEmailSubject(' Sharma  Traders ', range, 'paid')).toBe(
+      'Sales report from Sharma Traders: 1 Dec 2026 to 7 Dec 2026 (paid bills)',
+    );
+    expect(reportEmailSubject('Sharma Traders', range, 'all')).toBe('Sales report from Sharma Traders: 1 Dec 2026 to 7 Dec 2026');
+    expect(reportEmailSubject(undefined, range, 'all')).toBe('Sales report: 1 Dec 2026 to 7 Dec 2026');
+  });
+
+  it('names the attached PDF as Export PDF does', () => {
+    expect(reportPdfFilename('Ravi Kumar', range, 'unpaid')).toBe('sales-report-ravi-kumar-2026-12-01-to-2026-12-07-unpaid.pdf');
+    expect(reportPdfFilename('Ravi Kumar', range, 'all')).toBe('sales-report-ravi-kumar-2026-12-01-to-2026-12-07.pdf');
+    expect(reportPdfFilename('  A.K. Singh & Sons ', range, 'paid')).toBe('sales-report-a-k-singh-sons-2026-12-01-to-2026-12-07-paid.pdf');
+    expect(reportPdfFilename('रवि', range, 'all')).toBe('sales-report-sales-person-2026-12-01-to-2026-12-07.pdf');
+  });
+
+  it('says which PDF is attached', () => {
+    expect(reportEmailAttachmentHint('x.pdf')).toBe('The PDF (x.pdf) is attached.');
   });
 });

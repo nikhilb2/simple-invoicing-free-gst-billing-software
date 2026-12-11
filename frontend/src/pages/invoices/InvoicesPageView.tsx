@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { invoiceToastMessage } from '../../utils/invoiceToast';
+import { invoiceSaveWarningMessage } from '../../utils/invoiceSaveWarnings';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router-dom';
 import { shouldResetQuotationEntry } from '../../utils/quotationNavigation';
@@ -2354,11 +2355,11 @@ export default function InvoicesPage() {
           lines: payload.items,
           products,
         }) + (repeatNote ? ` ${repeatNote}` : '');
-        const warningNote =
-          res.data.warnings?.includes('invoice_date_outside_fy') && activeFY
-            ? ` ⚠️ Date is outside the active financial year (${activeFY.label}).`
-            : '';
-        setSuccess(baseMsg + warningNote);
+        const warningNote = invoiceSaveWarningMessage(
+          res.data.warnings,
+          activeFY ? `⚠️ Date is outside the active financial year (${activeFY.label}).` : '',
+        );
+        setSuccess([baseMsg, warningNote].filter(Boolean).join(' '));
         setPreviewInvoice(res.data);
         if (voucherType === 'sales') useFirstInvoiceTourStore.getState().invoiceCreated();
       }
@@ -2582,6 +2583,7 @@ export default function InvoicesPage() {
       <StatusToasts
         error={feedbackError || error}
         success={success || feedbackSuccess}
+        successDurationMs={(success || feedbackSuccess).includes('⚠️') ? 10_000 : undefined}
         onClearError={() => {
           setError('');
           clearFeedbackError();
@@ -3687,14 +3689,14 @@ export default function InvoicesPage() {
 
             <div className="button-row">
               {editingInvoiceId ? (
-                <button type="button" className="button button--secondary" onClick={resetInvoiceForm} title="Cancel invoice edit" aria-label="Cancel invoice edit">
+                <button type="button" className="link-button link-button--tap composer-cancel" onClick={resetInvoiceForm} title="Cancel invoice edit" aria-label="Cancel invoice edit">
                   Cancel edit
                 </button>
               ) : null}
               {editingQuotation || conversion || challanConversion ? (
                 <button
                   type="button"
-                  className="button button--secondary"
+                  className="link-button link-button--tap composer-cancel"
                   onClick={() => {
                     resetInvoiceForm();
                     clearQuotationParams();

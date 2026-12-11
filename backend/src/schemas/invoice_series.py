@@ -13,6 +13,9 @@ class InvoiceSeriesOut(BaseModel):
     year_format: str
     separator: str
     next_sequence: int
+    # The counter the next bill really gets: the stored one, moved past numbers
+    # already used in this format. Filled in by the route.
+    next_free_sequence: Optional[int] = None
     pad_digits: int
     created_at: Optional[datetime] = None
     # Set when this series' numbers are about to break, or already break, the

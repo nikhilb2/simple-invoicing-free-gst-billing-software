@@ -317,6 +317,18 @@ class Gstr1ValidationError(BaseModel):
     field: str
     message: str
     severity: str = "error"  # "error" | "warning"
+    # Machine-readable identity for grouping missing-HSN export issues (#1592).
+    product_id: int | None = None
+    item_name: str | None = None
+    code: str | None = None
+    # Active credit notes against the bill on a missing-HSN row (#1670).
+    credit_note_numbers: list[str] | None = None
+    # A credit note's missing-HSN row on a bill from an earlier month (#1690).
+    # invoice_number stays the note's number.
+    bill_number: str | None = None
+    bill_date: date | None = None
+    credit_note_number: str | None = None
+    credit_note_date: date | None = None
 
 
 class Gstr1ValidationResult(BaseModel):

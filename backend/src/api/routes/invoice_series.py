@@ -10,7 +10,12 @@ from src.models.invoice_series import InvoiceSeries
 from src.models.user import User, UserRole
 from src.schemas.invoice_series import InvoiceSeriesOut, InvoiceSeriesUpdate
 from src.services.financial_year import get_active_fy
-from src.services.series import gstr1_number_problem, gstr1_series_warning, shared_number_conflict
+from src.services.series import (
+    gstr1_number_problem,
+    gstr1_series_warning,
+    peek_next_sequence,
+    shared_number_conflict,
+)
 from src.api.deps import get_active_company
 
 router = APIRouter()
@@ -45,9 +50,11 @@ def _active_series(db: Session, series: InvoiceSeries, company: CompanyProfile) 
 
 def _series_out(db: Session, series: InvoiceSeries, company: CompanyProfile) -> InvoiceSeriesOut:
     out = InvoiceSeriesOut.model_validate(series)
+    out.next_free_sequence = peek_next_sequence(db, series)
     if _reaches_gstr1(series, company):
         out.gstr1_warning = gstr1_series_warning(
             series, _series_fy(db, series, company), _active_series(db, series, company),
+            next_sequence=out.next_free_sequence,
         )
     return out
 

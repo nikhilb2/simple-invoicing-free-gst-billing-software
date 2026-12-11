@@ -1,6 +1,7 @@
 import type { Product } from '../../types/api';
 
-export type SerialStatus = 'in_stock' | 'sold';
+/** `void` is a unit written off, from a cancelled receipt, or sent back to a supplier; lists leave it out unless asked. */
+export type SerialStatus = 'in_stock' | 'sold' | 'void';
 
 /** The invoice a serial arrived on, or went out on. */
 export type SerialInvoiceRef = {

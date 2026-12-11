@@ -19,6 +19,10 @@ import useDebouncedValue from '../hooks/useDebouncedValue';
 import { focusAfterCancelDialog } from '../utils/creditNoteCancelFocus';
 import CreditNotesList from './credit-notes/CreditNotesList';
 import CreditNoteSerialPicker from './credit-notes/CreditNoteSerialPicker';
+import { fetchLedgerById, fetchProductById } from '../features/invoices/api';
+import { useLineProductFetch } from './invoices/lineProducts';
+import { billProductsToFetch, keepFetched, ledgersToFetch, withLedgers, withProducts } from './credit-notes/fetchMissingNames';
+import { withLedger } from '../utils/typedLedgerMatch';
 import { serialQueryKeys } from '../features/serials/queryKeys';
 import {
   isSerialReturnLine,
@@ -27,7 +31,8 @@ import {
   returnLineQuantity,
   returnPayloadItems,
 } from '../utils/creditNoteSerials';
-import { invoiceCreditStatusMeta } from '../common/invoiceCreditStatus';
+import { fullyReturnedMeta, invoiceCreditStatusMeta } from '../common/invoiceCreditStatus';
+import { isFullyReturned, leftToReturn, soldReturnedText, withLeftDefaults } from '../utils/creditNoteReturns';
 import type {
   CompanyProfile,
   CreditNote,
@@ -51,6 +56,7 @@ import { toIsoDate } from '../utils/dateRanges';
 import { exportCreditNotesCsv } from './credit-notes/exports';
 import { numericParam, useDeepLinkScroll } from '../utils/deepLink';
 import FirstBillEmptyState from '../components/FirstBillEmptyState';
+import { fetchAllPages } from '../utils/pagination';
 import { useCompanyHasInvoice } from '../features/firstInvoiceTour/useCompanyHasInvoice';
 import { isFirstRun } from '../utils/getStarted';
 
@@ -71,6 +77,50 @@ const createCreditNoteTypeLabels: Record<'return' | 'discount', string> = {
 
 function createQuantityKey(invoiceId: number, invoiceItemId: number) {
   return `${invoiceId}:${invoiceItemId}`;
+}
+
+export function clearInvoiceSearchParam(searchParams: URLSearchParams): URLSearchParams {
+  if (!searchParams.has('invoice')) return searchParams;
+  const next = new URLSearchParams(searchParams);
+  next.delete('invoice');
+  return next;
+}
+
+export function preloadedInvoiceIds(invoice: Pick<Invoice, 'id' | 'status'>): number[] {
+  return invoice.status === 'active' ? [invoice.id] : [];
+}
+
+export function nextCreditNoteSearchParams(
+  searchParams: URLSearchParams,
+  {
+    formOpen,
+    invoicePreloading,
+    selectedLedgerId,
+    selectedInvoiceIds,
+  }: {
+    formOpen: boolean;
+    invoicePreloading: boolean;
+    selectedLedgerId: string;
+    selectedInvoiceIds: number[];
+  },
+): URLSearchParams | null {
+  if (!selectedLedgerId || !formOpen || invoicePreloading) return null;
+  const currentLedgerId = searchParams.get('ledger') || '';
+  const currentInvoiceId = searchParams.get('invoice') || '';
+  const nextInvoiceId = selectedInvoiceIds.length === 1 ? String(selectedInvoiceIds[0]) : '';
+
+  if (currentLedgerId === selectedLedgerId && currentInvoiceId === nextInvoiceId) {
+    return null;
+  }
+
+  const nextParams = new URLSearchParams(searchParams);
+  nextParams.set('ledger', selectedLedgerId);
+  if (nextInvoiceId) {
+    nextParams.set('invoice', nextInvoiceId);
+  } else {
+    nextParams.delete('invoice');
+  }
+  return nextParams;
 }
 
 export default function CreditNotesPage() {
@@ -116,6 +166,14 @@ export default function CreditNotesPage() {
   const [dateError, setDateError] = useState<string | null>(null);
 
   const [loadingBootstrap, setLoadingBootstrap] = useState(true);
+  const [invoicePreloading, setInvoicePreloading] = useState(Boolean(queryInvoiceId));
+  // Refs let the preload effect read the current direction and update search
+  // params without listing them in its deps (which would re-fetch on URL
+  // updates or manual tab switches).
+  const directionRef = useRef(direction);
+  directionRef.current = direction;
+  const setSearchParamsRef = useRef(setSearchParams);
+  setSearchParamsRef.current = setSearchParams;
   const [loadingCreditNotes, setLoadingCreditNotes] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -234,9 +292,13 @@ export default function CreditNotesPage() {
   // stock and GSTR-1 each read differently.
   const expectedVoucherType = direction === 'inward' ? 'purchase' : 'sales';
 
+  // Every bill, across all pages: one page of 500 left later bills out of the picker (#1641).
   const fetchInvoices = useCallback(
-    () => api.get<PaginatedInvoices>('/invoices/', {
-      params: { page_size: 500, show_cancelled: false, voucher_type: expectedVoucherType },
+    () => fetchAllPages<Invoice>(async (page, pageSize) => {
+      const res = await api.get<PaginatedInvoices>('/invoices/', {
+        params: { page, page_size: pageSize, show_cancelled: false, voucher_type: expectedVoucherType },
+      });
+      return res.data;
     }),
     [expectedVoucherType],
   );
@@ -257,9 +319,11 @@ export default function CreditNotesPage() {
         if (cancelled) return;
 
         setCompany(companyRes.data);
-        setLedgers(ledgersRes.data.items);
-        setProducts(productsRes.data.items);
-        setAllInvoices(invoicesRes.data.items);
+        // Keep a customer or item already fetched by id or found by search (#1635):
+        // this load runs again when the direction tab changes.
+        setLedgers((current) => keepFetched(ledgersRes.data.items, current));
+        setProducts((current) => keepFetched(productsRes.data.items, current));
+        setAllInvoices(invoicesRes);
 
         // This load runs again when the voucher type changes; keep the ledger
         // the user already picked and only default to the first one.
@@ -284,7 +348,10 @@ export default function CreditNotesPage() {
   }, [fetchInvoices]);
 
   useEffect(() => {
-    if (!queryInvoiceId) return;
+    if (!queryInvoiceId) {
+      setInvoicePreloading(false);
+      return;
+    }
     let cancelled = false;
 
     (async () => {
@@ -295,13 +362,23 @@ export default function CreditNotesPage() {
         if (invoiceRes.data.ledger_id) {
           // Landing on a purchase invoice should open the Purchase tab, not
           // leave the user on Sales staring at an empty invoice list.
-          setDirection(invoiceRes.data.voucher_type === 'purchase' ? 'inward' : 'outward');
+          const nextDirection: CreditNoteDirection =
+            invoiceRes.data.voucher_type === 'purchase' ? 'inward' : 'outward';
+          if (directionRef.current !== nextDirection) {
+            setLoadingBootstrap(true);
+          }
+          setDirection(nextDirection);
           setSelectedLedgerId(String(invoiceRes.data.ledger_id));
-          setSelectedInvoiceIds([invoiceRes.data.id]);
+          setSelectedInvoiceIds(preloadedInvoiceIds(invoiceRes.data));
         }
       } catch (err) {
         if (!cancelled) {
           setError(getApiErrorMessage(err, 'Unable to preload invoice for credit note creation'));
+          setSearchParamsRef.current(clearInvoiceSearchParam, { replace: true });
+        }
+      } finally {
+        if (!cancelled) {
+          setInvoicePreloading(false);
         }
       }
     })();
@@ -395,10 +472,30 @@ export default function CreditNotesPage() {
     ));
   }, [allInvoices, expectedVoucherType, selectedLedgerId]);
 
+  /* Past the first 500 products or customers, a bill item or a note's customer is not in
+     the lists above and showed as "Product #<id>" / "Customer #<id>". Fetch each missing
+     one by id and add it to the same list, the way the invoice composer does (#1635).
+     The number shows until the answer arrives, and stays if the fetch fails. The fetched
+     ledgers also serve the note preview phone number and the cancel question below. */
+  const missingBillProductIds = billProductsToFetch(!loadingBootstrap, products, filteredInvoices);
+  useLineProductFetch(missingBillProductIds, fetchProductById, (fetched) => {
+    setProducts((current) => withProducts(current, fetched));
+  });
+  const missingLedgerIds = ledgersToFetch(!loadingBootstrap, ledgers, [
+    ...creditNotes.map((note) => note.ledger_id),
+    Number(selectedLedgerId),
+    previewCreditNote?.ledger_id ?? 0,
+    cancelTarget?.ledger_id ?? 0,
+  ]);
+  useLineProductFetch(missingLedgerIds, fetchLedgerById, (fetched) => {
+    setLedgers((current) => withLedgers(current, fetched));
+  });
+
   useEffect(() => {
-    // Until the invoices have loaded every selection would look stale, which
-    // dropped the invoice a deep link had just picked.
-    if (!selectedLedgerId || loadingBootstrap) return;
+    // Until both the invoice list and any deep-linked invoice preload have
+    // finished, selections would either look stale or miss pruning once the
+    // list settles (e.g. a cancelled bill).
+    if (!selectedLedgerId || loadingBootstrap || invoicePreloading) return;
 
     setSelectedInvoiceIds((current) => current.filter((invoiceId) =>
       filteredInvoices.some((invoice) => invoice.id === invoiceId)
@@ -421,29 +518,35 @@ export default function CreditNotesPage() {
       );
       return Object.fromEntries(Object.entries(current).filter(([key]) => allowedKeys.has(key)));
     });
-  }, [filteredInvoices, loadingBootstrap, selectedLedgerId]);
+  }, [filteredInvoices, invoicePreloading, loadingBootstrap, selectedLedgerId]);
 
   useEffect(() => {
-    if (!selectedLedgerId || !formOpen) return;
-    const currentLedgerId = searchParams.get('ledger') || '';
-    const currentInvoiceId = searchParams.get('invoice') || '';
-    const nextInvoiceId = selectedInvoiceIds.length === 1 ? String(selectedInvoiceIds[0]) : '';
-
-    if (currentLedgerId === selectedLedgerId && currentInvoiceId === nextInvoiceId) {
-      return;
+    const nextParams = nextCreditNoteSearchParams(searchParams, {
+      formOpen,
+      invoicePreloading,
+      selectedLedgerId,
+      selectedInvoiceIds,
+    });
+    if (nextParams) {
+      setSearchParams(nextParams, { replace: true });
     }
-
-    const nextParams = new URLSearchParams(searchParams);
-    nextParams.set('ledger', selectedLedgerId);
-    if (nextInvoiceId) {
-      nextParams.set('invoice', nextInvoiceId);
-    } else {
-      nextParams.delete('invoice');
-    }
-    setSearchParams(nextParams, { replace: true });
-  }, [formOpen, searchParams, selectedInvoiceIds, selectedLedgerId, setSearchParams]);
+  }, [formOpen, invoicePreloading, searchParams, selectedInvoiceIds, selectedLedgerId, setSearchParams]);
 
   const selectedInvoiceMap = useMemo(() => new Set(selectedInvoiceIds), [selectedInvoiceIds]);
+
+  // A goods return can't take a bill with nothing left to return (#1600). A bill
+  // ticked for a discount note, or opened from a link, is unticked here.
+  const fullyReturnedIds = useMemo(() => new Set(
+    creditNoteType === 'return' ? filteredInvoices.filter(isFullyReturned).map((invoice) => invoice.id) : [],
+  ), [creditNoteType, filteredInvoices]);
+  const firstPickableInvoiceId = filteredInvoices.find((invoice) => !fullyReturnedIds.has(invoice.id))?.id;
+  useEffect(() => {
+    if (loadingBootstrap || fullyReturnedIds.size === 0) return;
+    setSelectedInvoiceIds((current) => {
+      const next = current.filter((invoiceId) => !fullyReturnedIds.has(invoiceId));
+      return next.length === current.length ? current : next;
+    });
+  }, [fullyReturnedIds, loadingBootstrap]);
 
   const selectedLineItems = useMemo<SelectedLineItem[]>(() => {
     return filteredInvoices
@@ -468,6 +571,12 @@ export default function CreditNotesPage() {
       );
   }, [creditNoteType, direction, filteredInvoices, products, selectedInvoiceMap]);
 
+  // A typed return line starts at what is left of it (#1600); a cleared field stays empty.
+  const returnQuantities = useMemo(
+    () => (creditNoteType === 'return' ? withLeftDefaults(quantities, selectedLineItems) : quantities),
+    [creditNoteType, quantities, selectedLineItems],
+  );
+
   const payloadItems = useMemo(() => {
     if (creditNoteType === 'discount') {
       return selectedLineItems
@@ -487,19 +596,20 @@ export default function CreditNotesPage() {
         quantityKey: line.quantityKey,
         serialLine: line.serialLine,
       })),
-      quantities,
+      returnQuantities,
       serialTicks,
     );
-  }, [creditNoteType, discountAmounts, quantities, selectedLineItems, serialTicks]);
+  }, [creditNoteType, discountAmounts, returnQuantities, selectedLineItems, serialTicks]);
 
   const createBlocker = creditNoteCreateBlocker({
     hasLedger: Boolean(selectedLedgerId),
-    hasAvailableInvoices: filteredInvoices.length > 0,
+    hasAvailableInvoices: filteredInvoices.length > fullyReturnedIds.size,
     hasInvoice: selectedInvoiceIds.length > 0,
     hasLineItems: selectedLineItems.length > 0,
     hasAmount: selectedLineItems.length > 0 && payloadItems.length > 0,
     creditNoteType,
     direction,
+    firstLineSerial: selectedLineItems[0]?.serialLine ?? false,
   });
 
   // What each selected line billed, which is the most notes can credit against it.
@@ -522,8 +632,8 @@ export default function CreditNotesPage() {
       const billed = billedLineTotals.get(line.quantityKey) ?? line.item.line_total;
       return creditLineError('discount', discountAmounts[line.quantityKey] ?? '', billed, (n) => formatCurrency(n, currencyCode), { maxDecimals: 2 });
     }
-    return creditLineError('quantity', returnLineQuantity(line, quantities, serialTicks), line.item.quantity, String, line.wholeQuantity ? { whole: true } : { maxDecimals: 3 });
-  }, [billedLineTotals, creditNoteType, currencyCode, discountAmounts, quantities, serialTicks]);
+    return creditLineError('quantity', returnLineQuantity(line, returnQuantities, serialTicks), leftToReturn(line.item), String, line.wholeQuantity ? { whole: true } : { maxDecimals: 3 });
+  }, [billedLineTotals, creditNoteType, currencyCode, discountAmounts, returnQuantities, serialTicks]);
 
   const previewTotal = useMemo(() => {
     if (creditNoteType === 'discount') {
@@ -548,9 +658,9 @@ export default function CreditNotesPage() {
       .map((line) => ({
         invoice: line.invoice,
         item: line.item,
-        quantity: Number(returnLineQuantity(line, quantities, serialTicks) || 0),
+        quantity: Number(returnLineQuantity(line, returnQuantities, serialTicks) || 0),
       })));
-  }, [creditNoteType, discountAmounts, lineError, quantities, selectedLineItems, serialTicks]);
+  }, [creditNoteType, discountAmounts, lineError, returnQuantities, selectedLineItems, serialTicks]);
 
   const discountPreviewSplit = useMemo(() => {
     if (creditNoteType !== 'discount') {
@@ -615,9 +725,11 @@ export default function CreditNotesPage() {
     setSelectedLedgerId('');
   }
 
-  function handleLedgerChange(nextLedgerId: string) {
+  function handleLedgerChange(nextLedgerId: string, ledger?: Ledger) {
     const back = nextLedgerId !== '' && nextLedgerId === unpickedLedgerRef.current;
     unpickedLedgerRef.current = '';
+    // Keep what the search found: a customer past the first 500 is not in the list (#1635).
+    if (ledger) setLedgers((current) => withLedger(current, ledger));
     setSelectedLedgerId(nextLedgerId);
     /* Escape, or the same name typed back: the invoices and amounts chosen for that customer stay. */
     if (back) return;
@@ -676,7 +788,9 @@ export default function CreditNotesPage() {
     if (submitting) return;
 
     if (createBlocker) {
-      const target = document.getElementById(createBlocker.targetId);
+      const target = [createBlocker.targetId, ...(createBlocker.fallbackIds ?? [])]
+        .map((id) => document.getElementById(id))
+        .find((element) => element !== null);
       target?.scrollIntoView({ block: 'center' });
       target?.focus();
       return;
@@ -748,7 +862,7 @@ export default function CreditNotesPage() {
       next.delete('ledger');
       next.delete('invoice');
       setSearchParams(next, { replace: true });
-      setAllInvoices((await fetchInvoices()).data.items);
+      setAllInvoices(await fetchInvoices());
     } catch (err) {
       const message = getApiErrorMessage(err, 'Unable to create credit note');
       // A refused serial of a line on screen shows under that line's list, which
@@ -758,7 +872,7 @@ export default function CreditNotesPage() {
       ));
       const refused = refusedLine ? refusedSerial(message, serialTicks[refusedLine.quantityKey] ?? []) : null;
       if (refusedLine && refused) {
-        setSerialErrors((current) => ({ ...current, [refusedLine.quantityKey]: refusedSerialMessage(refused) }));
+        setSerialErrors((current) => ({ ...current, [refusedLine.quantityKey]: refusedSerialMessage(refused, direction, message) }));
         void queryClient.invalidateQueries({ queryKey: serialQueryKeys.allUnits(refusedLine.item.product_id) });
       } else {
         setError(message);
@@ -780,7 +894,7 @@ export default function CreditNotesPage() {
       setSuccess('Credit note cancelled.');
       setRefreshKey((value) => value + 1);
       setPreviewCreditNote(null);
-      setAllInvoices((await fetchInvoices()).data.items);
+      setAllInvoices(await fetchInvoices());
     } catch (err) {
       setError(getApiErrorMessage(err, 'Unable to cancel credit note'));
     } finally {
@@ -1098,8 +1212,10 @@ export default function CreditNotesPage() {
                   ) : null}
 
                   <div className="stack" style={{ gap: '10px' }}>
-                    {filteredInvoices.map((invoice, invoiceIndex) => {
-                      const creditStatus = invoiceCreditStatusMeta[invoice.credit_status];
+                    {filteredInvoices.map((invoice) => {
+                      // Nothing left to return (#1600): greyed, can't be ticked, its own badge.
+                      const fullyReturned = fullyReturnedIds.has(invoice.id);
+                      const creditStatus = fullyReturned ? fullyReturnedMeta : invoiceCreditStatusMeta[invoice.credit_status];
                       const checked = selectedInvoiceMap.has(invoice.id);
                       return (
                         <label
@@ -1111,21 +1227,26 @@ export default function CreditNotesPage() {
                             border: checked ? '1px solid var(--accent)' : '1px solid var(--border)',
                             borderRadius: '12px',
                             alignItems: 'flex-start',
-                            cursor: 'pointer',
+                            cursor: fullyReturned ? 'not-allowed' : 'pointer',
+                            ...(fullyReturned ? { opacity: 0.6, background: 'var(--bg-soft)' } : {}),
                           }}
                         >
                           <input
                             type="checkbox"
-                            id={invoiceIndex === 0 ? 'credit-note-first-invoice' : undefined}
+                            id={invoice.id === firstPickableInvoiceId ? 'credit-note-first-invoice' : undefined}
+                            disabled={fullyReturned}
                             checked={checked}
                             onChange={() => handleToggleInvoice(invoice.id)}
                             style={{ marginTop: '4px' }}
                           />
-                          <div style={{ flex: 1 }}>
+                          <div style={{ flex: 1, minWidth: 0 }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
                               <div>
                                 <strong>{invoice.invoice_number || `#${invoice.id}`}</strong>
                                 <p style={{ margin: '4px 0 0', color: 'var(--text-muted)' }}>Date {formatDate(invoice.invoice_date)} • {plural(invoice.items.length, 'item')}</p>
+                                {fullyReturned ? (
+                                  <p style={{ margin: '4px 0 0', color: 'var(--text-muted)', fontSize: '0.8rem' }}>Nothing left to return.</p>
+                                ) : null}
                               </div>
                               <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                                 <span style={{ padding: '4px 10px', borderRadius: '999px', background: creditStatus.background, color: creditStatus.color, fontSize: '0.8rem', fontWeight: 600 }}>
@@ -1134,7 +1255,7 @@ export default function CreditNotesPage() {
                                 <span style={{ fontWeight: 600 }}>{formatCurrency(invoice.total_amount, invoice.company_currency_code || currencyCode)}</span>
                               </div>
                             </div>
-                            <p style={{ margin: '8px 0 0', color: 'var(--text-muted)' }}>
+                            <p style={{ margin: '8px 0 0', color: 'var(--text-muted)', overflowWrap: 'anywhere' }}>
                               {(invoice.items || []).slice(0, 3).map((item) => {
                                 const matchedProduct = products.find((product) => product.id === item.product_id);
                                 return `${matchedProduct?.name || `Product #${item.product_id}`} x${item.quantity}`;
@@ -1177,14 +1298,26 @@ export default function CreditNotesPage() {
                       // The inline error shows on blur and on submit (#1089).
                       const error = lineError(line);
                       const errorShown = Boolean(error && (submitAttempted || lineTouched[line.quantityKey]));
+                      // A goods return shows what came back and caps at what is left (#1600).
+                      const left = leftToReturn(line.item);
+                      const allReturned = creditNoteType === 'return' && left === 0;
 
                       return (
-                      <div key={line.quantityKey} className="credit-line">
+                      <div
+                        key={line.quantityKey}
+                        className="credit-line"
+                        style={allReturned ? { opacity: 0.6, background: 'var(--bg-soft)' } : undefined}
+                      >
                         <div className="credit-line__name">
                           <strong>{line.productName}</strong>
                           <p className="credit-line__meta">
-                            Invoice {line.invoice.invoice_number || `#${line.invoice.id}`} • Qty {line.item.quantity} • GST {line.item.gst_rate}%
+                            Invoice {line.invoice.invoice_number || `#${line.invoice.id}`} • {creditNoteType === 'discount' ? `Qty ${line.item.quantity} • ` : null}GST {line.item.gst_rate}%
                           </p>
+                          {creditNoteType === 'return' ? (
+                            <p className="credit-line__meta">
+                              {soldReturnedText(line.item)}<strong>Left {left}</strong>
+                            </p>
+                          ) : null}
                         </div>
                         <div className="credit-line__total">
                           <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '0.85rem' }}>Line total</p>
@@ -1195,6 +1328,12 @@ export default function CreditNotesPage() {
                             </p>
                           ) : null}
                         </div>
+                        {allReturned ? (
+                          <div>
+                            <span style={{ display: 'block', marginBottom: '4px' }}>Credit qty</span>
+                            <strong>All returned</strong>
+                          </div>
+                        ) : (
                         <label>
                           <span style={{ display: 'block', marginBottom: '4px' }}>
                             {creditNoteType === 'discount' ? 'Discount (incl tax)' : 'Credit qty'}
@@ -1204,7 +1343,7 @@ export default function CreditNotesPage() {
                             className="input"
                             type="number"
                             min={0}
-                            max={creditNoteType === 'discount' ? billedLineTotal : line.item.quantity}
+                            max={creditNoteType === 'discount' ? billedLineTotal : left}
                             step={creditNoteType === 'discount' ? '0.01' : line.wholeQuantity ? '1' : '0.001'}
                             id={`credit-line-input-${lineIndex}`}
                             // A serial line's quantity is the serials ticked below (#1603).
@@ -1212,7 +1351,7 @@ export default function CreditNotesPage() {
                             title={line.serialLine ? 'Credit qty follows the serial numbers you tick' : undefined}
                             value={creditNoteType === 'discount'
                               ? (discountAmounts[line.quantityKey] || '')
-                              : returnLineQuantity(line, quantities, serialTicks)}
+                              : returnLineQuantity(line, returnQuantities, serialTicks)}
                             aria-invalid={errorShown ? 'true' : undefined}
                             aria-describedby={errorShown ? `credit-line-error-${lineIndex}` : undefined}
                             onBlur={() => setLineTouched((current) => ({ ...current, [line.quantityKey]: true }))}
@@ -1233,16 +1372,18 @@ export default function CreditNotesPage() {
                             placeholder="0"
                           />
                         </label>
+                        )}
                         {errorShown && error ? (
                           <p className="field-error credit-line__error" id={`credit-line-error-${lineIndex}`} role="alert">
                             {error}
                           </p>
                         ) : null}
-                        {line.serialLine ? (
+                        {line.serialLine && !allReturned ? (
                           <CreditNoteSerialPicker
                             idPrefix={`credit-line-serials-${lineIndex}`}
                             productId={line.item.product_id}
                             invoiceId={line.invoice.id}
+                            direction={direction}
                             billSerials={line.item.serial_numbers ?? []}
                             picked={serialTicks[line.quantityKey] ?? []}
                             error={serialErrors[line.quantityKey] ?? null}

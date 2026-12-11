@@ -15,7 +15,7 @@ const NO_FY_LABEL = '2045-46';
 // A date after the active FY's end gets the "outside" warning when its own FY
 // exists (fy-invoice-series creates 2032-33), and the refusal text when it
 // doesn't (#1150). Either way the user is warned before saving.
-const AFTER_FY_WARNING = /outside the active financial year|isn't set up yet/;
+const AFTER_FY_WARNING = /outside the active financial year|isn't started yet/;
 
 /**
  * Ensure the test FY exists and is the active FY.
@@ -63,8 +63,9 @@ test.describe('FY Date Warning — InvoicesPage invoice form', () => {
 
     const warning = page.locator('.field-warning');
     await expect(warning).toBeVisible({ timeout: 3_000 });
-    await expect(warning).toContainText(`This date is in FY ${NO_FY_LABEL}, which isn't set up yet.`);
-    await expect(warning).toContainText(`Or pick a date in FY ${TEST_FY_LABEL}.`);
+    // After the last year: the year is due, and no older date is offered (#1709).
+    await expect(warning).toContainText(`FY ${NO_FY_LABEL} isn't started yet.`);
+    await expect(warning).not.toContainText('pick a date');
   });
 
   test('warning disappears when invoice date is moved inside active FY', async ({ authedPage: page }) => {
@@ -201,7 +202,7 @@ test.describe('FY Date Warning — Payment form (LedgerView)', () => {
     await modal.locator('#pay-date').fill(`${DATE_IN_NO_FY}T10:00`);
 
     await expect(modal.locator('.field-warning')).toBeVisible({ timeout: 3_000 });
-    await expect(modal.locator('.field-warning')).toContainText(`This date is in FY ${NO_FY_LABEL}, which isn't set up yet.`);
+    await expect(modal.locator('.field-warning')).toContainText(`FY ${NO_FY_LABEL} isn't started yet.`);
   });
 
   test('warning disappears when payment date is moved inside FY', async ({ authedPage: page }) => {

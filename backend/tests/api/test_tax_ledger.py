@@ -10,8 +10,10 @@ from sqlalchemy.pool import StaticPool
 
 from fastapi import HTTPException
 
-from src.api.routes.ledgers import _doc_range, _doc_ranges, get_tax_ledger, gstr1_export_csv, gstr1_export_json, gstr1_summary, gstr1_validate
+from src.api.routes import ledgers as ledgers_route
+from src.api.routes.ledgers import _doc_range, _doc_ranges, get_tax_ledger, gstr1_export_csv, gstr1_export_json, gstr1_export_pdf, gstr1_summary, gstr1_validate
 from src.api.routes.gstr3b import gstr3b_worksheet
+from src.core import analytics
 from src.db.base import Base
 from src.models.buyer import Buyer
 from src.models.company import CompanyProfile
@@ -869,7 +871,7 @@ def test_gstr1_export_groups_missing_hsn_by_product_and_bill(db_session):
     with pytest.raises(HTTPException) as exc_info:
         gstr1_export_json(
             from_date=date(2026, 11, 1), to_date=date(2026, 11, 30),
-            db=db_session, _=user, active_company=_make_company(gst="29TESTT1234X1ZE"),
+            db=db_session, current_user=user, active_company=_make_company(gst="29TESTT1234X1ZE"),
         )
 
     assert "Add the HSN/SAC code to these items: Basmati Rice 5kg (INV-2026-006, INV-2026-008)." in exc_info.value.detail
@@ -890,9 +892,9 @@ def test_gstr1_csv_export_refuses_a_missing_hsn_and_names_the_product(db_session
     period = {"from_date": date(2026, 11, 1), "to_date": date(2026, 11, 30)}
 
     with pytest.raises(HTTPException) as csv_error:
-        gstr1_export_csv(db=db_session, _=user, active_company=company, **period)
+        gstr1_export_csv(db=db_session, current_user=user, active_company=company, **period)
     with pytest.raises(HTTPException) as json_error:
-        gstr1_export_json(db=db_session, _=user, active_company=company, **period)
+        gstr1_export_json(db=db_session, current_user=user, active_company=company, **period)
 
     assert csv_error.value.status_code == 400
     assert "Add the HSN/SAC code to these items: Basmati Rice 5kg (INV-2026-006, INV-2026-008)." in csv_error.value.detail
@@ -911,7 +913,7 @@ def test_gstr1_csv_export_still_works_when_every_line_has_an_hsn(db_session):
 
     response = gstr1_export_csv(
         from_date=date(2026, 11, 1), to_date=date(2026, 11, 30),
-        db=db_session, _=user, active_company=_make_company(gst="29TESTT1234X1ZE"),
+        db=db_session, current_user=user, active_company=_make_company(gst="29TESTT1234X1ZE"),
     )
 
     assert response.status_code == 200
@@ -944,7 +946,7 @@ def test_gstr1_export_caps_missing_hsn_products_at_five(db_session):
     with pytest.raises(HTTPException) as exc_info:
         gstr1_export_json(
             from_date=date(2026, 11, 1), to_date=date(2026, 11, 30),
-            db=db_session, _=user, active_company=_make_company(gst="29TESTT1234X1ZE"),
+            db=db_session, current_user=user, active_company=_make_company(gst="29TESTT1234X1ZE"),
         )
 
     detail = exc_info.value.detail
@@ -968,7 +970,7 @@ def test_gstr1_export_caps_missing_hsn_bills_at_three(db_session):
     with pytest.raises(HTTPException) as exc_info:
         gstr1_export_json(
             from_date=date(2026, 11, 1), to_date=date(2026, 11, 30),
-            db=db_session, _=user, active_company=_make_company(gst="29TESTT1234X1ZE"),
+            db=db_session, current_user=user, active_company=_make_company(gst="29TESTT1234X1ZE"),
         )
 
     detail = exc_info.value.detail
@@ -1069,13 +1071,101 @@ def test_gstr1_json_export_blocked_on_malformed_hsn(db_session):
             from_date=date(2027, 1, 1),
             to_date=date(2027, 1, 31),
             db=db_session,
-            _=user,
+            current_user=user,
             active_company=_make_company(gst="29TESTT1234X1ZE"),
         )
     assert exc_info.value.status_code == 400
     assert "99842" in exc_info.value.detail
     assert "Bad HSN Product" in exc_info.value.detail
     assert "item #" not in exc_info.value.detail
+
+
+def test_gstr1_validate_names_credit_note_items_instead_of_database_ids(db_session):
+    """Validate rows for credit notes name the item like bill rows, never item #<id>."""
+    from src.api.routes.ledgers import gstr1_validate
+
+    user, ledger = _seed_basics(db_session)
+    company = _make_company(gst="29TESTT1234X1ZE")
+
+    zip_product = _add_product(db_session, "Zip Folder", "ZIP-01")
+    off_list_product = _add_product(db_session, "Mystery Folder", "OFF-01")
+    blank_name_product = _add_product(db_session, "   ", "BLANK-01")
+
+    inv_zip = _add_invoice_with_item(
+        db_session, ledger, user, voucher_type="sales", invoice_number="INV-2026-008",
+        when=datetime(2026, 11, 5), gst_rate=17.99, taxable_amount=1000,
+        cgst_amount=0, sgst_amount=0, igst_amount=0, product_id=zip_product.id,
+    )
+    inv_zip.items[0].hsn_sac = None
+
+    inv_off = _add_invoice_with_item(
+        db_session, ledger, user, voucher_type="sales", invoice_number="INV-2026-009",
+        when=datetime(2026, 11, 6), gst_rate=18, taxable_amount=1000,
+        cgst_amount=90, sgst_amount=90, igst_amount=0, product_id=off_list_product.id,
+    )
+    inv_off.items[0].hsn_sac = "99999999"
+
+    inv_desc = _add_invoice_with_item(
+        db_session, ledger, user, voucher_type="sales", invoice_number="INV-2026-010",
+        when=datetime(2026, 11, 7), gst_rate=18, taxable_amount=1000,
+        cgst_amount=90, sgst_amount=90, igst_amount=0, product_id=blank_name_product.id,
+    )
+    inv_desc.items[0].hsn_sac = None
+    inv_desc.items[0].description = "Custom Spiral Notebook"
+
+    inv_unnamed = _add_invoice_with_item(
+        db_session, ledger, user, voucher_type="sales", invoice_number="INV-2026-011",
+        when=datetime(2026, 11, 8), gst_rate=18, taxable_amount=1000,
+        cgst_amount=90, sgst_amount=90, igst_amount=0, product_id=blank_name_product.id,
+    )
+    inv_unnamed.items[0].hsn_sac = None
+    inv_unnamed.items[0].description = None
+    db_session.flush()
+
+    cn_zip = _add_credit_note_item(
+        db_session, user, ledger, inv_zip, number="CN-2026-003",
+        when=datetime(2026, 11, 10), gst_rate=17.99, taxable_amount=500,
+        cgst_amount=0, sgst_amount=0, igst_amount=0,
+    )
+    # Leave note item product_id unset on cn_zip to verify fallback to original bill line's product_id.
+    cn_zip.items[0].product_id = None
+
+    _add_credit_note_item(
+        db_session, user, ledger, inv_off, number="CN-2026-004",
+        when=datetime(2026, 11, 11), gst_rate=18, taxable_amount=500,
+        cgst_amount=45, sgst_amount=45, igst_amount=0,
+    )
+    _add_credit_note_item(
+        db_session, user, ledger, inv_desc, number="CN-2026-005",
+        when=datetime(2026, 11, 12), gst_rate=18, taxable_amount=500,
+        cgst_amount=45, sgst_amount=45, igst_amount=0,
+    )
+    _add_credit_note_item(
+        db_session, user, ledger, inv_unnamed, number="CN-2026-006",
+        when=datetime(2026, 11, 13), gst_rate=18, taxable_amount=500,
+        cgst_amount=45, sgst_amount=45, igst_amount=0,
+    )
+    db_session.commit()
+
+    result = gstr1_validate(
+        from_date=date(2026, 11, 1),
+        to_date=date(2026, 11, 30),
+        db=db_session,
+        _=user,
+        active_company=company,
+    )
+
+    cn_errors = [e for e in result.errors if e.invoice_number.startswith("CN-2026-")]
+    assert cn_errors
+    assert all("item #" not in e.field for e in cn_errors)
+
+    fields_by_cn = {cn: [e.field for e in cn_errors if e.invoice_number == cn] for cn in ("CN-2026-003", "CN-2026-004", "CN-2026-005", "CN-2026-006")}
+    assert "HSN (Zip Folder)" in fields_by_cn["CN-2026-003"]
+    assert "GST Rate (Zip Folder)" in fields_by_cn["CN-2026-003"]
+    assert any("INV-2026-008" in e.message for e in cn_errors if e.invoice_number == "CN-2026-003")
+    assert "HSN (Mystery Folder)" in fields_by_cn["CN-2026-004"]
+    assert "HSN (Custom Spiral Notebook)" in fields_by_cn["CN-2026-005"]
+    assert "HSN (an unnamed item)" in fields_by_cn["CN-2026-006"]
 
 
 def test_gstr1_summary_classifies_b2b(db_session):
@@ -1174,7 +1264,7 @@ def test_gstr1_export_json_structure(db_session):
         from_date=date(2026, 11, 1),
         to_date=date(2026, 11, 30),
         db=db_session,
-        _=user,
+        current_user=user,
         active_company=company,
     )
 
@@ -1250,7 +1340,7 @@ def test_gstr1_export_json_consolidates_same_rate_items(db_session):
         from_date=date(2026, 11, 1),
         to_date=date(2026, 11, 30),
         db=db_session,
-        _=user,
+        current_user=user,
         active_company=company,
     )
 
@@ -1334,7 +1424,7 @@ def test_gstr1_export_json_keeps_different_rate_items_separate(db_session):
         from_date=date(2026, 11, 1),
         to_date=date(2026, 11, 30),
         db=db_session,
-        _=user,
+        current_user=user,
         active_company=company,
     )
 
@@ -1408,7 +1498,7 @@ def test_gstr1_json_export_blocked_when_company_has_no_gstin(db_session):
             from_date=date(2027, 1, 1),
             to_date=date(2027, 1, 31),
             db=db_session,
-            _=user,
+            current_user=user,
             active_company=company,
         )
     assert exc_info.value.status_code == 400
@@ -1443,7 +1533,7 @@ def test_gstr1_json_export_blocked_when_pos_is_00(db_session):
             from_date=date(2027, 2, 1),
             to_date=date(2027, 2, 28),
             db=db_session,
-            _=user,
+            current_user=user,
             active_company=company,
         )
     assert exc_info.value.status_code == 400
@@ -1480,7 +1570,7 @@ def test_gstr1_b2b_pos_uses_customer_state_code(db_session):
         from_date=date(2027, 3, 1),
         to_date=date(2027, 3, 31),
         db=db_session,
-        _=user,
+        current_user=user,
         active_company=company,
     )
 
@@ -1528,7 +1618,7 @@ def test_gstr1_cdnr_ctin_from_invoice_id(db_session):
         from_date=date(2027, 4, 1),
         to_date=date(2027, 4, 30),
         db=db_session,
-        _=user,
+        current_user=user,
         active_company=company,
     )
 
@@ -1576,7 +1666,7 @@ def test_gstr1_discount_credit_note_is_reported_as_a_credit_note(db_session):
         from_date=date(2027, 4, 1),
         to_date=date(2027, 4, 30),
         db=db_session,
-        _=user,
+        current_user=user,
         active_company=_make_company(gst="29TESTT1234X1ZE"),
     )
 
@@ -1619,7 +1709,7 @@ def test_gstr1_csv_export_blocked_when_company_has_no_gstin(db_session):
             from_date=date(2027, 5, 1),
             to_date=date(2027, 5, 31),
             db=db_session,
-            _=user,
+            current_user=user,
             active_company=company,
         )
     assert exc_info.value.status_code == 400
@@ -1636,7 +1726,7 @@ def _export_json_data(db_session, user, company, from_date, to_date):
         from_date=from_date,
         to_date=to_date,
         db=db_session,
-        _=user,
+        current_user=user,
         active_company=company,
     )
     return _json.loads(response.body)
@@ -1903,7 +1993,7 @@ def test_gstr1_hsn_row_uses_product_unit_and_trimmed_desc(db_session):
         from_date=date(2027, 5, 1),
         to_date=date(2027, 5, 31),
         db=db_session,
-        _=user,
+        current_user=user,
         active_company=_make_company(gst="29TESTT1234X1ZE"),
     )
 
@@ -2070,7 +2160,7 @@ def test_gstr1_export_json_excludes_supplier_notes_from_cdnr(db_session):
         from_date=date(2027, 6, 1),
         to_date=date(2027, 6, 30),
         db=db_session,
-        _=user,
+        current_user=user,
         active_company=_make_company(gst="29TESTT1234X1ZE"),
     )
 
@@ -2093,7 +2183,7 @@ def test_gstr1_doc_issue_excludes_the_debit_note_series(db_session):
         from_date=date(2027, 6, 1),
         to_date=date(2027, 6, 30),
         db=db_session,
-        _=user,
+        current_user=user,
         active_company=_make_company(gst="29TESTT1234X1ZE"),
     )
 
@@ -2244,7 +2334,7 @@ def test_gstr1_summary_and_csv_agree_with_the_json_on_b2cl(db_session):
     summary = gstr1_summary(from_date=OCT_2026[0], to_date=OCT_2026[1], db=db_session, _=user, active_company=company)
     assert (summary.b2cl.invoice_count, summary.b2cs.invoice_count) == (1, 1)
 
-    response = gstr1_export_csv(from_date=OCT_2026[0], to_date=OCT_2026[1], db=db_session, _=user, active_company=company)
+    response = gstr1_export_csv(from_date=OCT_2026[0], to_date=OCT_2026[1], db=db_session, current_user=user, active_company=company)
     rows = {row["Invoice Number"]: row for row in csv.DictReader(StringIO(_read_stream(response).decode("utf-8-sig")))}
     assert (rows["A-1"]["Section"], rows["A-1"]["Place of Supply"]) == ("B2CS", "29")
     assert (rows["B-1"]["Section"], rows["B-1"]["Place of Supply"]) == ("B2CL", "10")
@@ -2649,7 +2739,7 @@ def test_gstr1_csv_lists_notes_as_negative_rows_and_summary_counts_cancelled(db_
     cancelled.status = "cancelled"
     db_session.commit()
 
-    response = gstr1_export_csv(from_date=OCT_2026[0], to_date=OCT_2026[1], db=db_session, _=user, active_company=company)
+    response = gstr1_export_csv(from_date=OCT_2026[0], to_date=OCT_2026[1], db=db_session, current_user=user, active_company=company)
     rows = {row["Invoice Number"]: row for row in csv.DictReader(StringIO(_read_stream(response).decode("utf-8-sig")))}
     assert rows["CN-1"]["Section"] == "B2CS (credit note)"
     assert rows["CN-1"]["Taxable Value"] == "-100.00"
@@ -2740,3 +2830,87 @@ def test_returned_sales_do_not_pay_another_head_in_both_reports(db_session):
         assert sum(head.credit_carried_forward for head in heads.values()) == 0
     assert ledger_result.payable == 900
     assert worksheet.setoff.total_payable == 900
+
+
+class _RecordingAnalyticsClient:
+    def __init__(self):
+        self.captured = []
+
+    def capture(self, event, distinct_id=None, properties=None, disable_geoip=None):
+        self.captured.append((event, distinct_id, properties or {}))
+
+    def set(self, distinct_id=None, properties=None):
+        pass
+
+    def capture_exception(self, exc, distinct_id=None, properties=None, disable_geoip=None):
+        pass
+
+    def shutdown(self):
+        pass
+
+
+@pytest.fixture
+def gstr1_events(monkeypatch):
+    recorder = _RecordingAnalyticsClient()
+    monkeypatch.setattr(analytics, "_client", recorder)
+    monkeypatch.setattr(analytics, "_init_attempted", True)
+    yield recorder
+    analytics.bind_request(None, "api")
+
+
+def test_gstr1_export_records_event_for_json_csv_and_pdf(db_session, monkeypatch, gstr1_events):
+    user, ledger, company = _unregistered(db_session)
+    _b2c_sale(db_session, ledger, user, "A-1", 12345)
+    monkeypatch.setattr(ledgers_route, "render_pdf", lambda html, paper=None: b"%PDF-1.4\n")
+
+    gstr1_export_json(
+        from_date=OCT_2026[0], to_date=OCT_2026[1], db=db_session, current_user=user, active_company=company,
+    )
+    gstr1_export_csv(
+        from_date=date(2026, 10, 1), to_date=date(2026, 12, 31), db=db_session, current_user=user, active_company=company,
+    )
+    gstr1_export_pdf(
+        from_date=date(2026, 10, 5), to_date=date(2026, 10, 20), paper=None,
+        db=db_session, current_user=user, active_company=company,
+    )
+
+    recorded = [item for item in gstr1_events.captured if item[0] == "gstr1_exported"]
+    assert [(event, did, props.get("format"), props.get("period_type")) for event, did, props in recorded] == [
+        ("gstr1_exported", user.email, "json", "month"),
+        ("gstr1_exported", user.email, "csv", "quarter"),
+        ("gstr1_exported", user.email, "pdf", "custom"),
+    ]
+    for _, _, props in recorded:
+        assert set(props) <= {"format", "period_type", "client"}
+    flat = repr(recorded)
+    for secret in ("12345", "A-1", company.gst, ledger.name):
+        assert secret not in flat
+
+
+def test_gstr1_refused_export_records_no_event(db_session, gstr1_events):
+    user, ledger, company = _unregistered(db_session)
+    _b2c_sale(db_session, ledger, user, "A-1", 1000)
+
+    with pytest.raises(HTTPException) as exc:
+        gstr1_export_json(
+            from_date=date(2026, 10, 1), to_date=date(2026, 10, 15),
+            db=db_session, current_user=user, active_company=company,
+        )
+    assert exc.value.status_code == 400
+    assert [item for item in gstr1_events.captured if item[0] == "gstr1_exported"] == []
+
+    with pytest.raises(HTTPException) as csv_exc:
+        gstr1_export_csv(
+            from_date=OCT_2026[0], to_date=OCT_2026[1],
+            db=db_session, current_user=user, active_company=_make_company(gst=""),
+        )
+    assert csv_exc.value.status_code == 400
+    assert [item for item in gstr1_events.captured if item[0] == "gstr1_exported"] == []
+
+    with pytest.raises(HTTPException) as exc:
+        gstr1_export_pdf(
+            from_date=date(2026, 10, 15), to_date=date(2026, 10, 1), paper=None,
+            db=db_session, current_user=user, active_company=company,
+        )
+    assert exc.value.status_code == 400
+    assert [item for item in gstr1_events.captured if item[0] == "gstr1_exported"] == []

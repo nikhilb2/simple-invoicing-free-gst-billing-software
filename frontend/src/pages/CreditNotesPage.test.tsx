@@ -3,7 +3,11 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
-import CreditNotesPage from './CreditNotesPage';
+import CreditNotesPage, {
+  clearInvoiceSearchParam,
+  nextCreditNoteSearchParams,
+  preloadedInvoiceIds,
+} from './CreditNotesPage';
 import CreditNotesList, { EMPTY_FILTERED, EMPTY_NO_NOTES } from './credit-notes/CreditNotesList';
 import type { CreditNote } from '../types/api';
 
@@ -78,7 +82,7 @@ describe('CreditNotesPage', () => {
     expect(renderPage()).not.toContain('credit-note-form-title');
   });
 
-  it.each(['/credit-notes?invoice=5', '/credit-notes?ledger=3'])('opens the form for %s', (entry) => {
+  it.each(['/credit-notes?invoice=5', '/credit-notes?ledger=3', '/credit-notes?ledger=3&invoice=5'])('opens the form for %s', (entry) => {
     const html = renderPage(entry);
     expect(html).toContain('credit-note-form-title');
     expect(html).toContain('modal-panel--credit-note-form');
@@ -99,11 +103,12 @@ describe('credit-note create guidance (issue 1582)', () => {
   });
 
   it('scrolls to and focuses the first missing field before returning from submit', () => {
-    expect(source).toMatch(/if \(createBlocker\) \{\s*const target = document\.getElementById\(createBlocker\.targetId\);\s*target\?\.scrollIntoView\(\{ block: 'center' \}\);\s*target\?\.focus\(\);\s*return;/);
+    // The target, or a fallback when it isn't on the page yet (a serial list still loading, #1649).
+    expect(source).toMatch(/if \(createBlocker\) \{\s*const target = \[createBlocker\.targetId, \.\.\.\(createBlocker\.fallbackIds \?\? \[\]\)\]\s*\.map\(\(id\) => document\.getElementById\(id\)\)\s*\.find\(\(element\) => element !== null\);\s*target\?\.scrollIntoView\(\{ block: 'center' \}\);\s*target\?\.focus\(\);\s*return;/);
   });
 
   it('routes customers without invoices back to the customer field', () => {
-    expect(source).toContain('hasAvailableInvoices: filteredInvoices.length > 0');
+    expect(source).toContain('hasAvailableInvoices: filteredInvoices.length > fullyReturnedIds.size');
     expect(blockerSource).toContain('targetId: \'credit-note-ledger\'');
     expect(blockerSource).toContain('This ${noun} has no bills to credit. Pick another ${noun}.');
   });
@@ -209,5 +214,151 @@ describe('the line rows validate inline (issue 1089)', () => {
   it('lays the rows out with the credit-line classes, not inline grid styles', () => {
     expect(source).toContain('className="credit-line"');
     expect(source).not.toContain('gridTemplateColumns');
+  });
+});
+
+describe('reloading a credit note opened from a bill keeps invoice= (issue 1614)', () => {
+  it('does not strip invoice= while the deep-linked invoice is still preloading', () => {
+    const params = new URLSearchParams('ledger=3&invoice=5');
+    const next = nextCreditNoteSearchParams(params, {
+      formOpen: true,
+      invoicePreloading: true,
+      selectedLedgerId: '3',
+      selectedInvoiceIds: [],
+    });
+    expect(next).toBeNull();
+  });
+
+  it('keeps ?ledger=3&invoice=5 unchanged once preload ticks the invoice', () => {
+    const params = new URLSearchParams('ledger=3&invoice=5');
+    const next = nextCreditNoteSearchParams(params, {
+      formOpen: true,
+      invoicePreloading: false,
+      selectedLedgerId: '3',
+      selectedInvoiceIds: [5],
+    });
+    expect(next).toBeNull();
+  });
+
+  it('adds ledger= when opened from an invoice-only link after preload finishes', () => {
+    const params = new URLSearchParams('invoice=5');
+    const next = nextCreditNoteSearchParams(params, {
+      formOpen: true,
+      invoicePreloading: false,
+      selectedLedgerId: '3',
+      selectedInvoiceIds: [5],
+    });
+    expect(next?.get('ledger')).toBe('3');
+    expect(next?.get('invoice')).toBe('5');
+  });
+
+  it('removes invoice= once preload finishes and no bill is ticked (e.g. cancelled bill)', () => {
+    const params = new URLSearchParams('ledger=3&invoice=5');
+    const next = nextCreditNoteSearchParams(params, {
+      formOpen: true,
+      invoicePreloading: false,
+      selectedLedgerId: '3',
+      selectedInvoiceIds: [],
+    });
+    expect(next?.get('ledger')).toBe('3');
+    expect(next?.has('invoice')).toBe(false);
+  });
+
+  it('drops invoice= when two bills are ticked and restores it when back to one', () => {
+    const withOne = new URLSearchParams('ledger=3&invoice=5');
+    const withTwo = nextCreditNoteSearchParams(withOne, {
+      formOpen: true,
+      invoicePreloading: false,
+      selectedLedgerId: '3',
+      selectedInvoiceIds: [5, 6],
+    });
+    expect(withTwo?.get('ledger')).toBe('3');
+    expect(withTwo?.has('invoice')).toBe(false);
+
+    const backToOne = nextCreditNoteSearchParams(withTwo!, {
+      formOpen: true,
+      invoicePreloading: false,
+      selectedLedgerId: '3',
+      selectedInvoiceIds: [6],
+    });
+    expect(backToOne?.get('ledger')).toBe('3');
+    expect(backToOne?.get('invoice')).toBe('6');
+  });
+
+  it('does not tick a cancelled bill during preload and strips invoice= once preload finishes', () => {
+    const selected = preloadedInvoiceIds({ id: 5, status: 'cancelled' });
+    expect(selected).toEqual([]);
+
+    const params = new URLSearchParams('ledger=3&invoice=5');
+    const next = nextCreditNoteSearchParams(params, {
+      formOpen: true,
+      invoicePreloading: false,
+      selectedLedgerId: '3',
+      selectedInvoiceIds: selected,
+    });
+    expect(next?.get('ledger')).toBe('3');
+    expect(next?.has('invoice')).toBe(false);
+  });
+
+  it('ticks an active bill during preload', () => {
+    expect(preloadedInvoiceIds({ id: 5, status: 'active' })).toEqual([5]);
+  });
+
+  it('strips invoice= on a missing bill both with and without ledger=', () => {
+    const withoutLedger = clearInvoiceSearchParam(new URLSearchParams('invoice=999999'));
+    expect(withoutLedger.toString()).toBe('');
+
+    const withLedger = clearInvoiceSearchParam(new URLSearchParams('ledger=3&invoice=999999'));
+    expect(withLedger.get('ledger')).toBe('3');
+    expect(withLedger.has('invoice')).toBe(false);
+
+    const unchanged = new URLSearchParams('ledger=3');
+    expect(clearInvoiceSearchParam(unchanged)).toBe(unchanged);
+  });
+});
+
+describe('credit-note bill picker past 500 bills (issue 1641)', () => {
+  const source = readFileSync(new URL('./CreditNotesPage.tsx', import.meta.url), 'utf8');
+
+  it('pages through every bill instead of asking for one page of 500', () => {
+    expect(source).toMatch(/fetchAllPages<Invoice>\(async \(page, pageSize\)/);
+    expect(source).toContain('params: { page, page_size: pageSize, show_cancelled: false, voucher_type: expectedVoucherType }');
+    expect(source).not.toMatch(/'\/invoices\/', \{\s*params: \{ page_size: 500/);
+  });
+});
+
+describe('a goods return knows what already came back (issue 1600)', () => {
+  const source = readFileSync(new URL('./CreditNotesPage.tsx', import.meta.url), 'utf8');
+
+  it('greys a fully returned bill, disables its tick and swaps the badge, for a goods return only', () => {
+    expect(source).toContain("creditNoteType === 'return' ? filteredInvoices.filter(isFullyReturned)");
+    expect(source).toContain('disabled={fullyReturned}');
+    expect(source).toContain("cursor: fullyReturned ? 'not-allowed' : 'pointer'");
+    expect(source).toContain("...(fullyReturned ? { opacity: 0.6, background: 'var(--bg-soft)' } : {})");
+    expect(source).toContain('const creditStatus = fullyReturned ? fullyReturnedMeta : invoiceCreditStatusMeta[invoice.credit_status];');
+    expect(source).toContain('Nothing left to return.');
+  });
+
+  it('unticks a fully returned bill when the note turns into a goods return', () => {
+    expect(source).toContain('const next = current.filter((invoiceId) => !fullyReturnedIds.has(invoiceId));');
+  });
+
+  it('starts the quantity at what is left and caps it there', () => {
+    expect(source).toContain("creditNoteType === 'return' ? withLeftDefaults(quantities, selectedLineItems) : quantities");
+    expect(source).toContain("max={creditNoteType === 'discount' ? billedLineTotal : left}");
+    expect(source).toContain("creditLineError('quantity', returnLineQuantity(line, returnQuantities, serialTicks), leftToReturn(line.item)");
+    expect(source).toContain('returnQuantities,\n      serialTicks,\n    );');
+  });
+
+  it('shows Sold · Returned · Left on a return, and Qty only on a discount', () => {
+    expect(source).toContain('{soldReturnedText(line.item)}<strong>Left {left}</strong>');
+    expect(source).toContain("{creditNoteType === 'discount' ? `Qty ${line.item.quantity} • ` : null}");
+  });
+
+  it('a line with nothing left is greyed and says All returned instead of a field', () => {
+    expect(source).toContain("const allReturned = creditNoteType === 'return' && left === 0;");
+    expect(source).toContain("style={allReturned ? { opacity: 0.6, background: 'var(--bg-soft)' } : undefined}");
+    expect(source).toContain('<strong>All returned</strong>');
+    expect(source).toContain('{line.serialLine && !allReturned ? (');
   });
 });

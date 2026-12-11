@@ -2,6 +2,7 @@ import calendar
 import csv
 import logging
 import re
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
@@ -2109,20 +2110,46 @@ def _derive_place_of_supply(company_gst: str | None) -> str:
 HSN_DESC_LIMIT = 30
 
 
+def _gstr1_period_type(from_date: date, to_date: date) -> str:
+    """Return 'month', 'quarter', or 'custom' for GSTR-1 analytics events."""
+    month_ends = to_date == to_date.replace(day=calendar.monthrange(to_date.year, to_date.month)[1])
+    if from_date.day == 1 and month_ends and from_date.year == to_date.year:
+        if from_date.month == to_date.month:
+            return "month"
+        if from_date.month in (1, 4, 7, 10) and to_date.month == from_date.month + 2:
+            return "quarter"
+    return "custom"
+
+
 def _gstr1_period_error(from_date: date, to_date: date) -> str | None:
     """Why a date range cannot be one GSTR-1 file, or None if it can."""
     # A return covers one month, or one quarter under QRMP. Anything else would
     # file the whole range under a single return period.
-    month_ends = to_date == to_date.replace(day=calendar.monthrange(to_date.year, to_date.month)[1])
-    if from_date.day == 1 and month_ends and from_date.year == to_date.year:
-        if from_date.month == to_date.month:
-            return None
-        if from_date.month in (1, 4, 7, 10) and to_date.month == from_date.month + 2:
-            return None
+    if _gstr1_period_type(from_date, to_date) != "custom":
+        return None
     return (
         f"{from_date} to {to_date} is not a return period. "
         "A GSTR-1 file covers one whole month, or one whole quarter if you file quarterly."
     )
+
+
+def _active_credit_note_numbers_by_invoice(db: Session, invoice_ids: list[int]) -> dict[int, list[str]]:
+    """Numbers of the active credit notes against each invoice (`CN-<id>` when unnumbered)."""
+    if not invoice_ids:
+        return {}
+    rows = (
+        db.query(CreditNoteItem.invoice_id, CreditNote.id, CreditNote.credit_note_number)
+        .join(CreditNote, CreditNote.id == CreditNoteItem.credit_note_id)
+        .filter(CreditNoteItem.invoice_id.in_(invoice_ids))
+        .filter(CreditNote.status == "active")
+        .distinct()
+        .order_by(CreditNote.id)
+        .all()
+    )
+    numbers: dict[int, list[str]] = {}
+    for invoice_id, note_id, number in rows:
+        numbers.setdefault(invoice_id, []).append(number or f"CN-{note_id}")
+    return numbers
 
 
 def _gstr1_credit_notes(
@@ -2328,29 +2355,100 @@ def _buyer_gstin_filing_error(gstin: str | None) -> str | None:
     )
 
 
-def _note_filing_errors(cn: CreditNote, invoices_by_id: dict[int, Invoice], company_pos: str) -> list[tuple[str, str]]:
-    """What stops an outward credit note being filed, as (field, message)."""
-    errors: list[tuple[str, str]] = []
+def _note_item_name(item: CreditNoteItem, product_names: dict[int, str] | None = None) -> str:
+    """Display name for a credit note line, matching how invoice rows name items."""
+    pid = item.product_id or (item.invoice_item.product_id if item.invoice_item else None)
+    desc = (item.invoice_item.description if item.invoice_item else None) or ""
+    product_name = (product_names or {}).get(pid, "").strip() if pid is not None else ""
+    return product_name or desc.strip() or "an unnamed item"
+
+
+def _earlier_bill(original: Invoice | None, period_start: date | None) -> Invoice | None:
+    """The note's bill when it is dated before this return, so it has no row here (#1690)."""
+    if original is None or period_start is None or original.invoice_date is None:
+        return None
+    return original if original.invoice_date.date() < period_start else None
+
+
+def _day_month_year(value: date | datetime) -> str:
+    """15 Oct 2026."""
+    return f"{value.day} {value.strftime('%b %Y')}"
+
+
+def _earlier_bill_missing_hsn(
+    cn: CreditNote, cn_num: str, item: CreditNoteItem, item_name: str, bill: Invoice,
+) -> tuple[str, str, str, dict]:
+    """A note's missing HSN on a bill from an earlier month: the steps and what the checklist shows (#1690)."""
+    bill_num = bill.invoice_number or f"INV-{bill.id}"
+    note_date = cn.credit_note_date
+    message = (
+        f"Missing HSN, which Table 12 needs. {item_name} is on {bill_num} ({_day_month_year(bill.invoice_date)}), "
+        "a bill from an earlier month that can't be saved while this note is against it. "
+        f"Add the HSN/SAC code to {item_name}, cancel credit note {cn_num}, save {bill_num} again, "
+        f"then raise the note again with the date {_day_month_year(note_date)} (it takes a new number)"
+    )
+    details = {
+        "product_id": item.product_id or (item.invoice_item.product_id if item.invoice_item else None),
+        "item_name": item_name,
+        "bill_number": bill_num,
+        "bill_date": bill.invoice_date.date(),
+        "credit_note_number": cn_num,
+        "credit_note_date": note_date.date(),
+    }
+    return f"HSN ({item_name})", message, "credit_note_missing_hsn_other_bill", details
+
+
+def _note_filing_errors(
+    cn: CreditNote,
+    invoices_by_id: dict[int, Invoice],
+    company_pos: str,
+    product_names: dict[int, str] | None = None,
+    bill_lines_missing_hsn: Collection[int] = (),
+    period_start: date | None = None,
+) -> list[tuple[str, str, str | None, dict | None]]:
+    """What stops an outward credit note being filed, as (field, message, code, details).
+
+    A line whose missing HSN is already reported on its bill line (an id in
+    `bill_lines_missing_hsn`) gets the code `credit_note_missing_hsn` (#1670).
+    A line on a bill dated before `period_start` gets
+    `credit_note_missing_hsn_other_bill`, its own steps, and `details` for the
+    export checklist (#1690).
+    """
+    errors: list[tuple[str, str, str | None, dict | None]] = []
     cn_num = cn.credit_note_number or f"CN-{cn.id}"
     if not is_gstr1_document_number(cn_num):
-        errors.append(("Credit Note Number", f"GSTR-1 needs a number of {GSTR1_DOCUMENT_NUMBER_RULE}"))
+        errors.append(("Credit Note Number", f"GSTR-1 needs a number of {GSTR1_DOCUMENT_NUMBER_RULE}", None, None))
 
     # Only its number reaches the file, so nothing else on it can block one.
     if _is_zero_value_note(cn) or _note_deadline_warnings(cn, invoices_by_id):
         return errors
 
     for item in cn.items:
+        item_name = _note_item_name(item, product_names)
         hsn_error = _validate_hsn(_note_item_hsn(item))
         if hsn_error:
-            errors.append((
-                f"HSN (item #{item.id})",
-                f"{hsn_error}, which Table 12 needs. {_note_line_fix(cn_num, item, invoices_by_id, 'correct the HSN')}",
-            ))
+            on_bill = hsn_error == "Missing HSN" and item.invoice_item_id in bill_lines_missing_hsn
+            earlier_bill = (
+                None if on_bill or hsn_error != "Missing HSN"
+                else _earlier_bill(invoices_by_id.get(item.invoice_id), period_start)
+            )
+            if earlier_bill is not None:
+                errors.append(_earlier_bill_missing_hsn(cn, cn_num, item, item_name, earlier_bill))
+            else:
+                errors.append((
+                    f"HSN ({item_name})",
+                    f"{hsn_error}, which Table 12 needs. "
+                    f"{_note_line_fix(cn_num, item, invoices_by_id, 'correct the HSN')}",
+                    "credit_note_missing_hsn" if on_bill else None,
+                    None,
+                ))
         if not is_gst_rate_slab(item.gst_rate):
             errors.append((
-                f"GST Rate (item #{item.id})",
+                f"GST Rate ({item_name})",
                 f"{float(item.gst_rate or 0):g}% is not a GST rate. "
                 f"{_note_line_fix(cn_num, item, invoices_by_id, 'correct the rate')}",
+                None,
+                None,
             ))
 
     originals = {item.invoice_id: invoices_by_id.get(item.invoice_id) for item in cn.items if item.invoice_id}
@@ -2364,6 +2462,8 @@ def _note_filing_errors(cn: CreditNote, invoices_by_id: dict[int, Invoice], comp
                 f"Cancel credit note {cn_num}, correct the customer's GSTIN on the ledger, "
                 "save the original invoice again, then raise the note again with the same date "
                 "(it takes a new number)",
+                None,
+                None,
             ))
 
     without_state = [inv for inv in originals.values() if inv and needs_place_of_supply(inv)]
@@ -2373,6 +2473,8 @@ def _note_filing_errors(cn: CreditNote, invoices_by_id: dict[int, Invoice], comp
             f"Invoice {without_state[0].invoice_number} has no place of supply, and its buyer's GSTIN starts "
             "with a code that isn't a state. Cancel this note, edit the invoice to choose one, and raise the "
             "note again with the same date",
+            None,
+            None,
         ))
         return errors
 
@@ -2381,7 +2483,7 @@ def _note_filing_errors(cn: CreditNote, invoices_by_id: dict[int, Invoice], comp
         float(cn.igst_amount or 0), float(cn.cgst_amount or 0), float(cn.sgst_amount or 0), pos, company_pos,
     )
     if heads_error:
-        errors.append(("Place of Supply", heads_error))
+        errors.append(("Place of Supply", heads_error, None, None))
     return errors
 
 
@@ -2758,8 +2860,12 @@ def _raise_for_company_gstin(company_gstin: str | None) -> None:
         raise HTTPException(status_code=400, detail={"code": "company_gstin", "message": company_error})
 
 
-def _gstr1_product_names(db: Session, invoices: list[Invoice]) -> dict[int, str]:
-    """Look up product names once for invoice-item messages in a GSTR-1 period."""
+def _gstr1_product_names(
+    db: Session,
+    invoices: list[Invoice],
+    credit_notes: list[CreditNote] = (),
+) -> dict[int, str]:
+    """Look up product names once for invoice and credit-note lines in a GSTR-1 period."""
     product_ids = {
         item.product_id
         for inv in invoices
@@ -2767,6 +2873,13 @@ def _gstr1_product_names(db: Session, invoices: list[Invoice]) -> dict[int, str]
         for item in inv.items
         if item.product_id is not None
     }
+    product_ids.update(
+        pid
+        for cn in credit_notes
+        for item in cn.items
+        for pid in (item.product_id or (item.invoice_item.product_id if item.invoice_item else None),)
+        if pid is not None
+    )
     if not product_ids:
         return {}
     return {
@@ -2870,7 +2983,7 @@ def _validate_gstr1_export(
 
     for cn in credit_notes:
         cn_num = cn.credit_note_number or f"CN-{cn.id}"
-        for _, message in _note_filing_errors(cn, invoices_by_id or {}, company_pos):
+        for _, message, _, _ in _note_filing_errors(cn, invoices_by_id or {}, company_pos):
             errors.append(f"Credit note {cn_num}: {message}.")
 
     return errors
@@ -2945,6 +3058,12 @@ def gstr1_validate(
     seen_numbers: dict[str, list[int]] = {}
     company_gstin = active_company.gst if active_company else None
     company_pos = _derive_place_of_supply(company_gstin)
+    # A bill with an active credit note cannot be saved again (#1670), so the
+    # missing-HSN rows carry the note numbers. One lookup for the whole period.
+    credit_notes_by_invoice = _active_credit_note_numbers_by_invoice(db, [inv.id for inv in invoices])
+    # Bill lines with a missing-HSN row here. A credit note line on one of them
+    # is the same problem; a line on a bill from another period is not (#1670).
+    bill_lines_missing_hsn: set[int] = set()
 
     # Not about any one document, so it has no number to show against it.
     company_error = _company_gstin_error(company_gstin)
@@ -2996,15 +3115,22 @@ def gstr1_validate(
 
         # HSN checks
         for item in inv.items:
-            product_name = product_names.get(item.product_id, "").strip() or "an unnamed item"
+            product_name = product_names.get(item.product_id, "").strip() or (item.description or "").strip() or "an unnamed item"
             hsn_err = _validate_hsn(item.hsn_sac)
             if hsn_err:
+                is_missing_hsn = hsn_err == "Missing HSN"
                 errors.append(Gstr1ValidationError(
                     invoice_number=inv_num,
                     field=f"HSN ({product_name})",
                     message=hsn_err,
                     severity="error",
+                    product_id=item.product_id if is_missing_hsn else None,
+                    item_name=product_name if is_missing_hsn else None,
+                    code="missing_hsn" if is_missing_hsn else None,
+                    credit_note_numbers=(credit_notes_by_invoice.get(inv.id) or None) if is_missing_hsn else None,
                 ))
+                if is_missing_hsn:
+                    bill_lines_missing_hsn.add(item.id)
 
             off_list = _hsn_off_gst_list(item.hsn_sac)
             if off_list:
@@ -3048,6 +3174,7 @@ def gstr1_validate(
 
     credit_notes = _gstr1_credit_notes(db, from_date, to_date, company_id, include_expired=True)
     invoices_by_id = _note_invoices(db, credit_notes, company_id)
+    note_product_names = _gstr1_product_names(db, [], credit_notes)
     for cn in credit_notes:
         cn_num = cn.credit_note_number or f"CN-{cn.id}"
         deadline_warnings = _note_deadline_warnings(cn, invoices_by_id)
@@ -3055,15 +3182,20 @@ def gstr1_validate(
             errors.append(Gstr1ValidationError(
                 invoice_number=cn_num, field="Section 34 deadline", message=message, severity="warning",
             ))
-        for field, message in _note_filing_errors(cn, invoices_by_id, company_pos):
-            errors.append(Gstr1ValidationError(invoice_number=cn_num, field=field, message=message, severity="error"))
+        for field, message, code, details in _note_filing_errors(
+            cn, invoices_by_id, company_pos, note_product_names, bill_lines_missing_hsn, from_date,
+        ):
+            errors.append(Gstr1ValidationError(
+                invoice_number=cn_num, field=field, message=message, severity="error", code=code,
+                **(details or {}),
+            ))
         if not _is_zero_value_note(cn) and not deadline_warnings:
             for item in cn.items:
                 off_list = _hsn_off_gst_list(_note_item_hsn(item))
                 if off_list:
                     errors.append(Gstr1ValidationError(
                         invoice_number=cn_num,
-                        field=f"HSN (item #{item.id})",
+                        field=f"HSN ({_note_item_name(item, note_product_names)})",
                         message=f"{off_list}. {_note_line_fix(cn_num, item, invoices_by_id, 'correct the HSN')}",
                         severity="error",
                     ))
@@ -3253,7 +3385,7 @@ def gstr1_export_json(
     from_date: date = Query(...),
     to_date: date = Query(...),
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
     """Export GSTR-1 data in GSTN-compatible JSON format."""
@@ -3494,6 +3626,12 @@ def gstr1_export_json(
     json_bytes = _json.dumps(result, indent=2, default=str).encode("utf-8")
     filename = f"gstr1_{from_date}_{to_date}.json"
 
+    track(
+        "gstr1_exported",
+        distinct_id_for(current_user),
+        {"format": "json", "period_type": _gstr1_period_type(from_date, to_date)},
+    )
+
     from fastapi.responses import Response
     return Response(
         content=json_bytes,
@@ -3507,7 +3645,7 @@ def gstr1_export_csv(
     from_date: date = Query(...),
     to_date: date = Query(...),
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
     """Export GSTR-1 data as CSV for review and reconciliation."""
@@ -3589,6 +3727,12 @@ def gstr1_export_csv(
     csv_bytes = csv_buffer.getvalue().encode("utf-8-sig")
     filename = f"gstr1_{from_date}_{to_date}.csv"
 
+    track(
+        "gstr1_exported",
+        distinct_id_for(current_user),
+        {"format": "csv", "period_type": _gstr1_period_type(from_date, to_date)},
+    )
+
     return StreamingResponse(
         BytesIO(csv_bytes),
         media_type="text/csv; charset=utf-8",
@@ -3602,7 +3746,7 @@ def gstr1_export_pdf(
     to_date: date = Query(...),
     paper: ReportPaper | None = Query(None),
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
     """Export GSTR-1 summary as PDF."""
@@ -3702,6 +3846,12 @@ def gstr1_export_pdf(
     pdf_bytes = render_pdf(html, resolved_paper)
     buf = BytesIO(pdf_bytes)
     filename = f"gstr1_{from_date}_{to_date}.pdf"
+
+    track(
+        "gstr1_exported",
+        distinct_id_for(current_user),
+        {"format": "pdf", "period_type": _gstr1_period_type(from_date, to_date)},
+    )
 
     return StreamingResponse(
         buf,

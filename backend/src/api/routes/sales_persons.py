@@ -8,7 +8,7 @@ the list. Every query is scoped to the active company. Anyone who can see the
 Sales by person report can also download it as CSV or PDF (#1551).
 """
 
-from datetime import date
+from datetime import date, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import func
@@ -19,6 +19,7 @@ from src.api.deps import get_active_company, get_current_user, require_company_r
 from src.db.session import get_db
 from src.models.company import CompanyProfile
 from src.models.sales_person import SalesPerson
+from src.models.share_link import ShareLink
 from src.models.user import User, UserRole
 from src.services.pdf_paper import ReportPaper, render_pdf, resolve_paper
 from src.api.pagination import MAX_PAGE
@@ -374,6 +375,15 @@ def update_sales_person(
         person.email = payload.email
     if payload.is_active is not None:
         person.is_active = payload.is_active
+        if payload.is_active is False:
+            # Someone who has left must not keep an always-current public page
+            # with customer names and amounts. Same transaction as the change.
+            db.query(ShareLink).filter(
+                ShareLink.company_id == active_company.id,
+                ShareLink.resource_type == "sales_report",
+                ShareLink.resource_id == person.id,
+                ShareLink.revoked_at.is_(None),
+            ).update({ShareLink.revoked_at: datetime.utcnow()}, synchronize_session=False)
     _commit(db, active_company.id, person.name)
     db.refresh(person)
     return person

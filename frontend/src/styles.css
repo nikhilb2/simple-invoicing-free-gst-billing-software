@@ -1342,6 +1342,83 @@ input[type='radio'] {
   font-size: 0.95rem;
 }
 
+/* ── Export bills dialog (#1579) ──────────────────────────────────── */
+/* The two cards that pick the file: a radio, a title and a line under it. */
+.export-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+.export-choice--on {
+  border-color: rgb(var(--rgb-accent) / 0.42);
+  background: rgb(var(--rgb-accent) / 0.1);
+}
+
+/* `.field label` sets 0.92rem bold on a label; the title and hint below set their own. */
+.export-choice input {
+  width: 18px;
+  height: 18px;
+  margin: 1px 0 0;
+  flex-shrink: 0;
+  accent-color: var(--accent);
+}
+
+.export-choice__text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.export-choice__title,
+.export-choice__hint {
+  font-size: 1rem;
+}
+
+.export-choice__title {
+  font-weight: 700;
+}
+
+.export-choice__hint {
+  font-weight: 400;
+}
+
+.modal-panel.modal-panel--export {
+  width: min(520px, 100%);
+}
+
+/* The 44px chip is for a thumb; on a wide screen the dialog uses the small chip. */
+@media (min-width: 721px) {
+  .modal-panel--export .scope-preset--tap {
+    min-height: 0;
+    padding: 5px 12px;
+    font-size: 0.78rem;
+  }
+}
+
+/* From and To side by side, also on a phone where .field-grid is one column. */
+.export-dialog__dates {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+/* Download and Cancel stay side by side, even on a phone where .button-row stacks. */
+.export-dialog__actions {
+  display: flex;
+  gap: 8px;
+}
+
+@media (max-width: 720px) {
+  .export-dialog__actions .button {
+    flex: 1 1 auto;
+  }
+}
+
 /* ── Step rail ────────────────────────────────────────────────────── */
 /* Where you are in a multi-step return. As a tab inside the tax ledger the
    GSTR-1 wizard had no such marker at all: each step replaced the one before
@@ -1996,6 +2073,13 @@ input[type='radio'] {
   font-size: 0.95rem;
 }
 
+/* Cancel edit / Cancel conversion at the end of the invoice composer (#1639): a quiet
+   text button, so Create invoice is the only filled one. On a phone .button-row stacks
+   and stretches its children; this one stays its own width, on the left. */
+.button-row > .composer-cancel {
+  align-self: flex-start;
+}
+
 @media (max-width: 767px) {
   .invoice-composer-page .field__label-row { align-items: center; }
   .invoice-composer-page .field__label-row .link-button,
@@ -2646,6 +2730,10 @@ input[type='radio'] {
   .toast {
     padding: 10px 12px;
     border-radius: 14px;
+  }
+
+  .toast__action {
+    min-height: 44px;
   }
 
   .toast-stack--app {
@@ -5047,6 +5135,9 @@ a.invoice-row {
 .invoice-compact-card__item {
   font-size: 0.8rem;
   color: var(--text);
+  /* A one-word item name (a pasted code) breaks inside the list instead of
+     widening it past the card and cutting every name off (#1638). */
+  overflow-wrap: anywhere;
 }
 
 .invoice-compact-card__side {
@@ -5121,6 +5212,15 @@ a.invoice-row {
   .two-column-grid,
   .login-shell {
     grid-template-columns: 1fr;
+  }
+
+  /* The 1fr above replaces minmax(0, 1fr), so the column is sized from its
+     content. On the composer the long conversion-banner sentence makes that
+     expensive, and it is redone on every keystroke (400-590ms per key with
+     100 lines on a throttled phone). Keep the 0 minimum here. */
+  .invoice-composer-page .content-grid,
+  .invoice-composer-page .stack {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   /* Stacked, the form sits above the list rather than beside it — sticking it
@@ -5984,6 +6084,12 @@ a.invoice-row {
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 12px;
   align-items: end;
+}
+
+.analytics-filters__error {
+  /* Spans the whole filter grid, so it wraps under the fields on a phone. */
+  grid-column: 1 / -1;
+  margin: 0;
 }
 
 .analytics-filters__field {
@@ -8186,6 +8292,12 @@ a.ledger-chip:focus-visible {
 
 .serial-picker__row.is-picked {
   background: rgb(var(--rgb-accent) / 0.16);
+}
+
+/* The row whose tickbox has the cursor looks like a focused .input (#1649). */
+.credit-serials .serial-picker__row:has(input:focus) {
+  border-color: rgb(var(--rgb-accent) / 0.55);
+  box-shadow: 0 0 0 4px rgb(var(--rgb-accent) / 0.12);
 }
 
 .serial-picker__check {
@@ -10615,6 +10727,36 @@ a.ledger-chip:focus-visible {
   }
 }
 
+/* Keep the first-invoice prompt visible after either settings save. */
+.form-save-next {
+  position: sticky;
+  bottom: 12px;
+  z-index: 3;
+  margin-top: 12px;
+  margin-bottom: 12px;
+  padding: 12px;
+  border: 1px solid rgb(var(--rgb-accent) / 0.28);
+  border-radius: 14px;
+  background:
+    linear-gradient(rgb(var(--rgb-accent) / 0.1), rgb(var(--rgb-accent) / 0.1)),
+    rgb(var(--rgb-panel-sticky));
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+  color: var(--text);
+}
+
+.form-save-next__text {
+  margin: 0 0 8px;
+}
+
+.form-save-next__button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 44px;
+  text-decoration: none;
+}
+
 /* The company form's save row. While there are unsaved edits it sticks to the
    bottom of the screen, so Save stays in reach on a long form and is plainly the
    thing to press. */
@@ -11376,6 +11518,11 @@ a.ledger-chip:focus-visible {
   padding: 12px;
 }
 
+.credit-line__name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .credit-line__meta {
   margin: 4px 0 0;
   color: var(--text-muted);
@@ -11927,6 +12074,80 @@ a.ledger-chip:focus-visible {
 .repeat-notice--error .link-button { justify-self: start; }
 
 .composer-repeat-link { align-self: start; justify-self: start; }
+
+/* The next financial year (#1709): a sibling of .repeat-notice, in the warning tint
+   of .field-warning (danger once bills are refused). Text stays in --text. Phones:
+   the button full width under the text; 768px and up: one row, button on the right. */
+.fy-notice {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid rgb(var(--rgb-warning) / 0.4);
+  background: rgb(var(--rgb-warning) / 0.08);
+  color: var(--text);
+}
+
+.fy-notice--danger {
+  border-color: rgb(var(--rgb-danger) / 0.4);
+  background: rgb(var(--rgb-danger) / 0.08);
+}
+
+.fy-notice__text { display: grid; gap: 4px; min-width: 0; }
+
+.fy-notice__title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.fy-notice__body {
+  margin: 0;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.fy-notice__actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+}
+
+.fy-notice__button.button { min-height: 44px; }
+
+.fy-notice__dismiss {
+  min-height: 44px;
+  align-self: flex-start;
+  padding: 0 8px;
+}
+
+@media (min-width: 768px) {
+  .fy-notice {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 20px;
+  }
+
+  .fy-notice__actions {
+    flex-direction: row;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .fy-notice__dismiss { align-self: center; }
+}
+
+/* The Start button in the composer's date note: a 44px tap target, full width on phones. */
+.button--small.fy-date-warning__start {
+  min-height: 44px;
+  align-self: flex-start;
+}
+
+@media (max-width: 767px) {
+  .fy-date-warning__start { width: 100%; }
+}
 
 /* In More options, after a 1px divider, between shipping and round off. */
 .composer-repeat {
@@ -12690,5 +12911,215 @@ a.ledger-chip:focus-visible {
 @media (max-width: 720px) {
   .gstr1-results-title {
     scroll-margin-top: calc(var(--app-header-height) + 8px);
+  }
+}
+
+/* GSTR-1 missing HSN export panel (#1592). */
+.gstr1-missing-hsn-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--text);
+}
+
+.gstr1-missing-hsn-panel__title {
+  margin: 0;
+  color: var(--danger);
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+
+.gstr1-missing-hsn-panel__intro,
+.gstr1-missing-hsn-panel__footer {
+  margin: 0;
+  color: var(--text);
+}
+
+.gstr1-missing-hsn-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.gstr1-missing-hsn-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(220px, 0.9fr);
+  align-items: start;
+  gap: 4px 16px;
+  padding: 6px 0;
+  border-top: 1px solid rgb(var(--rgb-danger) / 0.18);
+}
+
+.gstr1-missing-hsn-row__name {
+  display: flex;
+  min-width: 0;
+  min-height: 44px;
+  align-items: center;
+}
+
+.gstr1-missing-hsn-item-link {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  max-width: 100%;
+  color: var(--accent);
+  font-weight: 800;
+  line-height: 1.35;
+  text-decoration: underline;
+}
+
+.gstr1-missing-hsn-item-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.gstr1-missing-hsn-item-name {
+  display: block;
+  max-width: 100%;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.gstr1-missing-hsn-row__bills {
+  min-width: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.gstr1-missing-hsn-show {
+  min-height: 44px;
+  align-self: flex-start;
+}
+
+.gstr1-missing-hsn-check {
+  min-height: 44px;
+  align-self: flex-start;
+}
+
+/* A bill with a credit note cannot be saved until the note is cancelled (#1670). */
+.gstr1-missing-hsn-credit {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid rgb(var(--rgb-danger) / 0.18);
+  border-radius: 10px;
+  background: rgb(var(--rgb-panel) / 0.55);
+  color: var(--text);
+}
+
+.gstr1-missing-hsn-credit p,
+.gstr1-missing-hsn-credit ul,
+.gstr1-missing-hsn-credit ol {
+  margin: 0;
+}
+
+.gstr1-missing-hsn-credit__title {
+  font-size: 0.95rem;
+  font-weight: 800;
+}
+
+.gstr1-missing-hsn-credit__bills {
+  list-style: none;
+  padding: 0;
+  font-size: 0.9rem;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.gstr1-missing-hsn-credit__steps {
+  list-style: decimal;
+  padding-left: 1.3rem;
+  font-size: 0.9rem;
+}
+
+.gstr1-missing-hsn-credit__then {
+  font-size: 0.9rem;
+}
+
+@media (max-width: 767px) {
+  .gstr1-missing-hsn-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  .gstr1-missing-hsn-row__bills {
+    text-align: left;
+  }
+}
+
+/* GSTR-1 validation results (#1602): after a check that starts by itself the heading is
+   scrolled to just under the sticky app header and, from 721px up, the sticky scope bar. */
+.gstr1-results-title {
+  scroll-margin-top: calc(var(--app-header-height) + var(--scope-bar-h, 0px) + 8px);
+}
+@media (max-width: 720px) {
+  .gstr1-results-title {
+    scroll-margin-top: calc(var(--app-header-height) + 8px);
+  }
+}
+
+
+/* Keep the desktop quotation table; use readable cards on phones (#1144). */
+.quotations-cards {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  .quotations-table {
+    display: none;
+  }
+
+  .quotations-cards {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .quotation-card {
+    display: grid;
+    min-width: 0;
+    padding: 16px;
+    gap: 8px;
+    overflow-wrap: anywhere;
+  }
+
+  .quotation-card .panel__header,
+  .quotation-card p {
+    margin: 0;
+  }
+
+  .quotation-card .nav-panel__title {
+    font-size: 1rem;
+  }
+
+  .quotation-card__party {
+    font-weight: 700;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .quotation-card__amount {
+    font-size: 1.1rem;
+  }
+
+  .quotation-card__actions {
+    display: flex;
+    gap: 8px;
+  }
+
+  .quotation-card__actions > .button {
+    flex: 1;
+    min-width: 0;
+    min-height: 44px;
+    white-space: normal;
   }
 }

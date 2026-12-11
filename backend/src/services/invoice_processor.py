@@ -22,7 +22,7 @@ from src.models.company import CompanyProfile
 from src.models.invoice import Invoice, InvoiceItem
 from src.models.ledger_address import LedgerAddress
 from src.models.product import Product
-from src.schemas.invoice import InvoiceCreate
+from src.schemas.invoice import DUE_DATE_BEFORE_INVOICE_DATE, InvoiceCreate
 from src.services.document_totals import (
     apply_discount_and_round_off,
     require_money_fits,
@@ -516,13 +516,29 @@ class InvoiceProcessor:
             ))
 
     @staticmethod
-    def purchase_gst_warnings(invoice: Invoice, company: CompanyProfile) -> list[str]:
+    def purchase_gst_warnings(db: Session, invoice: Invoice, company: CompanyProfile) -> list[str]:
         if invoice.voucher_type != "purchase" or not (company.gst or "").strip():
             return []
-        return [
-            f"Purchase item #{item.id}: {warning} The supplier's rate was kept."
-            for item in invoice.items if (warning := gst_rate_warning(item.gst_rate))
-        ]
+
+        items = [item for item in invoice.items if gst_rate_warning(item.gst_rate)]
+        if not items:
+            return []
+
+        product_ids = {item.product_id for item in items if item.product_id is not None}
+        product_names = dict(
+            db.query(Product.id, Product.name)
+            .filter(company_scope(Product.company_id, company.id), Product.id.in_(product_ids))
+            .all()
+        ) if product_ids else {}
+
+        warnings = []
+        for item in items:
+            product_name = product_names.get(item.product_id) or item.description or "Unnamed item"
+            rate = format(Decimal(str(item.gst_rate)).normalize(), "f")
+            warnings.append(
+                f"{product_name}: {rate}% is not a GST rate. The supplier's rate was kept."
+            )
+        return warnings
 
     def calculate_totals(
         self,
@@ -727,6 +743,13 @@ class InvoiceProcessor:
             invoice.invoice_date = datetime.combine(
                 payload.invoice_date, datetime.min.time()
             )
+
+        # The schema refuses this when both dates are sent. An edit without an
+        # invoice_date keeps the stored one, so check against the bill's own date
+        # (#1250).
+        bill_day = invoice.invoice_date.date() if invoice.invoice_date else india_today()
+        if payload.due_date is not None and payload.due_date < bill_day:
+            raise HTTPException(status_code=422, detail=DUE_DATE_BEFORE_INVOICE_DATE)
 
         invoice.due_date = (
             datetime.combine(payload.due_date, datetime.min.time())

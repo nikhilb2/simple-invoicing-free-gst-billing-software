@@ -251,6 +251,54 @@ describe('reading API errors', () => {
       );
     });
 
+    it('names the line and drops the field code name for a full-sentence refusal on a line', () => {
+      const body = {
+        detail: [
+          {
+            type: 'value_error',
+            loc: ['body', 'items', 1, 'product_id'],
+            msg: 'Value error, Choose a product from the list for every line.',
+          },
+        ],
+      };
+      expect(getApiErrorMessage(failure(422, body), 'x')).toBe(
+        'Line 2: Choose a product from the list for every line.',
+      );
+    });
+
+    it('shows a full sentence alone when the refusal is not on a line', () => {
+      const body = {
+        detail: [
+          {
+            type: 'value_error',
+            loc: ['body', 'customer_id'],
+            msg: 'Value error, Choose a customer from the list.',
+          },
+        ],
+      };
+      expect(getApiErrorMessage(failure(422, body), 'x')).toBe('Choose a customer from the list.');
+    });
+
+    it('still names the field for a short message such as Field required', () => {
+      const body = {
+        detail: [{ type: 'value_error', loc: ['body', 'customer_id'], msg: 'Field required' }],
+      };
+      expect(getApiErrorMessage(failure(422, body), 'x')).toBe('Customer ID: Field required');
+    });
+
+    it('does not double a field name the message already contains', () => {
+      const body = {
+        detail: [
+          {
+            type: 'value_error',
+            loc: ['body', 'product_id'],
+            msg: 'Value error, Product ID is not in the list',
+          },
+        ],
+      };
+      expect(getApiErrorMessage(failure(422, body), 'x')).toBe('Product ID is not in the list');
+    });
+
     it('never shows the status code for a response it cannot read', () => {
       expect(getApiErrorMessage(failure(500, 'Internal Server Error'), 'Failed to save')).toBe('Failed to save');
       expect(getApiErrorMessage(failure(502, '<html>Bad gateway</html>'), 'Failed to save')).toBe('Failed to save');

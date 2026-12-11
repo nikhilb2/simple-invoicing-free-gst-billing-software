@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { fetchCompanyProfile, fetchDueInvoicePage, fetchInvoiceById, fetchLedgers, type DueInvoiceFilters } from '../features/invoices/api';
 import type { CompanyProfile, Invoice, Ledger } from '../types/api';
 import { sendDueReminders, type DueRemindersResponse } from '../api/emailLogs';
@@ -40,6 +40,7 @@ const DUE_WINDOW_OPTIONS: { value: DueFilterMode; label: string }[] = [
 
 export default function InvoiceDuesPage() {
   const companyHasInvoice = useCompanyHasInvoice();
+  const firstRun = isFirstRun(companyHasInvoice);
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -225,12 +226,12 @@ export default function InvoiceDuesPage() {
           <h1 className="page-title">Dues</h1>
           <p className="section-copy">Track overdue and upcoming invoice dues, narrow by ledger, and preview invoices before following up.</p>
         </div>
-        <div className="status-chip">{plural(total, 'invoice')}</div>
+        {!firstRun ? <div className="status-chip">{plural(total, 'invoice')}</div> : null}
       </section>
 
       <StatusToasts success={paymentSuccess} error={error} onClearError={() => setError('')} onClearSuccess={() => setPaymentSuccess('')} />
 
-      <ScopeBar
+      {!firstRun ? <ScopeBar
         presets={(
           <div className="scope-presets" role="group" aria-label="Due window">
             {DUE_WINDOW_OPTIONS.map((option) => (
@@ -373,18 +374,20 @@ export default function InvoiceDuesPage() {
             />
           </div>
         ) : null}
-      </ScopeBar>
+      </ScopeBar> : null}
 
-      <DuesAgeingStrip
-        search={search}
-        ledgerId={ledgerId}
-        currencyCode={currencyCode}
-        refreshKey={refreshKey}
-      />
+      {!firstRun ? (
+        <DuesAgeingStrip
+          search={search}
+          ledgerId={ledgerId}
+          currencyCode={currencyCode}
+          refreshKey={refreshKey}
+        />
+      ) : null}
 
       <section className="content-grid content-grid--single">
         <article className="panel stack">
-          <div className="panel__header">
+          {!firstRun ? <div className="panel__header">
             <div>
               <p className="eyebrow">Invoices</p>
               <h2 className="nav-panel__title">Due list</h2>
@@ -408,7 +411,7 @@ export default function InvoiceDuesPage() {
                 {sendingReminders ? 'Sending…' : 'Send reminders to all'}
               </button>
             </div>
-          </div>
+          </div> : null}
 
           {remindersSuccess ? (
             <div className="summary-box">
@@ -422,7 +425,7 @@ export default function InvoiceDuesPage() {
               <LoadingState message="Loading due invoices..." />
             ) : items.length === 0 ? (
               <EmptyOrFirstBill
-                firstRun={isFirstRun(companyHasInvoice)}
+                firstRun={firstRun}
                 onFinish={() => navigate('/invoices')}
                 message={DUES_EMPTY_FILTERED}
               />
@@ -440,7 +443,7 @@ export default function InvoiceDuesPage() {
               : null}
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px' }}>
+          {!firstRun ? <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px' }}>
             <button
               type="button"
               className="button button--ghost"
@@ -457,7 +460,7 @@ export default function InvoiceDuesPage() {
             >
               Next
             </button>
-          </div>
+          </div> : null}
         </article>
       </section>
 

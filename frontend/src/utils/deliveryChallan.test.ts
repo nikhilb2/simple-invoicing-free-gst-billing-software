@@ -10,6 +10,7 @@ import {
   challanCancelledMessage,
   challanFormView,
   challanLineTaxable,
+  challanLineTaxText,
   challanPdfFileName,
   challanProducts,
   challanSavedMessage,
@@ -114,6 +115,31 @@ describe('line values', () => {
     expect(challanLineTaxable({ quantity: '3', unitPrice: '' }, { price: 4 })).toBe(12);
     expect(challanLineTaxable({ quantity: 'abc', unitPrice: '5' }, undefined)).toBe(0);
   });
+  it('shows saved HSN and GST while the saved product stays on an edited line', () => {
+    const savedLine = {
+      id: 1,
+      productId: '9',
+      quantity: '2',
+      unitPrice: '10',
+      description: '',
+      savedProductId: '9',
+      savedHsn: '1006',
+      savedGstRate: 18,
+    };
+    const changedCatalogueProduct = { hsn_sac: '8516', gst_rate: 5 };
+
+    expect(challanLineTaxText(savedLine, changedCatalogueProduct)).toBe('HSN 1006 · GST 18%');
+    expect(challanLineTaxText({ ...savedLine, productId: '9' }, changedCatalogueProduct)).toBe('HSN 1006 · GST 18%');
+    expect(challanLineTaxText({ ...savedLine, savedHsn: null }, changedCatalogueProduct))
+      .toBe('HSN 8516 · GST 18%');
+    expect(challanLineTaxText({ ...savedLine, savedHsn: null }, { hsn_sac: null, gst_rate: 5 }))
+      .toBe('HSN — · GST 18%');
+    expect(challanLineTaxText({ ...savedLine, productId: '4' }, { hsn_sac: '4820', gst_rate: 12 }))
+      .toBe('HSN 4820 · GST 12%');
+    expect(challanLineTaxText({ productId: '4' }, { hsn_sac: null, gst_rate: 5 }))
+      .toBe('HSN — · GST 5%');
+    expect(challanLineTaxText({ productId: '' }, undefined)).toBe('HSN — · GST —');
+  });
   it('rounds a fractional quantity to the paisa', () => {
     expect(challanLineTaxable({ quantity: '0.333', unitPrice: '10' }, undefined)).toBe(3.33);
   });
@@ -202,8 +228,8 @@ describe('challanToFormState', () => {
     challan_date: '2026-11-10', ledger_id: 3, place_of_supply: '29', shipping_address: 'Plot 4',
     shipping_address_label: 'Site', shipping_address_id: 8, reference_notes: 'Fragile', terms_text: null,
     items: [
-      { id: 1, product_id: 9, quantity: 2.5, unit_price: 10, description: null },
-      { id: 2, product_id: 4, quantity: 1, unit_price: 3, description: 'x' },
+      { id: 1, product_id: 9, quantity: 2.5, unit_price: 10, hsn_sac: '1006', gst_rate: 18, description: null },
+      { id: 2, product_id: 4, quantity: 1, unit_price: 3, hsn_sac: '4820', gst_rate: 12, description: 'x' },
     ],
   } as unknown as DeliveryChallan;
 
@@ -214,8 +240,8 @@ describe('challanToFormState', () => {
       shippingSameAsBilling: false, shippingSelection: '8', referenceNotes: 'Fragile', termsText: '',
     });
     expect(state.items).toEqual([
-      { id: 1, productId: '9', quantity: '2.5', unitPrice: '10', description: '' },
-      { id: 2, productId: '4', quantity: '1', unitPrice: '3', description: 'x' },
+      { id: 1, productId: '9', quantity: '2.5', unitPrice: '10', description: '', savedProductId: '9', savedHsn: '1006', savedGstRate: 18 },
+      { id: 2, productId: '4', quantity: '1', unitPrice: '3', description: 'x', savedProductId: '4', savedHsn: '4820', savedGstRate: 12 },
     ]);
   });
   it('round-trips through the payload', () => {

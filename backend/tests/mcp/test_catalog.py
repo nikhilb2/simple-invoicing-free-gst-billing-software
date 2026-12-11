@@ -28,7 +28,7 @@ from src.mcp_server.schema import (
 )
 
 # Measured against the real spec on 2026-09-08.
-EXPECTED_OPERATIONS = 209  # Includes GET /api/tax-withholding-sections, the four /api/tds routes, the two TCS report routes, the three /api/products/bulk-update routes, the two /api/company/invoice-design routes and the twelve /api/sales-persons routes
+EXPECTED_OPERATIONS = 210  # Includes GET /api/tax-withholding-sections, the four /api/tds routes, the two TCS report routes, the three /api/products/bulk-update routes, the two /api/company/invoice-design routes and the twelve /api/sales-persons routes
 EXPECTED_TOOLS = 136  # generated only; `search` and `fetch` are added on top
 # The /api/quotations routes added ten operations and ten tools, and the GSTR-3B
 # worksheet three of each.
@@ -74,7 +74,10 @@ EXPECTED_TOOLS = 136  # generated only; `search` and `fetch` are added on top
 # of every company are not the connection's company. 142 to 136.
 # GET /api/invoices/export-items (#1579: full invoice details as an .xlsx) is the
 # Invoices screen's Excel download and adds one operation and no tool.
-EXPECTED_EXCLUDED = 72
+# POST /api/email/sales-report/{sales_person_id} (#1551: Email PDF on the same
+# Reports screen) is UI-only like the rest of sales persons, and adds one operation
+# and no tool.
+EXPECTED_EXCLUDED = 73
 EXPECTED_MULTIPART_SKIPPED = 1
 
 

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import { Check, Copy, MessageCircle, Trash2 } from 'lucide-react';
 import ModalCloseButton from './ModalCloseButton';
 import ConfirmDialog from './ConfirmDialog';
@@ -10,7 +11,7 @@ import { describeViews } from '../features/share/describe';
 import { shareQueryKeys } from '../features/share/queryKeys';
 import type { ShareResourceType } from '../types/api';
 import { copyTextToClipboard } from '../utils/clipboard';
-import { buildWhatsAppUrl, toWhatsAppNumber } from '../utils/phone';
+import { buildWhatsAppUrl, formatWhatsAppNumber, toWhatsAppNumber } from '../utils/phone';
 
 type ShareModalProps = {
   resourceType: ShareResourceType;
@@ -27,10 +28,47 @@ type ShareModalProps = {
   /** Statement period. Ignored for every other resource type. */
   fromDate?: string;
   toDate?: string;
+  /** Sales report only (#1551): the filter the link is fixed to. */
+  status?: string;
+  /** Replaces the sentence under the title (a report says what it shows). */
+  intro?: string;
+  /** The sales person the report is for. Changes the WhatsApp lines under the link. */
+  recipient?: { name: string; settingsPath: string };
   /** The customer's phone as stored: free text, possibly unusable. */
   phone?: string | null;
   onClose: () => void;
 };
+
+/** The line under the link when the share is for one sales person (#1551). */
+export function ReportRecipientNote({
+  name,
+  phone,
+  whatsAppNumber,
+  settingsPath,
+}: {
+  name: string;
+  phone?: string | null;
+  whatsAppNumber: string | null;
+  settingsPath: string;
+}) {
+  if (whatsAppNumber !== null) {
+    return (
+      <p className="field-hint" style={{ margin: 0 }}>
+        WhatsApp will open to {name}, {formatWhatsAppNumber(whatsAppNumber)}.
+      </p>
+    );
+  }
+  return (
+    <>
+      <p className="field-hint" style={{ margin: 0 }}>
+        {name} has no {phone ? 'usable ' : ''}phone number saved. WhatsApp will ask you to choose a contact.
+      </p>
+      <Link to={settingsPath} className="link-button link-button--tap">
+        Add phone number
+      </Link>
+    </>
+  );
+}
 
 export default function ShareModal({
   resourceType,
@@ -39,6 +77,9 @@ export default function ShareModal({
   messageLead,
   fromDate,
   toDate,
+  status,
+  intro,
+  recipient,
   phone,
   onClose,
 }: ShareModalProps) {
@@ -51,7 +92,7 @@ export default function ShareModal({
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState('');
 
-  const queryKey = shareQueryKeys.link(resourceType, resourceId, fromDate, toDate);
+  const queryKey = shareQueryKeys.link(resourceType, resourceId, fromDate, toDate, status);
 
   // The confirm dialog stacked on top closes itself on Escape; without this
   // guard the same keypress tears down the share dialog behind it as well.
@@ -61,7 +102,7 @@ export default function ShareModal({
 
   const linkQuery = useQuery({
     queryKey,
-    queryFn: () => ensureShareLink({ resourceType, resourceId, fromDate, toDate }),
+    queryFn: () => ensureShareLink({ resourceType, resourceId, fromDate, toDate, status }),
     enabled: !revoked,
     // The open count is the reason to reopen this dialog, so it is never served
     // stale, and a revoked link must not survive in the cache behind it.
@@ -130,8 +171,12 @@ export default function ShareModal({
 
         <div className="stack">
           <p className="muted-text" style={{ margin: 0 }}>
-            Anyone with this link can view {resourceType === 'ledger_statement' ? 'the statement' : 'the document'} —
-            no sign-in needed. Revoke it here when you want it to stop working.
+            {intro ?? (
+              <>
+                Anyone with this link can view {resourceType === 'ledger_statement' ? 'the statement' : 'the document'} —
+                no sign-in needed. Revoke it here when you want it to stop working.
+              </>
+            )}
           </p>
 
           {linkQuery.isPending && !revoked ? (
@@ -202,7 +247,14 @@ export default function ShareModal({
                 </p>
               </div>
 
-              {whatsAppNumber === null ? (
+              {recipient ? (
+                <ReportRecipientNote
+                  name={recipient.name}
+                  phone={phone}
+                  whatsAppNumber={whatsAppNumber}
+                  settingsPath={recipient.settingsPath}
+                />
+              ) : whatsAppNumber === null ? (
                 <p className="field-hint" style={{ margin: 0 }}>
                   {phone
                     ? 'This customer has no usable phone number saved. WhatsApp will ask you to choose a contact.'

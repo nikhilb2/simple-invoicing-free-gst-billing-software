@@ -8,7 +8,10 @@ type ToastProps = {
   kind: ToastKind;
   message: string;
   onDismiss: () => void;
+  action?: ToastAction;
 };
+
+export type ToastAction = { label: string; onClick: () => void };
 
 type StatusToastsProps = {
   error?: string;
@@ -16,10 +19,13 @@ type StatusToastsProps = {
   onClearError: () => void;
   onClearSuccess: () => void;
   successDurationMs?: number;
-  errorDurationMs?: number;
+  /** `null`: the error stays until the user closes it. */
+  errorDurationMs?: number | null;
+  /** A button under the error message. */
+  errorAction?: ToastAction;
 };
 
-function Toast({ kind, message, onDismiss }: ToastProps) {
+function Toast({ kind, message, onDismiss, action }: ToastProps) {
   const title = kind === 'success' ? 'Success notification' : 'Error notification';
 
   return (
@@ -27,6 +33,11 @@ function Toast({ kind, message, onDismiss }: ToastProps) {
       <div className="toast__content">
         <strong className="toast__title">{title}</strong>
         <span className="toast__message">{message}</span>
+        {action ? (
+          <button type="button" className="toast__action" onClick={action.onClick}>
+            {action.label}
+          </button>
+        ) : null}
       </div>
       <button
         type="button"
@@ -48,6 +59,7 @@ export default function StatusToasts({
   onClearSuccess,
   successDurationMs = SUCCESS_TOAST_MS,
   errorDurationMs = ERROR_TOAST_MS,
+  errorAction,
 }: StatusToastsProps) {
   // Callers often pass inline arrows. Reading them through refs keeps a parent re-render
   // (every keystroke in a form) from restarting the countdown.
@@ -126,7 +138,7 @@ export default function StatusToasts({
 
   return (
     <div className="toast-stack" aria-live="polite" aria-atomic="true">
-      {error ? <Toast kind="error" message={error} onDismiss={onClearError} /> : null}
+      {error ? <Toast kind="error" message={error} onDismiss={onClearError} action={errorAction} /> : null}
       {success ? <Toast kind="success" message={success} onDismiss={onClearSuccess} /> : null}
     </div>
   );

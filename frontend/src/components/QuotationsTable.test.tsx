@@ -110,6 +110,32 @@ describe('QuotationsTable', () => {
     expect(html).toContain('/invoices-view?search=INV-2026-009');
   });
 
+
+  it('renders a mobile card with the same data and permitted actions', () => {
+    const html = render([
+      quotation(),
+      quotation({ id: 2, status: 'converted', display_status: 'converted', ledger_name: null,
+        valid_until: null, converted_invoice_number: 'INV-2026-009' }),
+      quotation({ id: 3, is_expired: true, display_status: 'expired', document_type: 'proforma' }),
+    ]);
+    const cards = html.split('data-testid="quotations-cards"')[1];
+    expect(cards).toBeDefined();
+    const open = cards.split('data-testid="quotation-card-1"')[1].split('</article>')[0];
+    const converted = cards.split('data-testid="quotation-card-2"')[1].split('</article>')[0];
+    const expired = cards.split('data-testid="quotation-card-3"')[1].split('</article>')[0];
+    expect(open).toContain('Acme &amp; Sons');
+    expect(open).toContain('236');
+    expect(open).toContain('Open');
+    expect(open).toContain('Valid until');
+    expect(open).toContain('>View<');
+    expect(open).toContain('>Convert to invoice<');
+    expect(converted).toContain('No expiry');
+    expect(converted).toContain('/invoices-view?search=INV-2026-009');
+    expect(converted).not.toContain('Convert to invoice');
+    expect(expired).toContain('Proforma invoice');
+    expect(expired).toContain('class="error-text">Expired');
+  });
+
   it('has no payment language anywhere', () => {
     const html = render([quotation()]);
     expect(html).not.toMatch(/Paid|Unpaid|Due|Balance/);

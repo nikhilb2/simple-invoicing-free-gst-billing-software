@@ -19,11 +19,13 @@ import { clearSetupDraft, companyFocusField, companyFormCurrency, isCompanyConfi
 import { createSubmitGuard, isConnectionOrServerError, SAVE_FAILED_MESSAGE } from '../utils/saveFeedback';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { isCurrencyChange } from '../utils/currencyChange';
-import { buildSeriesPreview, clampNextSequenceInput, gstr1SeriesFormatError, MAX_NEXT_SEQUENCE, parseNextSequenceInput } from '../utils/seriesPreview';
+import { buildSeriesPreview, clampNextSequenceInput, effectiveNextSequence, gstr1SeriesFormatError, MAX_NEXT_SEQUENCE, parseNextSequenceInput, seriesSavePayload, untouchedNextSequence } from '../utils/seriesPreview';
 import { purchaseTdsSetting } from '../utils/tds';
 import { companyIdentityErrors, firstIdentityErrorField, type CompanyIdentityErrors } from '../utils/companyFieldErrors';
 import { GSTIN_LENGTH, gstinError, normalizeGstinInput } from '../utils/gstin';
 import FirstBusinessSetup from '../components/FirstBusinessSetup';
+import SavedNextStep from '../components/SavedNextStep';
+import { useCompanyHasInvoice } from '../features/firstInvoiceTour/useCompanyHasInvoice';
 import InvoiceDesignCard from '../components/InvoiceDesignCard';
 import InvoiceDesignPreview from '../components/InvoiceDesignPreview';
 import { invoiceDesignFromProfile, invoiceDesignSaveBody, isInvoiceDesignDirty } from '../utils/invoiceDesign';
@@ -433,6 +435,8 @@ function InvoiceSeriesCard({ sectionRef, savedGstin }: { sectionRef?: React.RefO
   const [seriesList, setSeriesList] = useState<InvoiceSeries[]>([]);
   const [drafts, setDrafts] = useState<Record<number, SeriesRowState>>({});
   const [nextSequenceText, setNextSequenceText] = useState<Record<number, string>>({});
+  // Rows whose Next number box the owner changed; only those send a counter on Save.
+  const [nextSequenceEdited, setNextSequenceEdited] = useState<Record<number, boolean>>({});
   const [saving, setSaving] = useState<Record<number, boolean>>({});
   const [rowError, setRowError] = useState<Record<number, string>>({});
   const [rowSuccess, setRowSuccess] = useState<Record<number, string>>({});
@@ -452,9 +456,10 @@ function InvoiceSeriesCard({ sectionRef, savedGstin }: { sectionRef?: React.RefO
         if (cancelled) return;
         setSeriesList(res.data);
         const initial: Record<number, SeriesRowState> = {};
-        const initialText: Record<number, string> = {};
         for (const s of res.data) {
-          initialText[s.id] = String(s.next_sequence);
+          // Until the owner types in it, the box shows the number the next bill
+          // really gets (untouchedNextSequence), not the stored counter, which can
+          // sit behind numbers an earlier year already used (#1687).
           initial[s.id] = {
             prefix: s.prefix,
             suffix: s.suffix,
@@ -462,11 +467,12 @@ function InvoiceSeriesCard({ sectionRef, savedGstin }: { sectionRef?: React.RefO
             year_format: s.year_format,
             separator: s.separator,
             pad_digits: s.pad_digits,
-            next_sequence: s.next_sequence,
+            next_sequence: effectiveNextSequence(s),
           };
         }
         setDrafts(initial);
-        setNextSequenceText(initialText);
+        setNextSequenceText({});
+        setNextSequenceEdited({});
       } catch {
         // non-admin users won't see this card
       } finally {
@@ -487,11 +493,22 @@ function InvoiceSeriesCard({ sectionRef, savedGstin }: { sectionRef?: React.RefO
     const bounded = clampNextSequenceInput(raw);
     setNextSequenceText((prev) => ({ ...prev, [id]: bounded }));
     const value = parseNextSequenceInput(bounded);
-    if (value !== null) patchDraft(id, { next_sequence: value });
+    if (value !== null) {
+      patchDraft(id, { next_sequence: value });
+      setNextSequenceEdited((prev) => ({ ...prev, [id]: true }));
+    }
   }
 
-  function nextSequenceTextOf(id: number): string {
-    return nextSequenceText[id] ?? String(drafts[id]?.next_sequence ?? '');
+  function shownNextSequence(s: InvoiceSeries, draft: SeriesRowState): number {
+    return nextSequenceEdited[s.id] ? draft.next_sequence : untouchedNextSequence(draft, s);
+  }
+
+  function forgetNextSequenceText(id: number) {
+    setNextSequenceText((prev) => {
+      const rest = { ...prev };
+      delete rest[id];
+      return rest;
+    });
   }
 
   async function saveSeries(s: InvoiceSeries) {
@@ -503,9 +520,15 @@ function InvoiceSeriesCard({ sectionRef, savedGstin }: { sectionRef?: React.RefO
     setRowError((prev) => ({ ...prev, [s.id]: '' }));
     setRowSuccess((prev) => ({ ...prev, [s.id]: '' }));
     try {
-      const res = await api.put<InvoiceSeries>(`/invoice-series/${s.id}`, draft);
+      const res = await api.put<InvoiceSeries>(
+        `/invoice-series/${s.id}`,
+        seriesSavePayload(draft, Boolean(nextSequenceEdited[s.id])),
+      );
       setSeriesList((prev) => prev.map((x) => (x.id === s.id ? res.data : x)));
-      setNextSequenceText((prev) => ({ ...prev, [s.id]: String(res.data.next_sequence) }));
+      // The box goes back to the response's next free number.
+      forgetNextSequenceText(s.id);
+      setNextSequenceEdited((prev) => ({ ...prev, [s.id]: false }));
+      setDrafts((prev) => ({ ...prev, [s.id]: { ...prev[s.id], next_sequence: effectiveNextSequence(res.data) } }));
       setRowSuccess((prev) => ({ ...prev, [s.id]: 'Saved' }));
       setTimeout(() => setRowSuccess((prev) => ({ ...prev, [s.id]: '' })), 2500);
     } catch (err) {
@@ -539,10 +562,12 @@ function InvoiceSeriesCard({ sectionRef, savedGstin }: { sectionRef?: React.RefO
           const draft = drafts[s.id];
           if (!draft) return null;
           const fyStartYear = activeFY?.start_date ? Number(activeFY.start_date.slice(0, 4)) : null;
-          const preview = buildSeriesPreview(draft, draft.next_sequence, activeFY?.label, undefined, fyStartYear);
-          const longest = buildSeriesPreview(draft, Math.max(draft.next_sequence, 9999), activeFY?.label, undefined, fyStartYear);
-          const formatError = gstr1SeriesFormatError(draft, s, savedGstin, activeFY?.label, undefined, fyStartYear);
-          const nextSequenceInvalid = parseNextSequenceInput(nextSequenceTextOf(s.id)) === null;
+          const nextSequence = shownNextSequence(s, draft);
+          const shownNextSequenceText = nextSequenceText[s.id] ?? String(nextSequence);
+          const preview = buildSeriesPreview(draft, nextSequence, activeFY?.label, undefined, fyStartYear);
+          const longest = buildSeriesPreview(draft, Math.max(nextSequence, 9999), activeFY?.label, undefined, fyStartYear);
+          const formatError = gstr1SeriesFormatError({ ...draft, next_sequence: nextSequence }, s, savedGstin, activeFY?.label, undefined, fyStartYear);
+          const nextSequenceInvalid = parseNextSequenceInput(shownNextSequenceText) === null;
           return (
             <div key={s.id} className="panel" style={{ padding: '16px' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
@@ -624,11 +649,14 @@ function InvoiceSeriesCard({ sectionRef, savedGstin }: { sectionRef?: React.RefO
                     min={1}
                     max={MAX_NEXT_SEQUENCE}
                     step={1}
-                    value={nextSequenceTextOf(s.id)}
+                    value={shownNextSequenceText}
                     onChange={(e) => changeNextSequence(s.id, e.target.value)}
                     onBlur={() => {
-                      if (nextSequenceInvalid) {
+                      if (!nextSequenceInvalid) return;
+                      if (nextSequenceEdited[s.id]) {
                         setNextSequenceText((prev) => ({ ...prev, [s.id]: String(draft.next_sequence) }));
+                      } else {
+                        forgetNextSequenceText(s.id);
                       }
                     }}
                     aria-invalid={nextSequenceInvalid ? true : undefined}
@@ -841,6 +869,8 @@ export default function CompanyPage() {
   const [savedDesign, setSavedDesign] = useState<InvoiceDesignChoice>(() => invoiceDesignFromProfile(null));
   const savedDesignRef = useRef(savedDesign);
   const [designSaving, setDesignSaving] = useState(false);
+  const designDirty = isInvoiceDesignDirty(designChoice, savedDesign);
+  const [savedNextStep, setSavedNextStep] = useState<'company' | 'design' | null>(null);
   const [designPreviewOpen, setDesignPreviewOpen] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -857,9 +887,9 @@ export default function CompanyPage() {
   // a profile nobody has named yet (a fresh self-hosted install).
   const firstSetup = noCompany || initialSetupRequired === true;
 
-  async function loadCompanyProfile() {
+  async function loadCompanyProfile(showLoading = true) {
     try {
-      setLoading(true);
+      if (showLoading) setLoading(true);
       setError('');
       const response = await api.get<CompanyProfile>('/company/');
       const data = response.data;
@@ -929,6 +959,7 @@ export default function CompanyPage() {
   async function saveInvoiceDesign() {
     if (designSaving) return;
     setDesignSaving(true);
+    setSavedNextStep(null);
     setError('');
     setSuccess('');
     try {
@@ -937,6 +968,7 @@ export default function CompanyPage() {
       setDesignChoice(saved);
       savedDesignRef.current = saved;
       setSavedDesign(saved);
+      setSavedNextStep('design');
       setSuccess('Invoice design saved');
     } catch (err) {
       // The choices stay on screen and unsaved, so the user can try again.
@@ -964,6 +996,9 @@ export default function CompanyPage() {
       input.scrollIntoView({ block: 'center' });
     }
   }, [loading, noCompany, searchParams]);
+
+  const hasInvoice = useCompanyHasInvoice();
+  const companyRole = useAuthStore((state) => state.companyRole);
 
   // Until the first company is saved, keep what has been typed for this tab.
   const setupDraftOwner = useAuthStore((state) => state.userEmail);
@@ -1148,14 +1183,18 @@ export default function CompanyPage() {
       setSubmitting(true);
       setError('');
       setSuccess('');
+      setSavedNextStep(null);
 
       await api.put<CompanyProfileUpdate>('/company/', buildPayload());
       // The sidebar reads enable_tcs from this query to show the TCS page.
       await queryClient.invalidateQueries({ queryKey: ['company-setup-required'] });
-      setSuccess('Company profile saved. New invoices will now show this as billing company.');
       await queryClient.invalidateQueries({ queryKey: ['company', 'profile'] });
       setIdentityErrors({});
-      await loadCompanyProfile();
+      // Keep the form mounted so reloading its saved values does not jump to the top.
+      await loadCompanyProfile(false);
+      setSuccess('Company profile saved. New invoices will now show this as billing company.');
+      // After the reload, so the form is clean again and the dirty effect below leaves it be.
+      setSavedNextStep('company');
       const next = pendingNavRef.current;
       pendingNavRef.current = null;
       if (next) navigate(next);
@@ -1203,6 +1242,14 @@ export default function CompanyPage() {
   }
 
   const formDirty = isCompanyFormDirty(savedForm, form);
+  // Editing again removes the box for good, even if the edit is undone.
+  useEffect(() => {
+    if (formDirty || designDirty) {
+      setSavedNextStep((step) =>
+        (step === 'company' && formDirty) || (step === 'design' && designDirty) ? null : step
+      );
+    }
+  }, [formDirty, designDirty]);
 
   const addressInput = (
     <>
@@ -1326,7 +1373,12 @@ export default function CompanyPage() {
             onChange={setDesignChoice}
             hasLogo={Boolean(logoUrl)}
             saving={designSaving}
-            dirty={isInvoiceDesignDirty(designChoice, savedDesign)}
+            dirty={designDirty}
+            firstInvoiceStep={{
+              saved: savedNextStep === 'design',
+              hasInvoice,
+              canCreate: canStartTour(companyRole),
+            }}
             onPreview={() => setDesignPreviewOpen(true)}
             onSave={() => { void saveInvoiceDesign(); }}
             textStyles={(
@@ -1643,6 +1695,8 @@ export default function CompanyPage() {
                   </small>
                 </div>
               </div>
+
+              <SavedNextStep saved={savedNextStep === 'company' && !formDirty} hasInvoice={hasInvoice} canCreate={canStartTour(companyRole)} />
 
               <div className={`form-save-bar${formDirty ? ' form-save-bar--dirty' : ''}`}>
                 <button

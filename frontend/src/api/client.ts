@@ -311,10 +311,26 @@ function fieldLabel(field: string) {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-/** "Invalid GSTIN format" already names the field; "Gst: Invalid GSTIN format" says it twice. */
+/**
+ * "Invalid GSTIN format" already names the field; "Gst: Invalid GSTIN format"
+ * says it twice. A full sentence from the server ("Choose a product from the
+ * list for every line.") also stands on its own: "Product ID:" in front of it
+ * only adds a code name the form never shows. Short messages such as
+ * "Field required" or "Invalid format" still need the field name.
+ */
 function describeFieldError(field: string, text: string) {
   const label = fieldLabel(field);
-  return text.toLowerCase().includes(label.toLowerCase()) ? text : `${label}: ${text}`;
+  const trimmed = text.trim();
+  const isFullSentence = /^[A-Z]/.test(trimmed) && trimmed.endsWith('.');
+  return isFullSentence || text.toLowerCase().includes(label.toLowerCase()) ? text : `${label}: ${text}`;
+}
+
+/** The 1-based line number in a loc like ['body', 'items', 1, 'product_id'], or null. */
+function lineNumber(loc: unknown[] | undefined): number | null {
+  if (!loc) return null;
+  const itemsAt = loc.indexOf('items');
+  const index = itemsAt >= 0 ? loc[itemsAt + 1] : undefined;
+  return typeof index === 'number' && Number.isInteger(index) && index >= 0 ? index + 1 : null;
 }
 
 /** FastAPI's own 422: `detail` is a list of {loc, msg, type}. */
@@ -327,8 +343,11 @@ function readValidationList(detail: unknown[]): ApiFieldError[] {
     const field = path[path.length - 1] ?? '';
     const text = item.msg.replace(/^Value error, /, '');
     const plain = typeof item.type === 'string' ? PLAIN_VALIDATION_MESSAGES[item.type] : undefined;
-    if (!field) return [{ field: '', message: text }];
-    return [{ field, message: plain ? `${fieldLabel(field)} ${plain}.` : describeFieldError(field, text) }];
+    // A line error says which line, so the user knows which one to fix.
+    const line = lineNumber(item.loc);
+    const prefix = line === null ? '' : `Line ${line}: `;
+    if (!field) return [{ field: '', message: `${prefix}${text}` }];
+    return [{ field, message: `${prefix}${plain ? `${fieldLabel(field)} ${plain}.` : describeFieldError(field, text)}` }];
   });
 }
 

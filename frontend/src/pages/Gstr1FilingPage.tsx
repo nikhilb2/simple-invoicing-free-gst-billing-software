@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import api, { getApiErrorDetails, getApiErrorMessage } from '../api/client';
 import StatusToasts from '../components/StatusToasts';
+import Gstr1MissingHsnPanel from '../components/Gstr1MissingHsnPanel';
 import PaperSizePicker from '../components/PaperSizePicker';
 import { usePaperChoice } from '../hooks/usePaperChoice';
 import useMediaQuery, { NARROW_QUERY } from '../hooks/useMediaQuery';
@@ -15,6 +16,14 @@ import { defaultFilingPeriod } from '../utils/dateRanges';
 import { isUsableGstr1Period, readGstr1Params, writeGstr1Params, type Gstr1Step } from '../utils/gstr1Url';
 import { zeroRateSalesNote } from '../utils/gstr1Notes';
 import { downloadErrorDisplay } from '../utils/gstr1Errors';
+import {
+  getHttpStatusCode,
+  missingHsnExportPanelState,
+  groupMissingHsnExportItems,
+  hasOtherBlockingGstr1Errors,
+  missingHsnExportToast,
+  type MissingHsnExportItem,
+} from '../utils/gstr1MissingHsn';
 import { worksheetPresets } from '../features/gstr3b/period';
 import { COMPANY_GSTIN_PATH } from '../utils/companySetup';
 
@@ -47,6 +56,10 @@ export default function Gstr1FilingPage() {
   const [periodError, setPeriodError] = useState('');
   // An export refused for the company GSTIN: shown with a link to fix it, not as a toast.
   const [companyGstinError, setCompanyGstinError] = useState('');
+  const [missingHsnItems, setMissingHsnItems] = useState<MissingHsnExportItem[] | null>(null);
+  const [missingHsnHasOtherBlockingErrors, setMissingHsnHasOtherBlockingErrors] = useState(false);
+  const [showAllMissingHsn, setShowAllMissingHsn] = useState(false);
+  const [checkingMissingHsn, setCheckingMissingHsn] = useState(false);
   const [paper, setPaper, requestPaper] = usePaperChoice(true);
   const [success, setSuccess] = useState('');
   const requestId = useRef(0);
@@ -58,6 +71,7 @@ export default function Gstr1FilingPage() {
 
   const activeCurrencyCode = company?.currency_code || 'INR';
   const stepKey = `${step}|${period.fromDate}|${period.toDate}`;
+  const previousStepKey = useRef(stepKey);
 
   const reset = useCallback(() => {
     // Invalidate every pending result, error and finally handler together.
@@ -69,6 +83,10 @@ export default function Gstr1FilingPage() {
     setDownloading(null);
     setError('');
     setCompanyGstinError('');
+    setMissingHsnItems(null);
+    setMissingHsnHasOtherBlockingErrors(false);
+    setShowAllMissingHsn(false);
+    setCheckingMissingHsn(false);
     setSuccess('');
   }, []);
 
@@ -186,6 +204,13 @@ export default function Gstr1FilingPage() {
   // link) asks the server again, so the list is always current. Leaving for step 1
   // drops whatever was loaded.
   useEffect(() => {
+    if (previousStepKey.current !== stepKey) {
+      previousStepKey.current = stepKey;
+      setMissingHsnItems(null);
+      setMissingHsnHasOtherBlockingErrors(false);
+      setShowAllMissingHsn(false);
+      setCheckingMissingHsn(false);
+    }
     const [nextStep, from, to] = stepKey.split('|');
     if (nextStep === 'select-period') {
       reset();
@@ -207,6 +232,10 @@ export default function Gstr1FilingPage() {
 
   async function handleDownload(format: 'json' | 'csv' | 'pdf') {
     const id = ++requestId.current;
+    setMissingHsnItems(null);
+    setMissingHsnHasOtherBlockingErrors(false);
+    setShowAllMissingHsn(false);
+    setCheckingMissingHsn(false);
     try {
       setDownloading(format);
       setError('');
@@ -224,13 +253,78 @@ export default function Gstr1FilingPage() {
       window.URL.revokeObjectURL(url);
     } catch (err) {
       const details = await getApiErrorDetails(err, `Unable to download GSTR-1 ${format.toUpperCase()}`);
-      if (id === requestId.current) {
-        const shown = downloadErrorDisplay(details);
-        setCompanyGstinError(shown.companyGstin);
-        setError(shown.toast);
+      if (id !== requestId.current) return;
+
+      const shown = downloadErrorDisplay(details);
+      setCompanyGstinError(shown.companyGstin);
+      if (shown.companyGstin) {
+        setError('');
+        return;
       }
+
+      if ((format === 'json' || format === 'csv') && getHttpStatusCode(err) === 400) {
+        try {
+          const validationResponse = await api.get<Gstr1ValidationResult>(
+            '/ledgers/tax-ledger/gstr1/validate',
+            { params: { from_date: period.fromDate, to_date: period.toDate } },
+          );
+          if (id !== requestId.current) return;
+          const panel = missingHsnExportPanelState(400, validationResponse.data.errors);
+          if (panel) {
+            setMissingHsnItems(panel.items);
+            setMissingHsnHasOtherBlockingErrors(panel.hasOtherBlockingErrors);
+            setShowAllMissingHsn(false);
+            setError(missingHsnExportToast(panel.items.length));
+            return;
+          }
+        } catch {
+          // If Validate is unavailable, preserve the original export refusal.
+        }
+        if (id !== requestId.current) return;
+      }
+
+      setMissingHsnItems(null);
+      setMissingHsnHasOtherBlockingErrors(false);
+      setShowAllMissingHsn(false);
+      setError(shown.toast);
     } finally {
       if (id === requestId.current) setDownloading(null);
+    }
+  }
+
+  async function handleCheckMissingHsn() {
+    const id = ++requestId.current;
+    try {
+      setCheckingMissingHsn(true);
+      setError('');
+      setSuccess('');
+      const response = await api.get<Gstr1ValidationResult>(
+        '/ledgers/tax-ledger/gstr1/validate',
+        { params: { from_date: period.fromDate, to_date: period.toDate } },
+      );
+      if (id !== requestId.current) return;
+
+      const groupedItems = groupMissingHsnExportItems(response.data.errors);
+      const otherBlockingErrors = hasOtherBlockingGstr1Errors(response.data.errors);
+      if (groupedItems.length > 0) {
+        setMissingHsnItems(groupedItems);
+        setMissingHsnHasOtherBlockingErrors(otherBlockingErrors);
+        setShowAllMissingHsn(false);
+        return;
+      }
+
+      setMissingHsnItems(null);
+      setMissingHsnHasOtherBlockingErrors(false);
+      setShowAllMissingHsn(false);
+      if (otherBlockingErrors) {
+        setError('HSN/SAC codes are done. Other problems still block the export. Press Back and run Validate.');
+      } else {
+        setSuccess('Every item has an HSN/SAC code. You can export now.');
+      }
+    } catch {
+      if (id === requestId.current) setError('Could not check. Try again.');
+    } finally {
+      if (id === requestId.current) setCheckingMissingHsn(false);
     }
   }
 
@@ -375,6 +469,16 @@ export default function Gstr1FilingPage() {
 
       {periodError ? <p id="gstr1-period-error" className="form-error" role="alert">{periodError}</p> : null}
       {companyGstinError ? <CompanyGstinCallout message={companyGstinError} /> : null}
+      {missingHsnItems ? (
+        <Gstr1MissingHsnPanel
+          items={missingHsnItems}
+          otherBlockingErrors={missingHsnHasOtherBlockingErrors}
+          showAll={showAllMissingHsn}
+          checking={checkingMissingHsn}
+          onToggleShowAll={() => setShowAllMissingHsn((current) => !current)}
+          onCheckAgain={() => { void handleCheckMissingHsn(); }}
+        />
+      ) : null}
 
       {step === 'select-period' ? (
         <section className="content-grid content-grid--single">

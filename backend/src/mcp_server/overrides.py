@@ -61,6 +61,9 @@ EXCLUDED_OPERATIONS: frozenset[tuple[str, str]] = frozenset(
         # See the /api/eway-bill note above: these two live under /api/invoices.
         ("GET", "/api/invoices/{invoice_id}/eway-bill/precheck"),
         ("POST", "/api/invoices/{invoice_id}/eway-bill/generate"),
+        # Emailing a sales person their report (#1551): sales persons are UI-only
+        # (the /api/sales-persons prefix above), and so is sending their report.
+        ("POST", "/api/email/sales-report/{sales_person_id}"),
         # TDS (#768, #770): the JSON reports are tools; their CSV copies, the
         # per-row certificate tick and the form's suggestion helper are UI-only,
         # kept out so the tool list stays inside its token budget.

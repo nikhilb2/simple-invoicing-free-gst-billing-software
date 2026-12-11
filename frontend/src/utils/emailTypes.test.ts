@@ -7,6 +7,7 @@ describe('EMAIL_TYPE_LABELS', () => {
     'ledger_statement',
     'payment_reminder',
     'due_reminders_batch',
+    'sales_report',
     'other',
   ])('%s has a readable label', (emailType) => {
     const label = EMAIL_TYPE_LABELS[emailType];

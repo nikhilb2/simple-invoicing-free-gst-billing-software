@@ -277,3 +277,62 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
   });
 
 }
+
+
+test('quotation cards show all details and actions on phones while desktop keeps the table', async ({ authedPage: page }) => {
+  test.setTimeout(90_000);
+  const { sales } = await demoInvoices(page);
+  const documents = await page.evaluate(async (invoice) => {
+    const headers = {
+      Authorization: `Bearer ${localStorage.getItem('token')}`,
+      'Content-Type': 'application/json',
+      'X-Company-Id': localStorage.getItem('active_company_id') || '',
+    };
+    const result = [];
+    for (const type of ['quotation', 'proforma']) {
+      const response = await fetch('/api/quotations/', {
+        method: 'POST', headers,
+        body: JSON.stringify({
+          document_type: type, ledger_id: invoice.ledger_id,
+          items: [{ product_id: invoice.items[0].product_id, quantity: 1, unit_price: 100 }],
+        }),
+      });
+      if (!response.ok) throw new Error(await response.text());
+      result.push(await response.json());
+    }
+    return result;
+  }, sales);
+  const [quote, proforma] = documents;
+  const cards = page.getByTestId('quotations-cards');
+  const table = page.getByTestId('quotations-table');
+  const card = page.getByTestId(`quotation-card-${quote.id}`);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/quotations');
+  await expect(cards).toBeVisible();
+  await expect(table).toBeHidden();
+  await expect(card).toContainText(quote.quotation_number);
+  await expect(card).toContainText('Quotation');
+  await expect(card).toContainText('Open');
+  await expect(card.locator('.quotation-card__party')).not.toBeEmpty();
+  await expect(card.locator('.quotation-card__amount')).not.toBeEmpty();
+  await expect(page.getByTestId(`quotation-card-${proforma.id}`)).toContainText('Proforma invoice');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  for (const name of ['View', 'Convert to invoice']) {
+    const button = card.getByRole('button', { name, exact: true });
+    expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  }
+  await card.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath('quotations-mobile.png') });
+  await card.getByRole('button', { name: 'View', exact: true }).click();
+  const preview = page.getByRole('dialog', { name: /Quotation/ });
+  await expect(preview).toBeVisible();
+  await preview.getByRole('button', { name: 'Close quotation preview' }).click();
+  await card.getByRole('button', { name: 'Convert to invoice', exact: true }).click();
+  await expect(page.getByTestId('quotation-conversion-banner')).toContainText(quote.quotation_number);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/quotations');
+  await expect(cards).toBeHidden();
+  await expect(table).toBeVisible();
+  await expect(page.getByTestId(`quotation-row-${quote.id}`)).toContainText(quote.quotation_number);
+  await page.screenshot({ path: test.info().outputPath('quotations-desktop.png') });
+});

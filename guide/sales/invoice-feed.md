@@ -20,7 +20,7 @@ By default, you only see **active invoices in the active financial year**. If yo
 | **Show cancelled** | Includes cancelled invoices. |
 | **Include item description** | Also searches line descriptions. |
 | **Voucher type** | Sales or Purchase. |
-| **From date**, **To date**, **Quick range** | Today, This month, Prev month or Current FY. |
+| **From date**, **To date**, **Quick range** | Today, This week, Last week (Monday to Sunday), This month, Prev month or Current FY. |
 
 **Reset** clears everything.
 
@@ -48,4 +48,4 @@ The panels show **Total Listed**, **Credit (Purchase)**, **Debit (Sales)** and *
 
 ## Export
 
-**Export CSV** downloads all invoices matching your filters, not just the visible page, with GST columns and payment status.
+**Export** opens a dialog. Choose **Summary (CSV)** for one row per bill, with GST columns and payment status, or **Full invoice details (Excel)** for one row per item, with sales, purchases and credit notes on separate sheets (credit note amounts are negative, and credit notes are picked by the credit note date). Then choose the period: This week, Last week, This month, Last month, This financial year or Custom. The dialog opens on the period the list already shows, and tells you how many bills it will export. It also uses the search and filters on the screen, so all matching bills are exported, not just the visible page. If no bill matches, nothing downloads.

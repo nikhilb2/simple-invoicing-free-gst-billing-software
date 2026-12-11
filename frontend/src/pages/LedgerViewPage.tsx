@@ -804,6 +804,7 @@ export default function LedgerViewPage() {
       <StatusToasts
         error={error}
         success={success}
+        successDurationMs={success.includes('⚠️') ? 10_000 : undefined}
         onClearError={() => setError('')}
         onClearSuccess={() => setSuccess('')}
       />
@@ -1164,8 +1165,8 @@ export default function LedgerViewPage() {
 
       {showPublicLinksDialog ? (
         <PublicLinksDialog
-          ledgerId={ledger.id}
-          ledgerName={ledger.name}
+          resourceId={ledger.id}
+          title={ledger.name}
           onClose={() => setShowPublicLinksDialog(false)}
         />
       ) : null}
@@ -1345,7 +1346,7 @@ export default function LedgerViewPage() {
             setPreviewInvoice(createdInvoice);
             setRefreshKey((k) => k + 1);
             setError('');
-            setSuccess(warningMsg ?? msg);
+            setSuccess([msg, warningMsg].filter(Boolean).join(' '));
           }}
           onError={(msg) => setError(msg)}
         />

@@ -10,6 +10,9 @@ import {
   ROAD_MODE,
   SUB_SUPPLY_EXPORT,
   ewayBillPayload,
+  ewayTextProblems,
+  isCatalogueProblem,
+  isItemTextProblem,
   showDispatchState,
   showShipToState,
   showTransportDoc,
@@ -377,12 +380,30 @@ export default function EwayBillModal({ invoice, challan, onClose }: Props) {
   }
 
   // ── Form state ──
-  const errors = [...formErrors, ...invoiceErrors];
-  const canGenerate = !generating && invoiceErrors.length === 0 && !missingCompanyAddress;
+  // Names and addresses the file would leave empty: checked live from the form, so
+  // the message goes the moment an English letter is typed.
+  const textProblems = ewayTextProblems(form);
+  const textProblemFields = new Set(textProblems.map(p => p.field));
+  const notes: FieldNotes = {
+    ...fieldNotes,
+    ...Object.fromEntries(textProblems.map(p => [p.field, { message: 'Type this in English letters.', isError: true }])),
+  };
+  const itemTextProblems = invoiceErrors.filter(e => isItemTextProblem(e.field));
+  const shownTexts = new Set(textProblems.map(p => p.message));
+  const errors = [
+    // A server answer for text the form now fixes is stale; one already listed below is a duplicate.
+    ...formErrors.filter(e => !textProblemFields.has(e.field) && !shownTexts.has(e.message)),
+    ...textProblems,
+    ...invoiceErrors,
+  ];
+  const textBlocked = textProblems.length > 0 || itemTextProblems.length > 0;
+  const canGenerate = !generating && invoiceErrors.length === 0 && textProblems.length === 0 && !missingCompanyAddress;
+  const describedBy = [missingCompanyAddress ? 'eway-missing-address' : '', textBlocked ? 'eway-text-blocked' : '']
+    .filter(Boolean).join(' ') || undefined;
   const isRoad = form.transport_mode === ROAD_MODE;
 
   const textField = (name: keyof EwayBillFormData, label: string, options: { maxLength?: number; placeholder?: string; upper?: boolean; type?: string } = {}) => (
-    <Field name={name} label={label} notes={fieldNotes}>
+    <Field name={name} label={label} notes={notes}>
       {(described) => (
         <input
           {...described}
@@ -422,7 +443,18 @@ export default function EwayBillModal({ invoice, challan, onClose }: Props) {
           <div role="alert" style={{ background: 'rgb(var(--rgb-danger) / 0.1)', border: '1px solid rgb(var(--rgb-danger) / 0.3)', borderRadius: '16px', padding: '16px', marginBottom: '20px' }}>
             <p style={{ color: 'var(--danger)', fontWeight: 700, marginBottom: '8px' }}>⚠️ Issues to fix</p>
             <ul style={{ margin: 0, paddingLeft: '20px', color: 'var(--muted)', fontSize: '0.9rem' }}>
-              {errors.map((e, i) => <li key={i}>{e.message}</li>)}
+              {errors.map((e, i) => (
+                <li key={i} style={{ marginTop: i === 0 ? 0 : '8px' }}>
+                  {e.message}
+                  {isCatalogueProblem(e.field) && (
+                    <div style={{ marginTop: '8px' }}>
+                      <Link to="/catalogue" onClick={onClose} className="button button--small button--secondary eway-address-warning__action">
+                        Open Catalogue
+                      </Link>
+                    </div>
+                  )}
+                </li>
+              ))}
             </ul>
           </div>
         )}
@@ -586,6 +618,11 @@ export default function EwayBillModal({ invoice, challan, onClose }: Props) {
             </Link>
           </div>
         )}
+        {textBlocked && (
+          <div className="field-warning eway-address-warning" id="eway-text-blocked" role="status">
+            <span>Generate JSON is off until these are fixed.</span>
+          </div>
+        )}
         <div className="button-row" style={{ marginTop: '20px', justifyContent: 'flex-end' }}>
           <button type="button" className="button button--ghost" onClick={onClose}>Cancel</button>
           <button
@@ -593,7 +630,7 @@ export default function EwayBillModal({ invoice, challan, onClose }: Props) {
             className="button button--primary"
             onClick={handleGenerate}
             disabled={!canGenerate}
-            aria-describedby={missingCompanyAddress ? 'eway-missing-address' : undefined}
+            aria-describedby={describedBy}
           >
             {generating ? 'Generating...' : 'Generate JSON'}
           </button>

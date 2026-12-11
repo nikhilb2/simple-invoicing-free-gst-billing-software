@@ -7,6 +7,8 @@ export type ShareLinkInput = {
   /** `YYYY-MM-DD`. Statements only — the backend ignores them elsewhere. */
   fromDate?: string;
   toDate?: string;
+  /** Sales reports only (#1551): `all`, `paid` or `unpaid`. */
+  status?: string;
 };
 
 type ShareLinkPayload = {
@@ -14,6 +16,7 @@ type ShareLinkPayload = {
   resource_id: number;
   from_date?: string;
   to_date?: string;
+  status?: string;
 };
 
 function buildPayload(input: ShareLinkInput): ShareLinkPayload {
@@ -24,10 +27,11 @@ function buildPayload(input: ShareLinkInput): ShareLinkPayload {
 
   // Only a statement carries a period. Sending `from_date` for an invoice would
   // be noise the backend has to decide what to do with.
-  if (input.resourceType === 'ledger_statement') {
+  if (input.resourceType === 'ledger_statement' || input.resourceType === 'sales_report') {
     if (input.fromDate) payload.from_date = input.fromDate;
     if (input.toDate) payload.to_date = input.toDate;
   }
+  if (input.resourceType === 'sales_report' && input.status) payload.status = input.status;
 
   return payload;
 }

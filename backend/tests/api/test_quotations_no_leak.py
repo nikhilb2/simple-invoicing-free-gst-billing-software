@@ -320,7 +320,7 @@ def test_converting_changes_everything_by_exactly_one_invoice(client, world, db_
 
     draft = ok(client.get(f"/api/quotations/{fresh['id']}/conversion-draft"))["invoice"]
     draft["items"][1]["serial_numbers"] = ["IMEI-1"]
-    draft["due_date"] = date.today().isoformat()
+    draft["due_date"] = draft["invoice_date"]
     invoice = ok(client.post(f"/api/quotations/{fresh['id']}/convert", json=draft))
 
     after = _snapshot(client, world)

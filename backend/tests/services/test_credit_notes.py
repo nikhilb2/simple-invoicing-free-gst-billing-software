@@ -291,10 +291,14 @@ class TestCreateCreditNoteValidation:
         # invoices query
         _mock_locked_invoices(db, [inv])
         db.query.return_value.filter.return_value.all.return_value = [ii]
+        # The product name the refusal gives (#1600).
+        db.query.return_value.filter.return_value.scalar.return_value = "Table fan"
 
         with pytest.raises(Exception) as exc:
             create_credit_note(payload, db, current_user_id=1)
         assert exc.value.status_code == 400
+        # A bill with no number is #<id>, as elsewhere; no invoice item id.
+        assert exc.value.detail == "Only 5 Table fan left to return on #1 (5 sold, 0 already returned)."
 
     def test_cumulative_quantity_exceeded_raises_400(self):
         """Existing active CNs already cover 8 out of 10 qty; adding 5 more should fail."""
@@ -310,12 +314,19 @@ class TestCreateCreditNoteValidation:
         db.query.return_value.filter.return_value.first.return_value = ledger
         _mock_locked_invoices(db, [inv])
         db.query.return_value.filter.return_value.all.return_value = [ii]
-        # Simulate cumulative already-credited = 8
-        db.query.return_value.join.return_value.filter.return_value.scalar.return_value = 8
+        # Simulate cumulative already-credited = 8, from the one grouped query (#1600)
+        db.query.return_value.join.return_value.filter.return_value.group_by.return_value.all.return_value = [
+            (10, Decimal("8.000"))
+        ]
+        db.query.return_value.filter.return_value.scalar.return_value = "Table fan"
+        inv.invoice_number = "INV-2026-001"
 
         with pytest.raises(Exception) as exc:
             create_credit_note(payload, db, current_user_id=1)
         assert exc.value.status_code == 400
+        assert exc.value.detail == (
+            "Only 2 Table fan left to return on INV-2026-001 (10 sold, 8 already returned)."
+        )
 
     def test_return_credit_note_increases_inventory(self):
         ledger = make_ledger(id=1)

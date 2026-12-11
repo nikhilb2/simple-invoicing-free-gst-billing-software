@@ -365,6 +365,35 @@
   @media (min-width: 560px) {
     .recap-upi-scan .recap-upi-qr { width: 150px; height: 150px; }
   }
+  .recap-rows--stack { flex-direction: column; margin-bottom: 10px; }
+  .recap-figures { margin-top: 4px; }
+  .recap-count {
+    margin: 18px 0 0; padding-top: 12px; border-top: 1px solid rgba(252,251,248,.09);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 10px; text-transform: uppercase; letter-spacing: .16em;
+    color: rgba(192,188,175,.7);
+  }
+  .recap-bills { list-style: none; margin: 0; padding: 0; }
+  .recap-bill { padding: 12px 0; border-top: 1px solid rgba(252,251,248,.09); }
+  .recap-bill:first-child { border-top: 0; }
+  .recap-bill-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .recap-bill-name { min-width: 0; font-size: 15px; font-weight: 650; color: var(--brand-ink); word-break: break-word; }
+  .recap-chip {
+    flex: none; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 700;
+    border: 1px solid currentColor;
+  }
+  .recap-chip--paid { color: var(--lime); }
+  .recap-chip--partial { color: var(--yellow); }
+  .recap-chip--unpaid { color: var(--pink); }
+  .recap-bill-meta { margin: 3px 0 0; font-size: 13px; color: rgba(192,188,175,.85); }
+  .recap-bill-amounts {
+    display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-top: 4px;
+  }
+  .recap-bill-amounts p { margin: 0; min-width: 0; font-size: 13px; color: rgba(192,188,175,.85); }
+  .recap-bill-amounts strong {
+    flex: none; font-size: 16px; font-variant-numeric: tabular-nums; color: var(--brand-ink);
+  }
+  .recap-asof { margin-top: 14px; }
   .recap-hint {
     margin: 10px 2px 0; font-size: 12px; text-align: center;
     color: rgba(192,188,175,.7); word-break: break-all;
@@ -440,6 +469,51 @@
         <span class="dot"></span>{% if summary.company_name %}Shared by {{ summary.company_name }}{% else %}Shared document{% endif %}
       </p>
       <p class="recap-doc">{{ summary.title }}</p>
+      {% if summary.report %}
+      {% set report = summary.report %}
+      {# A shared Sales by person report: plain text only. Bill numbers and customer
+         names are not links, and nothing here leaves the person's own bills. #}
+      <dl class="recap-rows recap-rows--stack">
+        <div><dt>Period</dt><dd>{{ report.period }}</dd></div>
+        <div><dt>Showing</dt><dd>{{ report.showing }}</dd></div>
+      </dl>
+      <dl class="recap-rows recap-figures">
+        {% for caption, value in report.figures %}
+        <div><dt>{{ caption }}</dt><dd class="figure">{{ value }}</dd></div>
+        {% endfor %}
+      </dl>
+      {% if download_url %}
+      <a class="recap-btn" href="{{ download_url }}">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4 17.5V19a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-1.5"/>
+        </svg>Download PDF
+      </a>
+      {# No file name under the button here: a 58-character name breaks mid-date
+         on a phone, and the download names itself (Naina on #1625). #}
+      {% endif %}
+      {% if report.bills %}
+      <p class="recap-count">{{ report.heading }}</p>
+      {% if report.truncated_note %}<p class="recap-note">{{ report.truncated_note }}</p>{% endif %}
+      <ul class="recap-bills">
+        {% for bill in report.bills %}
+        <li class="recap-bill">
+          <div class="recap-bill-top">
+            <span class="recap-bill-name">{{ bill.customer }}</span>
+            <span class="recap-chip recap-chip--{{ bill.chip_kind }}">{{ bill.chip }}</span>
+          </div>
+          <p class="recap-bill-meta">{{ bill.number }} · {{ bill.date }}</p>
+          <div class="recap-bill-amounts">
+            <p>Bill {{ bill.billed }} · Received&nbsp;{{ bill.received }}{% if bill.credit_notes %} · Credit notes {{ bill.credit_notes }}{% endif %}{% if bill.tds %} · TDS {{ bill.tds }}{% endif %}</p>
+            <strong>{{ bill.due }} due</strong>
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="recap-note">No bills for {{ report.person_name }} in this period.</p>
+      {% endif %}
+      <p class="recap-hint recap-asof">Figures are current as of {{ report.as_of }}.</p>
+      {% else %}
       <dl class="recap-rows">
         {% if summary.party_name %}
         <div><dt>{{ party_label }}</dt><dd>{{ summary.party_name }}</dd></div>
@@ -520,6 +594,7 @@
         </svg>Download PDF
       </a>
       <p class="recap-hint">{{ summary.pdf_filename }}</p>
+      {% endif %}
     </div>
     {% endif %}
 

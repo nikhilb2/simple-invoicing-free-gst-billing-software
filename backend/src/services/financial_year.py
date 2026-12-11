@@ -52,8 +52,9 @@ def require_financial_year_for_date(db: Session, doc_date: date, company_id: int
     Numbers run per financial year, so a document dated outside every year would
     be numbered and filed in a year that does not contain its date (#1132): an
     April 2027 invoice as INV-2026-021, counted in GSTR-1 for April 2027. A new
-    year is an accounting decision, so it is never created here; the user adds it
-    or picks another date. A company with no financial years at all still uses the
+    year is an accounting decision, so it is never created here: after the last
+    year an admin starts it (#1709); before the first year the user may also pick
+    another date. A company with no financial years at all still uses the
     year-less numbering, so it is left alone.
     """
     if get_fy_for_date(db, doc_date, company_id=company_id) is not None:
@@ -64,12 +65,24 @@ def require_financial_year_for_date(db: Session, doc_date: date, company_id: int
     years = query.order_by(FinancialYear.start_date.desc()).all()
     if not years:
         return
-    # The year the user is working in, as the sidebar shows it, else the latest one.
+    missing = _fy_name(_indian_fy_label(doc_date))
+    if doc_date > max(fy.end_date for fy in years):
+        # After the last year: the year is simply due. Suggesting an older date would
+        # put an April sale into March's GST return (#1709).
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"{missing} isn't started yet. Ask an admin to start it "
+                f"(side menu \u2192 Financial Year \u2192 + New FY)."
+            ),
+        )
+    # Before the first year, or in a gap: the year the user works in, as the sidebar
+    # shows it, else the latest one, is a real way out.
     suggested = next((fy for fy in years if fy.is_active), years[0])
     raise HTTPException(
         status_code=400,
         detail=(
-            f"This date is in {_fy_name(_indian_fy_label(doc_date))}, which isn't set up yet. "
+            f"This date is in {missing}, which isn't set up yet. "
             f"An admin can add it from the side menu (Financial Year \u2192 + New FY). "
             f"Or pick a date in {_fy_name(suggested.label)}."
         ),

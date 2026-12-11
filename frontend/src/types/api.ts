@@ -571,6 +571,8 @@ export type InvoiceItem = {
   serial_numbers?: string[];
   /** false: billed before serial tracking was on, so an edit takes no serials for it. null: no record. */
   serials_applied?: boolean | null;
+  /** Units active credit notes (not discounts) already took back (#1600). Missing in an older response: 0. */
+  returned_quantity?: number;
 };
 
 export type QuotationDocumentType = 'quotation' | 'proforma';
@@ -1110,6 +1112,15 @@ export type Gstr1ValidationError = {
   field: string;
   message: string;
   severity: 'error' | 'warning';
+  product_id?: number | null;
+  item_name?: string | null;
+  code?: string | null;
+  credit_note_numbers?: string[] | null;
+  /** A credit note's missing-HSN row on a bill from an earlier month (#1690). */
+  bill_number?: string | null;
+  bill_date?: string | null;
+  credit_note_number?: string | null;
+  credit_note_date?: string | null;
 };
 
 export type Gstr1ValidationResult = {
@@ -1346,6 +1357,8 @@ export type InvoiceSeries = {
   year_format: 'YYYY' | 'MM-YYYY' | 'FY';
   separator: string;
   next_sequence: number;
+  /** The counter the next bill really gets: the stored one, moved past numbers already used. */
+  next_free_sequence?: number | null;
   pad_digits: 2 | 3 | 4;
   created_at: string | null;
   /** Set when GSTR-1 will soon refuse, or already refuses, this series' numbers. */
@@ -1548,7 +1561,7 @@ export type DashboardMetrics = {
 };
 
 /** What a public share link can point at. */
-export type ShareResourceType = 'invoice' | 'ledger_statement' | 'payment' | 'credit_note' | 'quotation';
+export type ShareResourceType = 'invoice' | 'ledger_statement' | 'payment' | 'credit_note' | 'quotation' | 'sales_report';
 
 /**
  * A public, tokenised URL for one document, handed to a customer over WhatsApp.
@@ -1566,6 +1579,8 @@ export type ShareLink = {
   resource_id: number;
   from_date: string | null;
   to_date: string | null;
+  /** Sales reports only: `all`, `paid` or `unpaid`. */
+  status_filter?: string | null;
   view_count: number;
   last_viewed_at: string | null;
   created_at: string;

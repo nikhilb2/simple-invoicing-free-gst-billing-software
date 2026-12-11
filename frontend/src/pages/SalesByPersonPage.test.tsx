@@ -2,7 +2,15 @@ import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import SalesByPersonPage, { BillStatusChips, PersonBillsList, ReportActions, SalesSummaryTable } from './SalesByPersonPage';
+import SalesByPersonPage, {
+  BillStatusChips,
+  PersonBillsList,
+  ReportActions,
+  ReportEmailMissingNote,
+  SalesSummaryTable,
+} from './SalesByPersonPage';
+import { reportEmailCanSendTo } from '../features/salesPersons/report';
+import { ReportRecipientNote } from '../components/ShareModal';
 import type { PersonBill, SalesSummaryRow } from '../features/salesPersons/report';
 
 vi.mock('../store/useAuthStore', () => ({
@@ -203,6 +211,120 @@ describe('Export PDF and Export CSV buttons', () => {
     expect(html.indexOf('aria-label="Show bills"')).toBeLessThan(html.indexOf('sales-person-report__actions'));
     expect(html).toMatch(/<button type="button" class="button button--ghost button--small" disabled="">.*Export PDF<\/button>/);
     expect(html).toMatch(/disabled="">.*Export CSV<\/button>/);
-    expect(html).not.toContain('Share');
+    // An admin looking at one person also gets Share, first, and off until loaded too.
+    expect(html).toMatch(/<div class="sales-person-report__actions"><button type="button" class="button button--primary button--small" disabled="">.*Share<\/button>/);
+  });
+});
+
+describe('Share button', () => {
+  const actions = (onShare?: () => void) =>
+    renderToStaticMarkup(<ReportActions downloading={null} disabled={false} onExportPdf={() => {}} onExportCsv={() => {}} onShare={onShare} />);
+
+  it('is the primary button, first, with the share icon, when a share is possible', () => {
+    const html = actions(() => {});
+    expect(texts(html, 'button')).toEqual(['Share', 'Export PDF', 'Export CSV']);
+    expect(html).toContain('class="button button--primary button--small"');
+    expect(html).toContain('lucide-share2');
+  });
+
+  it('is not there for staff, or without one person picked (no onShare)', () => {
+    expect(texts(actions(undefined), 'button')).toEqual(['Export PDF', 'Export CSV']);
+  });
+
+  it('has a Public links button beside it, never disabled, only when given', () => {
+    const html = renderToStaticMarkup(<ReportActions downloading={null} disabled onExportPdf={() => {}} onExportCsv={() => {}} onShare={() => {}} onShowLinks={() => {}} />);
+    expect(texts(html, 'button')).toEqual(['Share', 'Public links', 'Export PDF', 'Export CSV']);
+    expect(html.match(/disabled=""/g)).toHaveLength(3);
+    expect(texts(actions(() => {}), 'button')).not.toContain('Public links');
+  });
+
+  it('is off while there is nothing to share', () => {
+    const html = renderToStaticMarkup(<ReportActions downloading={null} disabled onExportPdf={() => {}} onExportCsv={() => {}} onShare={() => {}} />);
+    expect(html.match(/disabled=""/g)).toHaveLength(3);
+  });
+
+  it('is off while an export is downloading', () => {
+    const html = renderToStaticMarkup(<ReportActions downloading="pdf" disabled={false} onExportPdf={() => {}} onExportCsv={() => {}} onShare={() => {}} />);
+    expect(html.match(/disabled=""/g)).toHaveLength(3);
+  });
+});
+
+describe('Email PDF button', () => {
+  const actions = (props: { onEmail?: () => void; disabled?: boolean; downloading?: 'pdf' | 'csv' | null }) =>
+    renderToStaticMarkup(
+      <ReportActions
+        downloading={props.downloading ?? null}
+        disabled={props.disabled ?? false}
+        onExportPdf={() => {}}
+        onExportCsv={() => {}}
+        onShare={() => {}}
+        onEmail={props.onEmail}
+      />,
+    );
+
+  it('sits right after Share, a secondary button with the mail icon', () => {
+    const html = actions({ onEmail: () => {} });
+    expect(texts(html, 'button')).toEqual(['Share', 'Email PDF', 'Export PDF', 'Export CSV']);
+    expect(html).toMatch(/<button type="button" class="button button--secondary button--small"><svg[^>]*lucide-mail[^>]*>.*<\/svg>Email PDF<\/button>/);
+  });
+
+  it('is not there for staff, or without one person picked (no onEmail)', () => {
+    expect(texts(actions({}), 'button')).toEqual(['Share', 'Export PDF', 'Export CSV']);
+  });
+
+  it('is off with nothing to send, and while an export is downloading', () => {
+    expect(actions({ onEmail: () => {}, disabled: true }).match(/disabled=""/g)).toHaveLength(4);
+    expect(actions({ onEmail: () => {}, downloading: 'csv' }).match(/disabled=""/g)).toHaveLength(4);
+  });
+
+  it('shows on the page for an admin looking at one person, not on all persons', () => {
+    expect(page('?from=2026-12-01&to=2026-12-07&person=4&status=unpaid')).toContain('Email PDF');
+    expect(page('?from=2026-12-01&to=2026-12-07&person=none')).not.toContain('Email PDF');
+    expect(page('?from=2026-12-01&to=2026-12-07')).not.toContain('Email PDF');
+  });
+});
+
+describe('the email dialog for a sales person', () => {
+  it('with no email saved, says so and links to Settings', () => {
+    const html = renderToStaticMarkup(
+      <MemoryRouter>
+        <ReportEmailMissingNote name="Ravi Kumar" />
+      </MemoryRouter>,
+    );
+    expect(html).toBe(
+      'Ravi Kumar has no email saved. Type one here, or <a class="link-button" href="/settings/sales-persons">add it in Settings</a>.',
+    );
+  });
+
+  it('keeps Send Email off until To is a whole address', () => {
+    expect(reportEmailCanSendTo('')).toBe(false);
+    expect(reportEmailCanSendTo('   ')).toBe(false);
+    expect(reportEmailCanSendTo('ravi@gmail')).toBe(false);
+    expect(reportEmailCanSendTo('ravi kumar@example.com')).toBe(false);
+    expect(reportEmailCanSendTo(' ravi.kumar@example.com ')).toBe(true);
+  });
+});
+
+describe('the share dialog line for a sales person', () => {
+  const note = (phone: string | null, number: string | null) =>
+    renderToStaticMarkup(
+      <MemoryRouter>
+        <ReportRecipientNote name="Ravi Kumar" phone={phone} whatsAppNumber={number} settingsPath="/settings/sales-persons" />
+      </MemoryRouter>,
+    );
+
+  it('says whose WhatsApp opens, with the number kept together', () => {
+    expect(note('98000 00001', '919800000001')).toContain('WhatsApp will open to Ravi Kumar, +91\u00a098000\u00a000001.');
+  });
+
+  it('with no phone, says so and offers Add phone number', () => {
+    const html = note(null, null);
+    expect(html).toContain('Ravi Kumar has no phone number saved. WhatsApp will ask you to choose a contact.');
+    expect(html).toContain('href="/settings/sales-persons"');
+    expect(html).toContain('Add phone number');
+  });
+
+  it('with a phone that cannot be used, says no usable phone', () => {
+    expect(note('12345', null)).toContain('Ravi Kumar has no usable phone number saved.');
   });
 });

@@ -136,6 +136,58 @@ def _returned_amounts_on_line(db: Session, invoice_item_id: int, company_id: int
     return Decimal(str(taxable or 0)), Decimal(str(tax or 0))
 
 
+def returned_quantities(db: Session, invoice_item_ids, company_id: int | None) -> dict[int, Decimal]:
+    """Units active notes have already taken back from each invoice line, 0 for none (#1600).
+
+    Every note but a discount counts: a discount's quantity is a placeholder,
+    while a return (and an API-only adjustment) claims units of the line, which
+    is what the quantity limit in ``create_credit_note`` checks. A cancelled
+    note gives its units back. One grouped query for all the lines.
+    """
+    ids = set(invoice_item_ids)
+    returned = {item_id: Decimal("0") for item_id in ids}
+    if not ids:
+        return returned
+    query = (
+        db.query(CreditNoteItem.invoice_item_id, func.sum(CreditNoteItem.quantity))
+        .join(CreditNote, CreditNote.id == CreditNoteItem.credit_note_id)
+        .filter(
+            CreditNoteItem.invoice_item_id.in_(ids),
+            CreditNote.status == "active",
+            CreditNote.credit_note_type != "discount",
+        )
+        .group_by(CreditNoteItem.invoice_item_id)
+    )
+    if company_id is not None:
+        query = query.filter(company_scope(CreditNote.company_id, company_id))
+    for item_id, quantity in query.all():
+        returned[item_id] = Decimal(str(quantity or 0))
+    return returned
+
+
+def _left_to_return_refusal(
+    db: Session, item: InvoiceItem, invoice: Invoice, returned: Decimal, company_id: int | None
+) -> HTTPException:
+    """The refusal of a return that asks for more units than the line has left (#1600).
+
+    It names the item and the bill, never a database id, so the owner can find both.
+    """
+    name_query = db.query(Product.name).filter(Product.id == item.product_id)
+    if company_id is not None:
+        name_query = name_query.filter(company_scope(Product.company_id, company_id))
+    name = name_query.scalar() or "of this item"
+    sold = Decimal(str(item.quantity))
+    left = max(sold - returned, Decimal("0"))
+    bill = invoice.invoice_number or f"#{invoice.id}"
+    return HTTPException(
+        status_code=400,
+        detail=(
+            f"Only {_plain(left)} {name} left to return on {bill} "
+            f"({_plain(sold)} sold, {_plain(returned)} already returned)."
+        ),
+    )
+
+
 def _credited_on_invoice(db: Session, invoice_id: int, company_id: int | None) -> tuple[Decimal, Decimal]:
     """What active notes have already credited against a whole invoice: line totals and TCS."""
     query = (
@@ -402,6 +454,12 @@ def create_credit_note(
     if missing_items:
         raise HTTPException(status_code=404, detail=f"Invoice items not found: {sorted(missing_items)}")
 
+    # Units earlier notes took back from each line. A discount note's quantity is
+    # a placeholder, not units, so a discount note checks none of this.
+    returned_before: dict[int, Decimal] = (
+        returned_quantities(db, item_ids, company_id) if payload.credit_note_type != "discount" else {}
+    )
+
     # Verify each item belongs to the correct invoice
     for cn_item in payload.items:
         ii = invoice_item_map[cn_item.invoice_item_id]
@@ -423,48 +481,21 @@ def create_credit_note(
                     status_code=400, detail=f"Quantity for {product.name} must be a whole number"
                 )
         if payload.credit_note_type != "discount" and cn_item.quantity > ii.quantity:
-            raise HTTPException(
-                status_code=400,
-                detail=(
-                    f"Credit quantity {_plain(cn_item.quantity)} exceeds original quantity "
-                    f"{_plain(ii.quantity)} for item {cn_item.invoice_item_id}"
-                ),
+            raise _left_to_return_refusal(
+                db, ii, invoice_map[ii.invoice_id], returned_before[ii.id], company_id
             )
 
-    # Check cumulative credited quantities per invoice_item_id
-    from src.models.credit_note import CreditNote as CN
-
-    # Units earlier notes took back from each line. A discount note's quantity is
-    # a placeholder, not units. A line can be listed twice in one request.
-    returned_before: dict[int, Decimal] = {}
+    # Check cumulative credited quantities per invoice_item_id. A line can be
+    # listed twice in one request.
     if payload.credit_note_type != "discount":
         requested_qty: dict[int, Decimal] = {}
         for cn_item in payload.items:
             item_id = cn_item.invoice_item_id
-            if item_id not in returned_before:
-                already_credited_query = (
-                    db.query(func.sum(CreditNoteItem.quantity))
-                    .join(CN, CN.id == CreditNoteItem.credit_note_id)
-                    .filter(
-                        CreditNoteItem.invoice_item_id == item_id,
-                        CN.status == "active",
-                        CN.credit_note_type != "discount",
-                    )
-                )
-                if company_id is not None:
-                    already_credited_query = already_credited_query.filter(company_scope(CN.company_id, company_id))
-                returned_before[item_id] = Decimal(str(already_credited_query.scalar() or 0))
-
             requested_qty[item_id] = requested_qty.get(item_id, 0) + cn_item.quantity
-            credited_after = returned_before[item_id] + requested_qty[item_id]
-            original_qty = invoice_item_map[item_id].quantity
-            if credited_after > Decimal(str(original_qty)):
-                raise HTTPException(
-                    status_code=400,
-                    detail=(
-                        f"Total credited quantity ({_plain(credited_after)}) "
-                        f"exceeds original quantity ({_plain(original_qty)}) for item {item_id}"
-                    ),
+            ii = invoice_item_map[item_id]
+            if returned_before[item_id] + requested_qty[item_id] > Decimal(str(ii.quantity)):
+                raise _left_to_return_refusal(
+                    db, ii, invoice_map[ii.invoice_id], returned_before[item_id], company_id
                 )
 
     # ── 4. Resolve financial year ────────────────────────────────────────────

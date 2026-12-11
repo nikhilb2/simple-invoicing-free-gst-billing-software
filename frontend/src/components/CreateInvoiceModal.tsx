@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoiceToastMessage } from '../utils/invoiceToast';
+import { invoiceSaveWarningMessage } from '../utils/invoiceSaveWarnings';
 import { Lock } from 'lucide-react';
 import ConfirmDialog from './ConfirmDialog';
 import ModalCloseButton from './ModalCloseButton';
@@ -45,6 +46,10 @@ type ModalInvoiceFormItem = {
 
 function createItem(id: number, productId = '', unitPrice = ''): ModalInvoiceFormItem {
   return { id, productId, quantity: '1', unit_price: unitPrice, description: '', discount_type: '', discount_value: '', serials: [] };
+}
+
+export function adoptProductIntoList(products: Product[], product: Product): Product[] {
+  return products.some((entry) => entry.id === product.id) ? products : [...products, product];
 }
 
 type CreateInvoiceModalProps = {
@@ -234,6 +239,10 @@ export default function CreateInvoiceModal({
     setItems((c) => c.map((i) => (i.id === id ? { ...i, [key]: value, ...(key === 'productId' ? { serials: [] } : {}) } : i)));
   }
 
+  function adoptProduct(product: Product) {
+    setProducts((current) => adoptProductIntoList(current, product));
+  }
+
   /**
    * An item put on a line. Picked from the list it takes the catalogue price;
    * picked by the box (Escape, or a name typed and left), a typed price stays.
@@ -241,6 +250,9 @@ export default function CreateInvoiceModal({
    * typed over and now back (#1374).
    */
   function pickItem(id: number, product: Product, how: 'list' | 'typed') {
+    // Search can return a product past the first 500; adopt it so totals,
+    // GST, unit, decimals, and serials resolve like any loaded item (#1636).
+    adoptProduct(product);
     setItems((c) => c.map((i) => (i.id === id
       ? {
         ...i,
@@ -315,10 +327,10 @@ export default function CreateInvoiceModal({
         lines: payload.items,
         products,
       });
-      const warningMsg =
-        res.data.warnings?.includes('invoice_date_outside_fy') && activeFY
-          ? `⚠️ This date is outside the active financial year (${activeFY.label}). The invoice was still created.`
-          : undefined;
+      const warningMsg = invoiceSaveWarningMessage(
+        res.data.warnings,
+        activeFY ? `⚠️ This date is outside the active financial year (${activeFY.label}). The invoice was still created.` : '',
+      ) || undefined;
       onCreated(msg, warningMsg, res.data);
     } catch (err) {
       setStockShortage(readStockShortage(err));

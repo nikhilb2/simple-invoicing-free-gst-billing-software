@@ -428,6 +428,8 @@ def _default_captions(link: ShareLink) -> tuple[str, str, str]:
         return "Issued to", "Date", "Credit"
     if link.resource_type == "quotation":
         return "Quoted to", "Date", "Quoted total"
+    if link.resource_type == "sales_report":
+        return "Sales person", "Period", ""
     return "Billed to", "Date", "Total"
 
 
@@ -516,22 +518,24 @@ def public_share_page(
     party_caption, date_caption, amount_caption = _captions(link, summary)
 
     description_parts = [p for p in (summary.party_name, summary.amount_label, summary.date_label) if p]
+    og_title = summary.og_title or f"{summary.title} · {summary.company_name}".strip(" ·")
+    og_description = summary.og_description or " · ".join(description_parts)
 
     html = _jinja_env.get_template("share_document.html").render(
-        page_title=f"{summary.title} · {summary.company_name}".strip(" ·"),
+        page_title=og_title,
         summary=summary,
         party_label=party_caption,
         date_label_caption=date_caption,
         amount_caption=amount_caption,
-        download_url=f"{base}/pdf?download=1",
+        download_url=f"{base}/pdf?download=1" if summary.pdf_filename else "",
         upi_app_logos=_UPI_APP_LOGOS,
         # No document_url or logo_url: the page no longer embeds the document or
         # draws the sender's logo. Both routes still answer on their own — the
         # logo is what a chat app fetches for the og:image below.
         og={
             "site_name": summary.company_name or "Simple Invoicing",
-            "title": f"{summary.title} · {summary.company_name}".strip(" ·"),
-            "description": " · ".join(description_parts),
+            "title": og_title,
+            "description": og_description,
             "url": f"{origin}{base}",
             # Absolute, because a crawler will not resolve a relative og:image.
             "image": f"{origin}{base}/logo" if summary.logo_data else None,
@@ -556,7 +560,7 @@ def public_share_pdf(
         return _not_found()
 
     summary = build_share_summary(db, link)
-    if summary is None or not summary.available:
+    if summary is None or not summary.available or not summary.pdf_filename:
         return _not_found()
 
     buf = render_share_pdf(db, link, request=request)
@@ -634,7 +638,7 @@ def public_share_document_html(
         return _not_found()
 
     summary = build_share_summary(db, link)
-    if summary is None or not summary.available:
+    if summary is None or not summary.available or summary.report is not None:
         return _not_found()
 
     html = render_share_document_html(db, link, request=request)

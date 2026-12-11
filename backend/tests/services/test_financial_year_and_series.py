@@ -295,9 +295,11 @@ def _make_db_for_generate(
             mock_q.filter.side_effect = dup_filter
 
         else:
-            # Any other query — never collides
+            # Any other query — never collides; the highest-used-number
+            # lookup finds nothing, so a taken number steps to the next one.
             inner = MagicMock()
             inner.first.return_value = None
+            inner.scalar.return_value = None
             mock_q.filter.return_value = inner
 
         return mock_q

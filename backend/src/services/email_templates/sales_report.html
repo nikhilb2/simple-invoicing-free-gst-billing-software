@@ -1,0 +1,42 @@
+{#
+  sales_report.html — Email sent to a sales person with their Sales by person report (#1551).
+  Extends base.html. Same layout as ledger_statement.html.
+
+  Only the person's own figures: no other sales person, no customer details, no link
+  into the app. The bills themselves are in the attached PDF.
+
+  Amount strings include the currency symbol and currency-specific grouping (Indian for INR).
+
+  Variables (in addition to base.html variables):
+    person_name  (str)       — The sales person, e.g. "Ravi Kumar"
+    date_from    (str)       — Period start, e.g. "1 Dec 2026"
+    date_to      (str)       — Period end, e.g. "7 Dec 2026"
+    bills_only   (str)       — " (unpaid bills only)", " (paid bills only)" or "" for all bills
+    bills_count  (str)       — Number of bills in the report
+    billed       (str)       — Sum of the bills, e.g. "₹8,494.50"
+    received     (str)       — Received against them
+    still_due    (str)       — Still due on them
+    message      (str|None)  — Optional custom message from the sender
+#}
+{% extends "base.html" %}
+{% import "_macros.html" as ui %}
+
+{% block title %}Sales report — {{ person_name }}{% endblock %}
+
+{% block content %}
+<p style="margin: 0 0 12px 0; font-size: 15px; color: #fcfbf8;">Hi <strong>{{ person_name }}</strong>,</p>
+{% if message %}<p style="margin: 0 0 12px 0; font-size: 15px; line-height: 1.6; color: #c0bcaf;">{{ message }}</p>{% endif %}
+<p style="margin: 0 0 20px 0; font-size: 15px; line-height: 1.6; color: #c0bcaf;">Here is your sales report{% if company_name %} from {{ company_name }}{% endif %} for {{ date_from }} to {{ date_to }}{{ bills_only }}. The PDF is attached.</p>
+
+{% call ui.recap("Report from " ~ (company_name or "us"), "Sales report", date_from ~ " – " ~ date_to) %}
+    {{ ui.amount("Still due", still_due) }}
+    {{ ui.rows([
+        ("Bills", bills_count, None),
+        ("Billed", billed, None),
+        ("Received", received, None),
+        ("Period", date_from ~ " – " ~ date_to, None),
+    ]) }}
+{% endcall %}
+
+{{ ui.closing("If anything looks wrong, reply to this email.") }}
+{% endblock %}

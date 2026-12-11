@@ -72,7 +72,7 @@ def create_invoice_record(
     # Flushing also gives each line its id, which the warning names.
     db.flush()
 
-    warnings = InvoiceProcessor.purchase_gst_warnings(invoice, company)
+    warnings = InvoiceProcessor.purchase_gst_warnings(db, invoice, company)
     if active_fy and payload.invoice_date:
         if not (active_fy.start_date <= payload.invoice_date <= active_fy.end_date):
             warnings.append("invoice_date_outside_fy")

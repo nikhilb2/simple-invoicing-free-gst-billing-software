@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import ModalCloseButton from './ModalCloseButton';
 import { useEscapeClose } from '../hooks/useEscapeClose';
 import api, { getApiErrorMessage } from '../api/client';
 
-type EmailType = 'invoice' | 'statement' | 'reminder';
+export type EmailType = 'invoice' | 'statement' | 'reminder' | 'salesReport';
 
 type SendEmailModalProps = {
   type: EmailType;
@@ -15,6 +15,14 @@ type SendEmailModalProps = {
   onError: (message: string) => void;
   fromDate?: string;
   toDate?: string;
+  /** Sales report (#1551): the All / Paid / Unpaid chip the PDF follows. */
+  status?: 'all' | 'paid' | 'unpaid';
+  /** A line under To, e.g. when the recipient has no email saved. */
+  toHint?: ReactNode;
+  /** A line under Message, e.g. the name of the attached PDF. */
+  messageHint?: ReactNode;
+  /** Send Email stays off until this says yes; by default any non-empty To. */
+  canSendTo?: (to: string) => boolean;
 };
 
 type EmailPayload = {
@@ -24,6 +32,7 @@ type EmailPayload = {
   message?: string;
   from_date?: string;
   to_date?: string;
+  status?: string;
 };
 
 /** Only shown after the API call has returned success; the send itself is synchronous. */
@@ -33,6 +42,8 @@ export function emailSentMessage(type: EmailType, recipient: string) {
       return `Invoice emailed to ${recipient}`;
     case 'statement':
       return `Statement emailed to ${recipient}`;
+    case 'salesReport':
+      return `Sales report emailed to ${recipient}`;
     default:
       return `Payment reminder emailed to ${recipient}`;
   }
@@ -48,6 +59,10 @@ export default function SendEmailModal({
   onError,
   fromDate,
   toDate,
+  status,
+  toHint,
+  messageHint,
+  canSendTo = (value) => Boolean(value.trim()),
 }: SendEmailModalProps) {
   const [to, setTo] = useState(defaultTo);
   const [cc, setCc] = useState('');
@@ -67,6 +82,8 @@ export default function SendEmailModal({
         return `/email/ledger-statement/${entityId}`;
       case 'reminder':
         return `/email/payment-reminder/${entityId}`;
+      case 'salesReport':
+        return `/email/sales-report/${entityId}`;
       default:
         throw new Error(`Unknown email type: ${type}`);
     }
@@ -88,10 +105,11 @@ export default function SendEmailModal({
         subject: subject.trim(),
         message: message.trim() || undefined,
       };
-      if (type === 'statement' && fromDate && toDate) {
+      if ((type === 'statement' || type === 'salesReport') && fromDate && toDate) {
         payload.from_date = fromDate;
         payload.to_date = toDate;
       }
+      if (type === 'salesReport') payload.status = status ?? 'all';
       await api.post(getEndpoint(), payload);
       setSentTo(payload.to);
     } catch (err) {
@@ -156,6 +174,7 @@ export default function SendEmailModal({
                 disabled={sending}
                 placeholder="recipient@example.com"
               />
+              {toHint ? <p className="field-hint" style={{ margin: 0 }}>{toHint}</p> : null}
             </div>
 
             <div className="field">
@@ -195,6 +214,7 @@ export default function SendEmailModal({
               disabled={sending}
               placeholder="Optional custom message..."
             />
+            {messageHint ? <p className="field-hint" style={{ margin: 0 }}>{messageHint}</p> : null}
           </div>
 
           <div className="button-row">
@@ -209,7 +229,7 @@ export default function SendEmailModal({
             <button
               type="submit"
               className="button button--primary"
-              disabled={sending || !to.trim()}
+              disabled={sending || !canSendTo(to)}
             >
               {sending ? 'Sending...' : 'Send Email'}
             </button>

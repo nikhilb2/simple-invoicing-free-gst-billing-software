@@ -149,8 +149,13 @@ def test_update_invoice_date_into_other_fy_is_blocked(client, db_session):
     assert after.json()["invoice_date"].startswith("2026-03-28")
 
 
-@pytest.mark.parametrize("new_date,fy_label", [("2028-05-01", "FY 2028-29"), ("2025-03-31", "FY 2024-25")])
-def test_update_invoice_date_without_covering_fy_is_blocked(client, db_session, new_date, fy_label):
+@pytest.mark.parametrize("new_date,detail", [
+    # After the last year: the year is due, and no older date is offered (#1709).
+    ("2028-05-01", "FY 2028-29 isn't started yet. Ask an admin to start it (side menu \u2192 Financial Year \u2192 + New FY)."),
+    ("2025-03-31", "This date is in FY 2024-25, which isn't set up yet. An admin can add it "
+                   "from the side menu (Financial Year \u2192 + New FY). Or pick a date in FY 2025-26."),
+])
+def test_update_invoice_date_without_covering_fy_is_blocked(client, db_session, new_date, detail):
     _seed_company_and_years(db_session)
     ledger_id = _create_ledger(client)
     product_id = _create_product(client)
@@ -163,10 +168,7 @@ def test_update_invoice_date_without_covering_fy_is_blocked(client, db_session, 
     )
 
     assert response.status_code == 400, response.text
-    assert response.json()["detail"] == (
-        f"This date is in {fy_label}, which isn't set up yet. An admin can add it "
-        "from the side menu (Financial Year \u2192 + New FY). Or pick a date in FY 2025-26."
-    )
+    assert response.json()["detail"] == detail
     after = client.get(f"/api/invoices/{invoice['id']}").json()
     assert after["invoice_date"].startswith("2026-03-28")
 

@@ -1,6 +1,8 @@
+import re
 from datetime import date, datetime
 from typing import Optional
 
+from sqlalchemy import Integer, cast, func
 from sqlalchemy.orm import Session
 
 from src.core.config import settings
@@ -12,19 +14,17 @@ from src.core.validation import (
 )
 from src.models.invoice_series import InvoiceSeries
 from src.services.company_access import company_scope
-from src.services.financial_year import require_financial_year_for_date
+from src.services.financial_year import get_active_fy, require_financial_year_for_date
 from src.services.gst_tax_service import india_today
 
 
-def _format_number(
+def _number_head(
     series: InvoiceSeries,
-    seq: int,
     fy: Optional[FinancialYear],
     invoice_date: Optional[date] = None,
 ) -> str:
+    """Everything a number prints before its counter, e.g. ``INV-2026-``."""
     sep = series.separator
-    seq_str = str(seq).zfill(series.pad_digits)
-    suffix = series.suffix or ""
 
     if series.include_year:
         if series.year_format == "FY":
@@ -39,9 +39,18 @@ def _format_number(
             # Counters are per financial year, so a whole FY shares one label:
             # the year it starts in. Without a known FY, fall back to the calendar year.
             year_part = str(fy.start_date.year if fy else ref.year)
-        return f"{series.prefix}{sep}{year_part}{sep}{seq_str}{suffix}"
-    else:
-        return f"{series.prefix}{sep}{seq_str}{suffix}"
+        return f"{series.prefix}{sep}{year_part}{sep}"
+    return f"{series.prefix}{sep}"
+
+
+def _format_number(
+    series: InvoiceSeries,
+    seq: int,
+    fy: Optional[FinancialYear],
+    invoice_date: Optional[date] = None,
+) -> str:
+    seq_str = str(seq).zfill(series.pad_digits)
+    return f"{_number_head(series, fy, invoice_date)}{seq_str}{series.suffix or ''}"
 
 
 def gstr1_number_problem(
@@ -154,14 +163,17 @@ def gstr1_series_warning(
     series: InvoiceSeries,
     fy: Optional[FinancialYear],
     format_series: Optional[InvoiceSeries] = None,
+    next_sequence: Optional[int] = None,
 ) -> Optional[str]:
     """What to tell the user about a series running out of room, or None.
 
     Unlike gstr1_number_problem this judges the numbers the series will actually
     issue next, so a format that is fine for years stays quiet until it isn't.
+    ``next_sequence`` is the counter the next bill really gets, when the caller
+    knows it (the stored one can sit behind numbers already used).
     """
     formatted_by = format_series or series
-    seq = series.next_sequence or 1
+    seq = next_sequence or series.next_sequence or 1
     number = _format_number(formatted_by, seq, fy)
     if not is_gstr1_document_number(number):
         return (
@@ -187,14 +199,8 @@ def gstr1_series_warning(
 FALLBACK_PREFIXES = {"quotation": "QT", "proforma": "PI", "delivery_challan": "DC"}
 
 
-def _number_taken(db: Session, voucher_type: str, number: str, company_id: Optional[int]) -> bool:
-    """Whether ``number`` is already used by a document of this voucher type.
-
-    Looks in the table the number will actually be stored in -- credit and debit
-    notes live in credit_notes, not invoices -- and only inside the company,
-    because that is what the (company_id, number) unique constraints enforce.
-    With no company (single-tenant callers only) the check stays global.
-    """
+def _number_column(voucher_type: str):
+    """The model and number column a voucher type's numbers are stored in."""
     # Import here to avoid circular imports
     from src.models.credit_note import CreditNote  # noqa: PLC0415
     from src.models.delivery_challan import DeliveryChallan  # noqa: PLC0415
@@ -212,7 +218,86 @@ def _number_taken(db: Session, voucher_type: str, number: str, company_id: Optio
         model, column = CreditNote, CreditNote.credit_note_number
     else:
         model, column = Invoice, Invoice.invoice_number
+    return model, column
 
+
+# The most a series counter may hold; the settings API refuses more (#1694).
+MAX_SEQUENCE = 999_999_999
+
+
+def _highest_used_sequence(
+    db: Session,
+    voucher_type: str,
+    series: InvoiceSeries,
+    fy: Optional[FinancialYear],
+    invoice_date: Optional[date],
+    company_id: Optional[int],
+) -> int:
+    """The highest counter this company has already printed in this exact format.
+
+    One aggregate query. Matches numbers that start with the format's head, end
+    with its suffix and read a whole number of at most nine digits in between,
+    so INV-010 and INV-10 both count as 10 while INV-2026-004 or BILL-009 do not
+    count for prefix INV. Longer numbers (the timestamps an old fallback issued,
+    e.g. INV-1796904638) are past what the counter can hold, so they are ignored.
+    Returns 0 when nothing matches.
+    """
+    model, column = _number_column(voucher_type)
+    head = _number_head(series, fy, invoice_date)
+    suffix = series.suffix or ""
+    digits = len(str(MAX_SEQUENCE))
+    counter = func.substr(column, len(head) + 1, func.length(column) - len(head) - len(suffix))
+    query = db.query(func.max(cast(counter, Integer))).filter(
+        column.startswith(head, autoescape=True),
+        column.regexp_match(rf"^{re.escape(head)}[0-9]{{1,{digits}}}{re.escape(suffix)}$"),
+    )
+    if company_id is not None:
+        query = query.filter(company_scope(model.company_id, company_id))
+    return query.scalar() or 0
+
+
+def _next_free_sequence(
+    db: Session,
+    voucher_type: str,
+    series: InvoiceSeries,
+    format_series: InvoiceSeries,
+    fy: Optional[FinancialYear],
+    invoice_date: Optional[date],
+    company_id: Optional[int],
+) -> tuple[int, str]:
+    """The first counter at or after the stored one whose number is free, and that number.
+
+    The stored counter's number is normally free, which costs one indexed lookup.
+    Only when it is taken (rollback leftovers, a new year that restarts at 1 with
+    "Include year" off) does it jump past the highest number already used in
+    this format, so it never steps through a whole year's numbers. Never
+    invents a number outside the format.
+    """
+    seq = series.next_sequence or 1
+    number = _format_number(format_series, seq, fy, invoice_date)
+    if not _number_taken(db, voucher_type, number, company_id):
+        return seq, number
+    seq = max(
+        seq + 1,
+        _highest_used_sequence(db, voucher_type, format_series, fy, invoice_date, company_id) + 1,
+    )
+    # The jump leaves nothing taken above it; this only guards odd leftovers.
+    while True:
+        number = _format_number(format_series, seq, fy, invoice_date)
+        if not _number_taken(db, voucher_type, number, company_id):
+            return seq, number
+        seq += 1
+
+
+def _number_taken(db: Session, voucher_type: str, number: str, company_id: Optional[int]) -> bool:
+    """Whether ``number`` is already used by a document of this voucher type.
+
+    Looks in the table the number will actually be stored in -- credit and debit
+    notes live in credit_notes, not invoices -- and only inside the company,
+    because that is what the (company_id, number) unique constraints enforce.
+    With no company (single-tenant callers only) the check stays global.
+    """
+    model, column = _number_column(voucher_type)
     query = db.query(model.id).filter(column == number)
     if company_id is not None:
         query = query.filter(company_scope(model.company_id, company_id))
@@ -309,26 +394,53 @@ def generate_next_number(
         if active_series is not None:
             format_series = active_series
 
-    # Resolve the FY for the "FY", "YYYY" and "MM-YYYY" year formats.  Always use
-    # the TARGET FY (financial_year_id) so a December 2025 invoice gets "2025-26",
-    # not "2026-27", and a March 2027 invoice in 2026-27 gets 2026, not 2027.
-    linked_fy: Optional[FinancialYear] = None
+    linked_fy = _label_fy(db, series, format_series, financial_year_id)
+
+    # Jump the counter past every number this company already used in this
+    # format (rollback leftovers, a new year restarting at 1) and store it.
+    seq, number = _next_free_sequence(
+        db, voucher_type, series, format_series, linked_fy, invoice_date, company_id
+    )
+    series.next_sequence = seq + 1
+    return number
+
+
+def _label_fy(
+    db: Session,
+    series: InvoiceSeries,
+    format_series: InvoiceSeries,
+    financial_year_id: Optional[int],
+) -> Optional[FinancialYear]:
+    """The FY a number's year label comes from: always the target FY, not the active one.
+
+    So a December 2025 invoice gets "2025-26", not "2026-27", and a March 2027
+    invoice in 2026-27 gets 2026, not 2027.
+    """
     if format_series.include_year and format_series.year_format in ("FY", "YYYY", "MM-YYYY"):
-        fy_id_for_label = financial_year_id if financial_year_id is not None else series.financial_year_id
-        if fy_id_for_label is not None:
-            linked_fy = db.query(FinancialYear).filter(
-                FinancialYear.id == fy_id_for_label
-            ).first()
+        fy_id = financial_year_id if financial_year_id is not None else series.financial_year_id
+        if fy_id is not None:
+            return db.query(FinancialYear).filter(FinancialYear.id == fy_id).first()
+    return None
 
-    # Advance the counter, skipping any numbers this company already used.
-    # This guards against rollback-caused repeats and cross-FY series collisions.
-    MAX_SKIP = 1000
-    for _ in range(MAX_SKIP):
-        seq = series.next_sequence
-        series.next_sequence = seq + 1
-        number = _format_number(format_series, seq, linked_fy, invoice_date)
-        if not _number_taken(db, voucher_type, number, company_id):
-            return number
 
-    # Extremely unlikely: return a timestamped fallback so creation still succeeds
-    return f"{series.prefix}-{int(datetime.utcnow().timestamp())}{series.suffix or ''}"
+def peek_next_sequence(db: Session, series: InvoiceSeries) -> int:
+    """The counter the next bill of this series will really get; changes nothing.
+
+    Same rules as generate_next_number, so settings can show the number the
+    bill will be issued with rather than the stored counter.
+    """
+    format_series = series
+    active_fy = get_active_fy(db, company_id=series.company_id)
+    if active_fy is not None and active_fy.id != series.financial_year_id:
+        active_series = db.query(InvoiceSeries).filter(
+            InvoiceSeries.company_id == series.company_id,
+            InvoiceSeries.voucher_type == series.voucher_type,
+            InvoiceSeries.financial_year_id == active_fy.id,
+        ).first()
+        if active_series is not None:
+            format_series = active_series
+    fy = _label_fy(db, series, format_series, series.financial_year_id)
+    seq, _ = _next_free_sequence(
+        db, series.voucher_type, series, format_series, fy, None, series.company_id
+    )
+    return seq

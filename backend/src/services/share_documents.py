@@ -62,6 +62,9 @@ from src.services.upi import (
     resolve_upi_payment,
 )
 from src.services.company_access import company_scope
+from src.services.sales_persons import find_sales_person, person_bill_rows
+from src.services.sales_report_pdf import build_sales_report_html, pdf_filename as sales_report_pdf_filename
+from src.services.sales_report_share import normalise_status, sales_report_view
 from src.db.tenant_context import set_tenant_context
 
 RESOURCE_INVOICE = "invoice"
@@ -69,7 +72,17 @@ RESOURCE_STATEMENT = "ledger_statement"
 RESOURCE_PAYMENT = "payment"
 RESOURCE_CREDIT_NOTE = "credit_note"
 RESOURCE_QUOTATION = "quotation"
-SHARE_RESOURCE_TYPES = (RESOURCE_INVOICE, RESOURCE_STATEMENT, RESOURCE_PAYMENT, RESOURCE_CREDIT_NOTE, RESOURCE_QUOTATION)
+# A Sales by person report (#1551): resource_id is the sales person, with a period
+# and a status filter on the link.
+RESOURCE_SALES_REPORT = "sales_report"
+SHARE_RESOURCE_TYPES = (
+    RESOURCE_INVOICE,
+    RESOURCE_STATEMENT,
+    RESOURCE_PAYMENT,
+    RESOURCE_CREDIT_NOTE,
+    RESOURCE_QUOTATION,
+    RESOURCE_SALES_REPORT,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -149,10 +162,15 @@ def find_live_share_link(
     *,
     from_date: date | None = None,
     to_date: date | None = None,
+    status_filter: str | None = None,
 ) -> ShareLink | None:
     return (
         _live_link_query(db, company_id, resource_type, resource_id)
-        .filter(ShareLink.from_date == from_date, ShareLink.to_date == to_date)
+        .filter(
+            ShareLink.from_date == from_date,
+            ShareLink.to_date == to_date,
+            ShareLink.status_filter == status_filter,
+        )
         .first()
     )
 
@@ -165,6 +183,7 @@ def ensure_live_share_link(
     *,
     from_date: date | None = None,
     to_date: date | None = None,
+    status_filter: str | None = None,
     user_id: int | None = None,
 ) -> tuple[ShareLink, bool]:
     """The live link for a document, minting one only if there is not one already.
@@ -179,7 +198,8 @@ def ensure_live_share_link(
     index, where the other writer's link is just as good as ours.
     """
     existing = find_live_share_link(
-        db, company_id, resource_type, resource_id, from_date=from_date, to_date=to_date
+        db, company_id, resource_type, resource_id,
+        from_date=from_date, to_date=to_date, status_filter=status_filter,
     )
     if existing is not None:
         return existing, False
@@ -191,6 +211,7 @@ def ensure_live_share_link(
         resource_id=resource_id,
         from_date=from_date,
         to_date=to_date,
+        status_filter=status_filter,
         view_count=0,
         created_by_user_id=user_id,
     )
@@ -200,7 +221,8 @@ def ensure_live_share_link(
     except IntegrityError:
         db.rollback()
         existing = find_live_share_link(
-            db, company_id, resource_type, resource_id, from_date=from_date, to_date=to_date
+            db, company_id, resource_type, resource_id,
+            from_date=from_date, to_date=to_date, status_filter=status_filter,
         )
         if existing is None:
             raise HTTPException(status_code=500, detail="Could not create share link")
@@ -723,6 +745,11 @@ class ShareSummary:
     # Overrides the card's amount caption, which otherwise follows the resource
     # type. A debit note shares the credit note's resource type but not its "Credit".
     amount_caption: str | None = None
+    # A shared Sales by person report (#1551): what the page draws instead of the
+    # single amount, and the chat preview card's own title and line (no amount).
+    report: dict | None = None
+    og_title: str | None = None
+    og_description: str | None = None
 
 
 def _upi_fields(payment: UpiPaymentRequest | None, currency: str, *, with_button: bool = False) -> dict:
@@ -910,6 +937,29 @@ def build_share_summary(db: Session, link: ShareLink) -> ShareSummary | None:
             return None
         return _quotation_summary(quotation, company_name, currency, logo_data, logo_mime_type)
 
+    if link.resource_type == RESOURCE_SALES_REPORT:
+        view = sales_report_view(db, link, currency, _fmt_currency)
+        if view is None:
+            return None
+        who = view["person_name"]
+        return ShareSummary(
+            title=f"Sales report for {who}",
+            party_name=who,
+            company_name=company_name,
+            amount_label="",
+            date_label=view["period"],
+            # The same name the app's own Export PDF gives this report.
+            pdf_filename=sales_report_pdf_filename(
+                who, link.from_date, link.to_date, normalise_status(link.status_filter)
+            ),
+            available=True,
+            logo_data=logo_data,
+            logo_mime_type=logo_mime_type,
+            report=view,
+            og_title=f"Sales report for {who}" + (f", {company_name}" if company_name else ""),
+            og_description=view["og_description"],
+        )
+
     return None
 
 
@@ -999,7 +1049,35 @@ def render_share_pdf(db: Session, link: ShareLink, *, request: Request | None = 
         return render_credit_note_pdf(db, link.company_id, link.resource_id, paper=paper)
     if link.resource_type == RESOURCE_QUOTATION:
         return render_quotation_pdf(db, link.company_id, link.resource_id, paper=paper)
+    if link.resource_type == RESOURCE_SALES_REPORT:
+        return render_sales_report_share_pdf(db, link, company)
     raise HTTPException(status_code=404, detail="Not found")
+
+
+def render_sales_report_share_pdf(db: Session, link: ShareLink, company: CompanyProfile | None) -> BytesIO:
+    """A shared Sales by person report (#1551) as the app's own Export PDF draws it.
+
+    Fixed to the link's person, dates and filter, read in the link's company. It has
+    every bill, not only the latest ``MAX_BILLS`` the page lists: the page says so.
+    """
+    person = find_sales_person(db, link.company_id, link.resource_id)
+    if person is None or link.from_date is None or link.to_date is None:
+        raise HTTPException(status_code=404, detail="Not found")
+    status = normalise_status(link.status_filter)
+    items, totals = person_bill_rows(db, link.company_id, person, link.from_date, link.to_date, status)
+    paper = resolve_paper(None, company, report=True)
+    html = build_sales_report_html(
+        company,
+        who=person.name,
+        date_from=link.from_date,
+        date_to=link.to_date,
+        status=status,
+        items=items,
+        totals=totals,
+        paper=paper,
+        currency=(company.currency_code if company else None) or "INR",
+    )
+    return _to_pdf(html, paper)
 
 
 def render_share_document_html(db: Session, link: ShareLink, *, request: Request | None = None) -> str:

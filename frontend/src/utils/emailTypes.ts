@@ -9,6 +9,7 @@ export const EMAIL_TYPE_LABELS: Record<string, string> = {
   ledger_statement: 'Ledger Statement',
   payment_reminder: 'Payment Reminder',
   due_reminders_batch: 'Due reminders (bulk)',
+  sales_report: 'Sales report',
   other: 'Other',
 };
 

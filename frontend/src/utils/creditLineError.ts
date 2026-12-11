@@ -47,7 +47,8 @@ export function creditLineError(
   }
   if (value > limit) {
     return kind === 'quantity'
-      ? `You sold ${limitText(limit)}. Enter ${limitText(limit)} or less.`
+      // The limit of a return is what is left of the line, not what was sold (#1600).
+      ? `Only ${limitText(limit)} left to return. Enter ${limitText(limit)} or less.`
       : `This line was billed ${limitText(limit)}. Enter ${limitText(limit)} or less.`;
   }
   return null;

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
-import { Download, FileSpreadsheet } from 'lucide-react';
+import { Download, FileSpreadsheet, Link2, Mail, Share2 } from 'lucide-react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import api, { getApiErrorMessage } from '../api/client';
 import type { CompanyProfile } from '../types/api';
@@ -11,6 +11,9 @@ import DateRangePresets from '../components/DateRangePresets';
 import EmptyState from '../components/EmptyState';
 import Pagination from '../components/Pagination';
 import ReceiptModal from '../components/ReceiptModal';
+import SendEmailModal from '../components/SendEmailModal';
+import ShareModal from '../components/ShareModal';
+import PublicLinksDialog from '../components/PublicLinksDialog';
 import StatusToasts from '../components/StatusToasts';
 import useMediaQuery, { NARROW_QUERY } from '../hooks/useMediaQuery';
 import formatCurrency, { formatDate, plural } from '../utils/formatting';
@@ -24,6 +27,7 @@ import {
   billsTitle,
   buildSalesReportParams,
   canRecordPayments,
+  canShareReports,
   downloadSalesReportCsv,
   downloadSalesReportPdf,
   exportsDisabled,
@@ -35,6 +39,13 @@ import {
   parseSalesReportFilters,
   paymentStatusChip,
   personLabel,
+  reportEmailAttachmentHint,
+  reportEmailCanSendTo,
+  reportEmailSubject,
+  reportPdfFilename,
+  reportShareIntro,
+  reportShareLabel,
+  reportShareMessage,
   isReversedRange,
   REVERSED_RANGE_MESSAGE,
   CREDIT_TDS_HINT,
@@ -79,7 +90,7 @@ export function BillStatusChips({ value, onChange }: { value: BillStatusFilter; 
 }
 
 /**
- * The panel's buttons (#1551): Export PDF, then Export CSV. At the right of the
+ * The panel's buttons (#1551): Share, Email PDF, Export PDF, then Export CSV. At the right of the
  * panel header on a desktop, a two-column grid under the chips on a phone. While
  * one downloads, every button is off and the clicked one says `Downloading…`.
  */
@@ -88,14 +99,51 @@ export function ReportActions({
   disabled,
   onExportPdf,
   onExportCsv,
+  onShare,
+  onEmail,
+  onShowLinks,
 }: {
   downloading: 'pdf' | 'csv' | null;
   disabled: boolean;
   onExportPdf: () => void;
   onExportCsv: () => void;
+  /** Only given to an admin or manager looking at one sales person. */
+  onShare?: () => void;
+  /** Emails the PDF to the person. Same audience as Share. */
+  onEmail?: () => void;
+  /** Lists the live links to this person's reports, to revoke one. Same audience as Share. */
+  onShowLinks?: () => void;
 }) {
   return (
     <div className="sales-person-report__actions">
+      {onShare ? (
+        <button
+          type="button"
+          className="button button--primary button--small"
+          disabled={disabled || downloading !== null}
+          onClick={onShare}
+        >
+          <Share2 size={16} aria-hidden="true" />
+          Share
+        </button>
+      ) : null}
+      {onEmail ? (
+        <button
+          type="button"
+          className="button button--secondary button--small"
+          disabled={disabled || downloading !== null}
+          onClick={onEmail}
+        >
+          <Mail size={16} aria-hidden="true" />
+          Email PDF
+        </button>
+      ) : null}
+      {onShowLinks ? (
+        <button type="button" className="button button--ghost button--small" onClick={onShowLinks}>
+          <Link2 size={16} aria-hidden="true" />
+          Public links
+        </button>
+      ) : null}
       <button
         type="button"
         className="button button--ghost button--small"
@@ -117,6 +165,16 @@ export function ReportActions({
         {downloading === 'csv' ? 'Downloading…' : 'Export CSV'}
       </button>
     </div>
+  );
+}
+
+/** Under To when the person has no email saved: type one, or add it in Settings. */
+export function ReportEmailMissingNote({ name }: { name: string }) {
+  return (
+    <>
+      {name} has no email saved. Type one here, or{' '}
+      <Link to={SALES_PERSONS_SETTINGS_PATH} className="link-button">add it in Settings</Link>.
+    </>
   );
 }
 
@@ -377,11 +435,15 @@ export default function SalesByPersonPage() {
   const [success, setSuccess] = useState('');
   const [error, setError] = useState('');
   const [downloading, setDownloading] = useState<'pdf' | 'csv' | null>(null);
+  const [sharing, setSharing] = useState(false);
+  const [emailing, setEmailing] = useState(false);
+  const [showingLinks, setShowingLinks] = useState(false);
 
   const presets = useMemo(() => salesReportPresets(activeFY), [activeFY]);
   const fyPreset = presets.find((preset) => preset.key === 'fy');
   const reversed = isReversedRange(range);
   const canRecord = canRecordPayments(companyRole ?? userRole);
+  const canShare = canShareReports(companyRole ?? userRole);
 
   // The sidebar's key: one request, and a Settings change shows here too.
   const companyQuery = useQuery({
@@ -424,6 +486,7 @@ export default function SalesByPersonPage() {
 
   const currencyCode = companyQuery.data?.currency_code || 'INR';
   const persons = personsQuery.data ?? [];
+  const sharedPerson = typeof person === 'number' ? persons.find((candidate) => candidate.id === person) : undefined;
 
   // Pushed, not replaced: Back returns to the previous person, range or chip.
   // The chip is kept unless a new one is given, so "See bills" keeps it.
@@ -657,11 +720,59 @@ export default function SalesByPersonPage() {
               disabled={!activeQuery.data || exportsDisabled(person, billsQuery.data)}
               onExportPdf={() => { void exportFile('pdf'); }}
               onExportCsv={() => { void exportFile('csv'); }}
+              onShare={canShare && typeof person === 'number' ? () => setSharing(true) : undefined}
+              onEmail={canShare && typeof person === 'number' ? () => setEmailing(true) : undefined}
+              onShowLinks={canShare && typeof person === 'number' ? () => setShowingLinks(true) : undefined}
             />
           ) : null}
           {body}
         </article>
       </section>
+
+      {sharing && typeof person === 'number' ? (
+        <ShareModal
+          resourceType="sales_report"
+          resourceId={person}
+          label={reportShareLabel(sharedPerson?.name ?? '')}
+          intro={reportShareIntro(sharedPerson?.name ?? '', range, status)}
+          messageLead={reportShareMessage(sharedPerson?.name ?? '', companyQuery.data?.name, range, status)}
+          fromDate={range.fromDate}
+          toDate={range.toDate}
+          status={status}
+          phone={sharedPerson?.phone}
+          recipient={{ name: sharedPerson?.name ?? '', settingsPath: SALES_PERSONS_SETTINGS_PATH }}
+          onClose={() => setSharing(false)}
+        />
+      ) : null}
+
+      {emailing && typeof person === 'number' ? (
+        <SendEmailModal
+          type="salesReport"
+          entityId={person}
+          defaultTo={sharedPerson?.email?.trim() ?? ''}
+          defaultSubject={reportEmailSubject(companyQuery.data?.name, range, status)}
+          fromDate={range.fromDate}
+          toDate={range.toDate}
+          status={status}
+          toHint={sharedPerson?.email?.trim() ? undefined : (
+            <ReportEmailMissingNote name={sharedPerson?.name ?? ''} />
+          )}
+          messageHint={reportEmailAttachmentHint(reportPdfFilename(sharedPerson?.name ?? '', range, status))}
+          canSendTo={reportEmailCanSendTo}
+          onClose={() => setEmailing(false)}
+          onSuccess={() => setEmailing(false)}
+          onError={(message) => setError(message)}
+        />
+      ) : null}
+
+      {showingLinks && typeof person === 'number' ? (
+        <PublicLinksDialog
+          resourceType="sales_report"
+          resourceId={person}
+          title={sharedPerson?.name ?? ''}
+          onClose={() => setShowingLinks(false)}
+        />
+      ) : null}
 
       {paymentBill && paymentBill.ledger_id ? (
         <ReceiptModal
