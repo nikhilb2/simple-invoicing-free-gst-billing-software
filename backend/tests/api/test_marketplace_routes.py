@@ -567,6 +567,47 @@ class TestListingRoutes:
         assert edited.json()["title"] == "Better title"
         assert len(fake.listings) == 1
 
+    @pytest.mark.parametrize("blank_title", ["", "   ", "\t\n"])
+    def test_blank_title_on_create_and_update_is_rejected_with_422(
+        self, client, db_session, fake, blank_title
+    ):
+        company = self._connected(client, db_session, "Acme", GST_A)
+        product = make_product(db_session, company.id)
+
+        rejected_create = client.post(
+            "/api/marketplace/listings",
+            json={"product_id": product.id, "title": blank_title, "asking_price": 125.0},
+            headers=headers_for(company),
+        )
+        assert rejected_create.status_code == 422
+        assert fake.listings == {}
+
+        created = client.post(
+            "/api/marketplace/listings",
+            json={"product_id": product.id, "title": "  Initial Title  ", "asking_price": 125.0},
+            headers=headers_for(company),
+        )
+        assert created.status_code == 201
+        body = created.json()
+        assert body["title"] == "Initial Title"
+
+        rejected_patch = client.patch(
+            f"/api/marketplace/listings/{body['id']}",
+            json={"title": blank_title},
+            headers=headers_for(company),
+        )
+        assert rejected_patch.status_code == 422
+        assert fake.listings[body["remote_listing_id"]]["title"] == "Initial Title"
+
+        patched = client.patch(
+            f"/api/marketplace/listings/{body['id']}",
+            json={"title": "  Updated Title  "},
+            headers=headers_for(company),
+        )
+        assert patched.status_code == 200
+        assert patched.json()["title"] == "Updated Title"
+        assert fake.listings[body["remote_listing_id"]]["title"] == "Updated Title"
+
     def test_listing_a_withdrawn_product_again_is_a_clear_409(
         self, client, db_session, fake
     ):
