@@ -70,10 +70,20 @@ def two_years(client):
         # 1 April after the last year, and 31 March before the first.
         after_last=date(current.year + 1, 4, 1),
         before_first=previous - timedelta(days=1),
-        refusal=lambda day: (
-            f"This date is in FY {_label(_fy_start(day))}, which isn't set up yet. An admin can add it "
-            f"from the side menu (Financial Year \u2192 + New FY). Or pick a date in FY {_label(current)}."
-        ),
+        refusal=lambda day: _refusal(day, current),
+    )
+
+
+def _refusal(day: date, current: date) -> str:
+    """After the last year the year is due, with no older date offered (#1709); before the first, the old text."""
+    if day > date(current.year + 1, 3, 31):
+        return (
+            f"FY {_label(_fy_start(day))} isn't started yet. Ask an admin to start it "
+            f"(side menu \u2192 Financial Year \u2192 + New FY)."
+        )
+    return (
+        f"This date is in FY {_label(_fy_start(day))}, which isn't set up yet. An admin can add it "
+        f"from the side menu (Financial Year \u2192 + New FY). Or pick a date in FY {_label(current)}."
     )
 
 
@@ -148,14 +158,52 @@ def test_a_date_no_financial_year_covers_is_refused(two_years, db_session, side,
 
 
 def test_the_issue_example_reads_plainly(two_years):
-    """The exact message for an invoice dated 1 April after the last year."""
+    """The exact message for an invoice dated 1 April after the last year: no "pick a date" (#1709)."""
     s = two_years
     response = _invoice(s, s.after_last)
 
     next_label = _label(s.after_last)
+    assert response.status_code == 400, response.text
     assert response.json()["detail"] == (
-        f"This date is in FY {next_label}, which isn't set up yet. An admin can add it from the "
-        f"side menu (Financial Year \u2192 + New FY). Or pick a date in FY {_label(s.current)}."
+        f"FY {next_label} isn't started yet. Ask an admin to start it "
+        f"(side menu \u2192 Financial Year \u2192 + New FY)."
+    )
+    assert "pick a date" not in response.json()["detail"]
+
+
+def test_a_date_years_after_the_last_year_names_its_own_year(two_years):
+    s = two_years
+    day = date(s.current.year + 4, 6, 10)
+
+    response = _invoice(s, day)
+
+    assert response.status_code == 400, response.text
+    assert response.json()["detail"].startswith(f"FY {_label(_fy_start(day))} isn't started yet.")
+
+
+def test_a_date_before_the_first_year_still_offers_a_date_in_the_working_year(two_years):
+    s = two_years
+    response = _invoice(s, s.before_first)
+
+    assert response.status_code == 400, response.text
+    assert response.json()["detail"].endswith(f"Or pick a date in FY {_label(s.current)}.")
+
+
+def test_a_date_in_a_gap_between_years_keeps_the_old_text(client):
+    """Only the year after the last one is "not started yet"; a missing year in between is not."""
+    _company(client)
+    current = _fy_start(india_today())
+    _add_year(client, date(current.year - 2, 4, 1))
+    ok(client.put(f"/api/financial-years/{_add_year(client, current)['id']}/activate"))
+    s = SimpleNamespace(client=client, ledger=create_ledger(client)["id"], product=create_product(client)["id"])
+    gap_day = date(current.year - 1, 6, 1)
+
+    response = _invoice(s, gap_day)
+
+    assert response.status_code == 400, response.text
+    assert response.json()["detail"] == (
+        f"This date is in FY {_label(_fy_start(gap_day))}, which isn't set up yet. An admin can add it "
+        f"from the side menu (Financial Year \u2192 + New FY). Or pick a date in FY {_label(current)}."
     )
 
 
@@ -195,7 +243,7 @@ def test_a_credit_note_dated_in_a_year_not_set_up_is_refused(client, db_session)
     })
 
     assert response.status_code == 400, response.text
-    assert response.json()["detail"].startswith(f"This date is in FY {_label(current)}, which isn't set up yet.")
+    assert response.json()["detail"].startswith(f"FY {_label(current)} isn't started yet.")
     assert _sequences(db_session) == before
 
 

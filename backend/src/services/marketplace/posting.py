@@ -74,6 +74,10 @@ class PostingError(Exception):
         return self.code in PERMANENT_ERRORS
 
 
+# One paisa: the most that per-line rounding can move the sum of line values.
+TOTAL_TOLERANCE = Decimal("0.01")
+
+
 def _dec(value) -> Decimal:
     """Parse a wire value into Decimal. The contract transports money and
     quantities as strings precisely so this never round-trips through float."""
@@ -596,9 +600,13 @@ def post_order(
         order.posting_lock_until = None
         if order.remote_total_amount is not None:
             # The invoice is local truth; a mismatch is a badge, not a rollback.
-            order.total_mismatch = _dec(invoice.total_amount) != _dec(
-                order.remote_total_amount
-            )
+            # The order's total_amount is unit price x quantity, before GST
+            # (MARKETPLACE.md, POST /v1/orders), so compare it with the bill's
+            # taxable value, not its grand total. Anything above one paisa
+            # (rounding across lines) is a real difference.
+            order.total_mismatch = abs(
+                _dec(invoice.taxable_amount) - _dec(order.remote_total_amount)
+            ) > TOTAL_TOLERANCE
         db.commit()
         return "posted"
     except PostingError as exc:

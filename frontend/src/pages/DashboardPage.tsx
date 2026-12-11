@@ -4,6 +4,7 @@ import api, { getApiErrorMessage } from '../api/client';
 import StatusToasts from '../components/StatusToasts';
 import EmptyState from '../components/EmptyState';
 import FirstInvoiceTourOffer from '../components/FirstInvoiceTourOffer';
+import FYYearEndNotice from '../components/FYYearEndNotice';
 import GetStartedChecklist from '../components/GetStartedChecklist';
 import InvoicePreview from '../components/InvoicePreview';
 import { MonthlyTrendChart, PaymentStatusDonut, TopProductsBars } from '../components/DashboardCharts';
@@ -185,6 +186,7 @@ export default function DashboardPage() {
       </section>
 
       <StatusToasts error={error} success={success} onClearError={() => setError('')} onClearSuccess={() => setSuccess('')} />
+      <FYYearEndNotice onStarted={setSuccess} />
       <GetStartedChecklist metrics={metrics} />
       <FirstInvoiceTourOffer metrics={metrics} />
       <section className="stats-grid stats-grid--dense">

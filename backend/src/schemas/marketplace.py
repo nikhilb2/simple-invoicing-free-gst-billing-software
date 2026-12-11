@@ -13,7 +13,7 @@ from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, field_serializer, model_validator
+from pydantic import BaseModel, Field, field_serializer, field_validator, model_validator
 
 # The columns are NUMERIC(12, 2) for money and NUMERIC(12, 3) for quantities.
 # le= caps a value at the largest the column holds, so an oversized one is a 422
@@ -34,6 +34,16 @@ def check_order_quantity_range(min_qty: Decimal | None, max_qty: Decimal | None)
     """A listing whose minimum order is above its maximum can never be bought."""
     if min_qty is not None and max_qty is not None and min_qty > max_qty:
         raise ValueError("max_order_quantity must not be less than min_order_quantity")
+
+
+def normalize_listing_title(value: str | None) -> str | None:
+    """Strip surrounding whitespace and reject explicitly blank listing titles."""
+    if value is None or not isinstance(value, str):
+        return value
+    stripped = value.strip()
+    if not stripped:
+        raise ValueError("Listing title cannot be blank")
+    return stripped
 
 
 def _money_str(value) -> str | None:
@@ -134,6 +144,11 @@ class ListingCreateIn(BaseModel):
     available_quantity: StockQuantity | None = None
     listing_type: Literal["buy_now"] = "buy_now"
 
+    @field_validator("title", mode="before")
+    @classmethod
+    def _strip_title(cls, value):
+        return normalize_listing_title(value)
+
     @model_validator(mode="after")
     def _min_not_above_max(self):
         check_order_quantity_range(self.min_order_quantity, self.max_order_quantity)
@@ -148,6 +163,11 @@ class ListingUpdateIn(BaseModel):
     max_order_quantity: OrderQuantity | None = None
     available_quantity: StockQuantity | None = None
     status: Literal["active", "paused"] | None = None
+
+    @field_validator("title", mode="before")
+    @classmethod
+    def _strip_title(cls, value):
+        return normalize_listing_title(value)
 
     @model_validator(mode="after")
     def _min_not_above_max(self):

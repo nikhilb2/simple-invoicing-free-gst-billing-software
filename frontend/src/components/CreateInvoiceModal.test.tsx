@@ -10,6 +10,7 @@ import { describe, expect, test, vi } from 'vitest';
    quick-add sheet's skip button (#1440) and the HSN refusal (#1525) are. */
 
 vi.mock('../context/FYContext', () => ({ useFY: () => ({ fyList: [], activeFY: null }) }));
+vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ isAdmin: false }) }));
 vi.mock('../api/client', () => ({
   default: { get: vi.fn(async () => ({ data: {} })) },
   getApiErrorMessage: vi.fn((_e: unknown, fallback: string) => fallback),

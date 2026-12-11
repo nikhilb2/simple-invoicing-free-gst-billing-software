@@ -1,11 +1,21 @@
 ---
 title: "Quotations and proforma invoices"
 description: "Make quotations and proforma invoices as PDF, follow them up, and convert them into a GST invoice when the customer accepts."
+head:
+  - - script
+    - type: application/ld+json
+    - '{"@context":"https://schema.org","@type":"VideoObject","name":"Quotation Kaise Banaye Mobile Se | Free App | Simple Invoicing","description":"A short Hinglish video: how to make a quotation on your phone with Simple Invoicing, send it on WhatsApp and convert it into a GST invoice.","thumbnailUrl":["https://i.ytimg.com/vi/GdfstMKmUYk/hqdefault.jpg"],"uploadDate":"2026-12-07T07:36:02-08:00","duration":"PT2M5S","embedUrl":"https://www.youtube-nocookie.com/embed/GdfstMKmUYk","contentUrl":"https://youtu.be/GdfstMKmUYk"}'
 ---
 
 # Quotations and proforma invoices
 
 A **quotation** or **proforma invoice** is an offer. Nothing here affects stock, ledgers, reports or GST returns until you convert it to an invoice. They have their own numbers (`QT-…` and `PI-…`), so they never use up an invoice number.
+
+<div class="video-embed">
+  <iframe src="https://www.youtube-nocookie.com/embed/GdfstMKmUYk" title="Quotation Kaise Banaye Mobile Se | Simple Invoicing" loading="lazy" allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+</div>
+
+[Watch on YouTube](https://youtu.be/GdfstMKmUYk): quotation kaise banaye mobile se (Hinglish, about 2 minutes)
 
 ![The Quotations list](/screens/quotations.webp)
 

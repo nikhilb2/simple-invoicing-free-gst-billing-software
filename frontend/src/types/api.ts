@@ -1359,6 +1359,8 @@ export type InvoiceSeries = {
   year_format: 'YYYY' | 'MM-YYYY' | 'FY';
   separator: string;
   next_sequence: number;
+  /** The counter the next bill really gets: the stored one, moved past numbers already used. */
+  next_free_sequence?: number | null;
   pad_digits: 2 | 3 | 4;
   created_at: string | null;
   /** Set when GSTR-1 will soon refuse, or already refuses, this series' numbers. */
