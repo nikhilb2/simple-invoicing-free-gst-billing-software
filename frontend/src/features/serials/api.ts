@@ -73,6 +73,20 @@ export async function fetchAvailableSerials(filters: AvailableSerialFilters): Pr
 }
 
 /**
+ * Every in-stock unit of one product, oldest first, across all pages (500 a page).
+ * The "which serials are still in your shop?" picker needs the whole list, not a count.
+ */
+export async function fetchAllInStockSerials(productId: number): Promise<Serial[]> {
+  const pageSize = 500;
+  const first = await fetchAvailableSerials({ productId, page: 1, pageSize });
+  const units = [...first.items];
+  for (let page = 2; page <= first.total_pages; page += 1) {
+    units.push(...(await fetchAvailableSerials({ productId, page, pageSize })).items);
+  }
+  return units;
+}
+
+/**
  * Every unit of one product except voided ones, oldest first, across all pages.
  *
  * The credit note form needs the state of each unit a bill sold (still with the
