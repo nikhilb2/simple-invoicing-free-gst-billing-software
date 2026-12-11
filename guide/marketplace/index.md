@@ -83,6 +83,8 @@ The order stays pending until the seller accepts it. Track it under **Orders**.
 
 The seller's sales invoice is created first, then the buyer's purchase invoice, along with any ledger or product the buyer needs. Once posted, the **Invoice** button opens it.
 
+If **Post invoices automatically** is off, click **Post invoice** on the accepted order in **Selling**. In **Buying**, click **Post purchase bill** after the seller's invoice arrives. Your stock changes when your invoice or bill is posted.
+
 If posting fails, a **Posting failed** chip shows the reason. Fix the cause, such as a missing financial year, then click **Retry posting**. Automatic attempts stop after five.
 
 ## Get paid

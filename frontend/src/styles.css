@@ -7046,6 +7046,10 @@ a.invoice-row {
   .marketplace-card-grid {
     grid-template-columns: 1fr;
   }
+
+  .marketplace-table .marketplace-post-button {
+    min-height: 44px;
+  }
 }
 
 /* ── Ledger master (/ledgers) ─────────────────────────────────────── */
