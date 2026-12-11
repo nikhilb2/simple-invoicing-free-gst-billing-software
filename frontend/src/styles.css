@@ -10761,14 +10761,20 @@ a.ledger-chip:focus-visible {
   }
 }
 
-/* "Saved. Next: create your first invoice." above the company form's save row (#1648). */
+/* Keep the first-invoice prompt visible after either settings save. */
 .form-save-next {
+  position: sticky;
+  bottom: 12px;
+  z-index: 3;
   margin-top: 12px;
   margin-bottom: 12px;
   padding: 12px;
   border: 1px solid rgb(var(--rgb-accent) / 0.28);
   border-radius: 14px;
-  background: rgb(var(--rgb-accent) / 0.1);
+  background:
+    linear-gradient(rgb(var(--rgb-accent) / 0.1), rgb(var(--rgb-accent) / 0.1)),
+    rgb(var(--rgb-panel-sticky));
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
   color: var(--text);
 }
 
@@ -11544,6 +11550,11 @@ a.ledger-chip:focus-visible {
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 12px;
+}
+
+.credit-line__name {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .credit-line__meta {
@@ -12907,17 +12918,23 @@ a.ledger-chip:focus-visible {
 }
 
 .gstr1-missing-hsn-item-link {
-  display: -webkit-box;
+  display: flex;
+  align-items: center;
+  min-height: 44px;
   max-width: 100%;
   color: var(--accent);
   font-weight: 800;
   line-height: 1.35;
   text-decoration: underline;
-  overflow-wrap: normal;
-  word-break: normal;
+}
+
+.gstr1-missing-hsn-item-text {
+  display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
+  overflow-wrap: normal;
+  word-break: normal;
 }
 
 .gstr1-missing-hsn-item-name {

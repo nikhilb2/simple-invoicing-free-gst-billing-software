@@ -1,4 +1,5 @@
 import api from '../../api/client';
+import { salesPersonEmailError } from './salesPersons';
 import { buildRangePresets, toIsoDate, type DateRange, type RangePreset } from '../../utils/dateRanges';
 
 /**
@@ -11,7 +12,7 @@ import { buildRangePresets, toIsoDate, type DateRange, type RangePreset } from '
  */
 
 /** A name in the company's list (#1456). Removed ones are inactive, never deleted. */
-export type ReportSalesPerson = { id: number; name: string; is_active: boolean; phone?: string | null };
+export type ReportSalesPerson = { id: number; name: string; is_active: boolean; phone?: string | null; email?: string | null };
 
 /** The company setting (#1456) the sidebar and this page read. */
 export type SalesPersonsSetting = { enable_sales_persons?: boolean };
@@ -394,4 +395,39 @@ export function reportShareMessage(
     status === 'all' ? dates : `${dates}, ${SHARE_BILLS_WORDS[status]}`,
     'Open it to see each bill and download the PDF:',
   ].join('\n');
+}
+
+// ── Email PDF (#1551) ────────────────────────────────────────────────────────
+
+/** `Sales report from Sharma Traders: 1 Dec 2026 to 7 Dec 2026 (unpaid bills)`; no bracket for All. The server uses the same words. */
+export function reportEmailSubject(
+  companyName: string | null | undefined,
+  range: DateRange,
+  status: BillStatusFilter,
+): string {
+  const business = companyName?.trim().split(/\s+/).join(' ');
+  const head = business ? `Sales report from ${business}` : 'Sales report';
+  const tail = status === 'all' ? '' : ` (${SHARE_BILLS_WORDS[status]})`;
+  return `${head}: ${dayYear(range.fromDate)} to ${dayYear(range.toDate)}${tail}`;
+}
+
+/**
+ * The attached PDF's name, the same as Export PDF gives:
+ * `sales-report-ravi-kumar-2026-12-01-to-2026-12-07-unpaid.pdf`. Mirrors the server's
+ * `pdf_filename`; a name with no Latin letters falls back to `sales-person`.
+ */
+export function reportPdfFilename(name: string, range: DateRange, status: BillStatusFilter): string {
+  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'sales-person';
+  const suffix = status === 'all' ? '' : `-${status}`;
+  return `sales-report-${slug}-${range.fromDate || 'start'}-to-${range.toDate || 'today'}${suffix}.pdf`;
+}
+
+/** The line under Message: `The PDF (…) is attached.` */
+export function reportEmailAttachmentHint(filename: string): string {
+  return `The PDF (${filename}) is attached.`;
+}
+
+/** Send Email stays off until To is a whole address, as Settings checks it. */
+export function reportEmailCanSendTo(to: string): boolean {
+  return Boolean(to.trim()) && !salesPersonEmailError(to);
 }

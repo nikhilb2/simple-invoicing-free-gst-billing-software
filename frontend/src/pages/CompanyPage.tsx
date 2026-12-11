@@ -843,6 +843,8 @@ export default function CompanyPage() {
   const [savedDesign, setSavedDesign] = useState<InvoiceDesignChoice>(() => invoiceDesignFromProfile(null));
   const savedDesignRef = useRef(savedDesign);
   const [designSaving, setDesignSaving] = useState(false);
+  const designDirty = isInvoiceDesignDirty(designChoice, savedDesign);
+  const [savedNextStep, setSavedNextStep] = useState<'company' | 'design' | null>(null);
   const [designPreviewOpen, setDesignPreviewOpen] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -859,9 +861,9 @@ export default function CompanyPage() {
   // a profile nobody has named yet (a fresh self-hosted install).
   const firstSetup = noCompany || initialSetupRequired === true;
 
-  async function loadCompanyProfile() {
+  async function loadCompanyProfile(showLoading = true) {
     try {
-      setLoading(true);
+      if (showLoading) setLoading(true);
       setError('');
       const response = await api.get<CompanyProfile>('/company/');
       const data = response.data;
@@ -931,6 +933,7 @@ export default function CompanyPage() {
   async function saveInvoiceDesign() {
     if (designSaving) return;
     setDesignSaving(true);
+    setSavedNextStep(null);
     setError('');
     setSuccess('');
     try {
@@ -939,6 +942,7 @@ export default function CompanyPage() {
       setDesignChoice(saved);
       savedDesignRef.current = saved;
       setSavedDesign(saved);
+      setSavedNextStep('design');
       setSuccess('Invoice design saved');
     } catch (err) {
       // The choices stay on screen and unsaved, so the user can try again.
@@ -967,8 +971,6 @@ export default function CompanyPage() {
     }
   }, [loading, noCompany, searchParams]);
 
-  // The "create your first invoice" box (#1648): shown after a save, until the form is edited again.
-  const [savedJustNow, setSavedJustNow] = useState(false);
   const hasInvoice = useCompanyHasInvoice();
   const companyRole = useAuthStore((state) => state.companyRole);
 
@@ -1155,23 +1157,23 @@ export default function CompanyPage() {
       setSubmitting(true);
       setError('');
       setSuccess('');
-      setSavedJustNow(false);
+      setSavedNextStep(null);
 
       await api.put<CompanyProfileUpdate>('/company/', buildPayload());
       // The sidebar reads enable_tcs from this query to show the TCS page.
       await queryClient.invalidateQueries({ queryKey: ['company-setup-required'] });
-      setSuccess('Company profile saved. New invoices will now show this as billing company.');
       await queryClient.invalidateQueries({ queryKey: ['company', 'profile'] });
       setIdentityErrors({});
-      await loadCompanyProfile();
+      // Keep the form mounted so reloading its saved values does not jump to the top.
+      await loadCompanyProfile(false);
+      setSuccess('Company profile saved. New invoices will now show this as billing company.');
       // After the reload, so the form is clean again and the dirty effect below leaves it be.
-      setSavedJustNow(true);
+      setSavedNextStep('company');
       const next = pendingNavRef.current;
       pendingNavRef.current = null;
       if (next) navigate(next);
     } catch (err) {
       pendingNavRef.current = null;
-      setSavedJustNow(false);
       const { message, fieldErrors } = await getApiErrorDetails(err, 'Unable to save company profile');
       setError(message);
       showIdentityErrors(fieldErrors);
@@ -1216,8 +1218,12 @@ export default function CompanyPage() {
   const formDirty = isCompanyFormDirty(savedForm, form);
   // Editing again removes the box for good, even if the edit is undone.
   useEffect(() => {
-    if (formDirty) setSavedJustNow(false);
-  }, [formDirty]);
+    if (formDirty || designDirty) {
+      setSavedNextStep((step) =>
+        (step === 'company' && formDirty) || (step === 'design' && designDirty) ? null : step
+      );
+    }
+  }, [formDirty, designDirty]);
 
   const addressInput = (
     <>
@@ -1341,7 +1347,12 @@ export default function CompanyPage() {
             onChange={setDesignChoice}
             hasLogo={Boolean(logoUrl)}
             saving={designSaving}
-            dirty={isInvoiceDesignDirty(designChoice, savedDesign)}
+            dirty={designDirty}
+            firstInvoiceStep={{
+              saved: savedNextStep === 'design',
+              hasInvoice,
+              canCreate: canStartTour(companyRole),
+            }}
             onPreview={() => setDesignPreviewOpen(true)}
             onSave={() => { void saveInvoiceDesign(); }}
             textStyles={(
@@ -1659,7 +1670,7 @@ export default function CompanyPage() {
                 </div>
               </div>
 
-              <SavedNextStep saved={savedJustNow && !formDirty} hasInvoice={hasInvoice} canCreate={canStartTour(companyRole)} />
+              <SavedNextStep saved={savedNextStep === 'company' && !formDirty} hasInvoice={hasInvoice} canCreate={canStartTour(companyRole)} />
 
               <div className={`form-save-bar${formDirty ? ' form-save-bar--dirty' : ''}`}>
                 <button

@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { Check } from 'lucide-react';
+import SavedNextStep from './SavedNextStep';
 import type { InvoiceAccent, InvoiceDesign, InvoiceDesignChoice, InvoiceLogoPosition } from '../types/api';
 import { accentInfo, INVOICE_ACCENTS, INVOICE_DESIGNS, INVOICE_LOGO_POSITIONS } from '../utils/invoiceDesign';
 
@@ -11,6 +12,7 @@ type InvoiceDesignCardProps = {
   dirty: boolean;
   onPreview: () => void;
   onSave: () => void;
+  firstInvoiceStep?: { saved: boolean; hasInvoice: boolean | undefined; canCreate: boolean };
   /** Highlight styles and font (#1307 PR 2), shown above the preview so it shows them too. */
   textStyles?: ReactNode;
 };
@@ -140,6 +142,7 @@ export default function InvoiceDesignCard({
   dirty,
   onPreview,
   onSave,
+  firstInvoiceStep,
   textStyles,
 }: InvoiceDesignCardProps) {
   const design = value.invoice_design;
@@ -266,6 +269,9 @@ export default function InvoiceDesignCard({
           {dirty ? 'You have unsaved changes' : 'All changes saved'}
         </span>
       </div>
+      {firstInvoiceStep && (
+        <SavedNextStep {...firstInvoiceStep} saved={firstInvoiceStep.saved && !dirty && !saving} />
+      )}
     </article>
   );
 }

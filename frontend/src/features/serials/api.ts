@@ -79,12 +79,20 @@ export async function fetchAvailableSerials(filters: AvailableSerialFilters): Pr
  * customer, returned, sold again), and a unit on an old bill can sit past the
  * first page of a product with many units, so the pages are read to the end.
  */
-export async function fetchAllProductSerials(productId: number): Promise<Serial[]> {
+export async function fetchAllProductSerials(
+  productId: number,
+  /** Add the voided units too: a unit sent back to the supplier is voided (#1608). */
+  options: { includeVoid?: boolean } = {},
+): Promise<Serial[]> {
   const pageSize = 500;
-  const first = await fetchAvailableSerials({ productId, status: null, page: 1, pageSize });
-  const units = [...first.items];
-  for (let page = 2; page <= first.total_pages; page += 1) {
-    units.push(...(await fetchAvailableSerials({ productId, status: null, page, pageSize })).items);
-  }
-  return units;
+  const readAll = async (status: SerialStatus | null): Promise<Serial[]> => {
+    const first = await fetchAvailableSerials({ productId, status, page: 1, pageSize });
+    const units = [...first.items];
+    for (let page = 2; page <= first.total_pages; page += 1) {
+      units.push(...(await fetchAvailableSerials({ productId, status, page, pageSize })).items);
+    }
+    return units;
+  };
+  const units = await readAll(null);
+  return options.includeVoid ? [...units, ...(await readAll('void'))] : units;
 }

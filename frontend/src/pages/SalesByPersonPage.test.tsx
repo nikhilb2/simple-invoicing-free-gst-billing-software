@@ -2,7 +2,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import SalesByPersonPage, { BillStatusChips, PersonBillsList, ReportActions, SalesSummaryTable } from './SalesByPersonPage';
+import SalesByPersonPage, {
+  BillStatusChips,
+  PersonBillsList,
+  ReportActions,
+  ReportEmailMissingNote,
+  SalesSummaryTable,
+} from './SalesByPersonPage';
+import { reportEmailCanSendTo } from '../features/salesPersons/report';
 import { ReportRecipientNote } from '../components/ShareModal';
 import type { PersonBill, SalesSummaryRow } from '../features/salesPersons/report';
 
@@ -239,6 +246,62 @@ describe('Share button', () => {
   it('is off while an export is downloading', () => {
     const html = renderToStaticMarkup(<ReportActions downloading="pdf" disabled={false} onExportPdf={() => {}} onExportCsv={() => {}} onShare={() => {}} />);
     expect(html.match(/disabled=""/g)).toHaveLength(3);
+  });
+});
+
+describe('Email PDF button', () => {
+  const actions = (props: { onEmail?: () => void; disabled?: boolean; downloading?: 'pdf' | 'csv' | null }) =>
+    renderToStaticMarkup(
+      <ReportActions
+        downloading={props.downloading ?? null}
+        disabled={props.disabled ?? false}
+        onExportPdf={() => {}}
+        onExportCsv={() => {}}
+        onShare={() => {}}
+        onEmail={props.onEmail}
+      />,
+    );
+
+  it('sits right after Share, a secondary button with the mail icon', () => {
+    const html = actions({ onEmail: () => {} });
+    expect(texts(html, 'button')).toEqual(['Share', 'Email PDF', 'Export PDF', 'Export CSV']);
+    expect(html).toMatch(/<button type="button" class="button button--secondary button--small"><svg[^>]*lucide-mail[^>]*>.*<\/svg>Email PDF<\/button>/);
+  });
+
+  it('is not there for staff, or without one person picked (no onEmail)', () => {
+    expect(texts(actions({}), 'button')).toEqual(['Share', 'Export PDF', 'Export CSV']);
+  });
+
+  it('is off with nothing to send, and while an export is downloading', () => {
+    expect(actions({ onEmail: () => {}, disabled: true }).match(/disabled=""/g)).toHaveLength(4);
+    expect(actions({ onEmail: () => {}, downloading: 'csv' }).match(/disabled=""/g)).toHaveLength(4);
+  });
+
+  it('shows on the page for an admin looking at one person, not on all persons', () => {
+    expect(page('?from=2026-12-01&to=2026-12-07&person=4&status=unpaid')).toContain('Email PDF');
+    expect(page('?from=2026-12-01&to=2026-12-07&person=none')).not.toContain('Email PDF');
+    expect(page('?from=2026-12-01&to=2026-12-07')).not.toContain('Email PDF');
+  });
+});
+
+describe('the email dialog for a sales person', () => {
+  it('with no email saved, says so and links to Settings', () => {
+    const html = renderToStaticMarkup(
+      <MemoryRouter>
+        <ReportEmailMissingNote name="Ravi Kumar" />
+      </MemoryRouter>,
+    );
+    expect(html).toBe(
+      'Ravi Kumar has no email saved. Type one here, or <a class="link-button" href="/settings/sales-persons">add it in Settings</a>.',
+    );
+  });
+
+  it('keeps Send Email off until To is a whole address', () => {
+    expect(reportEmailCanSendTo('')).toBe(false);
+    expect(reportEmailCanSendTo('   ')).toBe(false);
+    expect(reportEmailCanSendTo('ravi@gmail')).toBe(false);
+    expect(reportEmailCanSendTo('ravi kumar@example.com')).toBe(false);
+    expect(reportEmailCanSendTo(' ravi.kumar@example.com ')).toBe(true);
   });
 });
 
