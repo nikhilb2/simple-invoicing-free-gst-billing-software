@@ -633,6 +633,19 @@ class TestListingRoutes:
             assert ts.endswith("+00:00")
             assert datetime.fromisoformat(ts).tzinfo is not None
 
+        order = _seed_seller_order(db_session, company.id, created.json())
+        order.seller_invoice_date = datetime(2026, 8, 22)
+        db_session.commit()
+
+        order_json = client.get(
+            f"/api/marketplace/orders/{order.id}", headers=headers_for(company)
+        ).json()
+        assert order_json["order_placed_at"].endswith("+00:00")
+        assert datetime.fromisoformat(order_json["order_placed_at"]).tzinfo is not None
+        assert not order_json["seller_invoice_date"].endswith("+00:00")
+        assert not order_json["seller_invoice_date"].endswith("Z")
+        assert datetime.fromisoformat(order_json["seller_invoice_date"]).tzinfo is None
+
     def test_listing_a_withdrawn_product_again_is_a_clear_409(
         self, client, db_session, fake
     ):

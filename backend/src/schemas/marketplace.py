@@ -68,7 +68,8 @@ def _qty_str(value) -> str | None:
 
 def _utc_dt_str(value: datetime | None) -> str | None:
     """Serialize naive UTC datetimes with an explicit +00:00 offset so browsers
-    do not interpret them as local time."""
+    do not interpret them as local time. Serializers attach this with
+    when_used='json' so Python-side callers (model_dump) still see datetimes."""
     if value is None:
         return None
     if value.tzinfo is None:
@@ -369,7 +370,6 @@ class OrderOut(BaseModel):
         'expires_at',
         'accepted_at',
         'closed_at',
-        'seller_invoice_date',
         'posted_at',
         when_used='json',
     )
