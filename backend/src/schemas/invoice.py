@@ -237,7 +237,8 @@ class InvoiceOut(BaseModel):
     cancelled_at: datetime | None = None
     credit_status: str = "not_credited"
     # Active (not cancelled) notes against this bill and their total, for the
-    # chip in the feed and the invoice view (#1708). Only the list and the
+    # chip in the feed and the invoice view (#1708); credited_amount is this
+    # bill's own share of them. Only the list and the
     # single-bill read fill them; elsewhere they stay empty.
     credited_amount: float = 0
     credit_notes: list[InvoiceCreditNoteRef] = []

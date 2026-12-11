@@ -27,6 +27,8 @@ export type CreditNoteExportFilters = {
   direction?: CreditNoteDirection;
   date_from?: string;
   date_to?: string;
+  /** Only the notes made against this bill (the page's ?bill= filter). */
+  invoice_id?: number;
 };
 
 /**

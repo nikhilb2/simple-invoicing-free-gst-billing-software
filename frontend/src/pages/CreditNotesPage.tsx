@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FilePlus2, Lock, Plus } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { invoiceQueryKeys } from '../features/invoices/queryKeys';
 import { cancelCreditNote, createCreditNote, getCreditNote, listCreditNotes } from '../api/creditNotes';
 import api, { getApiErrorMessage } from '../api/client';
 import CreditNotePreview from '../components/CreditNotePreview';
@@ -892,6 +893,8 @@ export default function CreditNotesPage() {
       setFormOpen(false);
       // Returned units are back in stock: every serial list must read them again.
       void queryClient.invalidateQueries({ queryKey: serialQueryKeys.all });
+      // The chip on the Invoice Feed reads this note: refetch it (#1708).
+      void queryClient.invalidateQueries({ queryKey: invoiceQueryKeys.all });
       const next = new URLSearchParams(searchParams);
       next.delete('ledger');
       next.delete('invoice');
@@ -927,6 +930,8 @@ export default function CreditNotesPage() {
       setCancelTarget(null);
       setSuccess('Credit note cancelled.');
       setRefreshKey((value) => value + 1);
+      // A cancelled note's chip must leave the Invoice Feed (#1708).
+      void queryClient.invalidateQueries({ queryKey: invoiceQueryKeys.all });
       setPreviewCreditNote(null);
       setAllInvoices(await fetchInvoices());
     } catch (err) {
@@ -950,6 +955,7 @@ export default function CreditNotesPage() {
           direction: (directionFilter || undefined) as CreditNoteDirection | undefined,
           date_from: dateFrom || undefined,
           date_to: dateTo || undefined,
+          invoice_id: billFilterId ?? undefined,
         },
         ledgers,
         allInvoices,

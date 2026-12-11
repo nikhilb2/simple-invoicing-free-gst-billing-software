@@ -29,7 +29,7 @@ export type InvoiceCreditChipContent = {
 /**
  * What the chip on a bill says (#1708), or null when no active note was made against it.
  * Cancelled notes never reach here: the API lists active notes only. A purchase bill's
- * notes are debit notes to the supplier. The amount is the note's own total.
+ * notes are debit notes to the supplier. The amount is this bill's own share (credited_amount), the figure Balance due uses.
  */
 export function invoiceCreditChipContent(
   invoice: Pick<Invoice, 'id' | 'voucher_type' | 'credit_status' | 'credit_notes' | 'credited_amount'>,
@@ -53,7 +53,7 @@ export function invoiceCreditChipContent(
     const total = invoice.credited_amount ?? notes.reduce((sum, note) => sum + note.total_amount, 0);
     const verb = debit ? 'debited' : 'credited';
     text = notes.length === 1
-      ? `${noun} ${notes[0].credit_note_number} · ${formatAmount(notes[0].total_amount)} ${verb}`
+      ? `${noun} ${notes[0].credit_note_number} · ${formatAmount(total)} ${verb}`
       : `${notes.length} ${nounPlural} · ${formatAmount(total)} ${verb}`;
   }
   return { text, to, meta };

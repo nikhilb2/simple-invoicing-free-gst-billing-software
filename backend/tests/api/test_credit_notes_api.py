@@ -15,7 +15,7 @@ from app_main import app
 from src.api.deps import get_current_user, get_db
 from src.models.buyer import Buyer
 from src.models.company import CompanyProfile
-from src.models.credit_note import CreditNote
+from src.models.credit_note import CreditNote, CreditNoteInvoiceRef
 from src.models.invoice import InvoiceItem
 from src.models.user import User, UserRole
 from src.services.gst_tax_service import india_today
@@ -1540,3 +1540,67 @@ def test_the_list_reads_the_notes_of_every_bill_in_one_query(client, gst_seller,
         return len(seen)
 
     assert count_note_queries() == 1
+
+
+def _two_bills_one_ledger(client):
+    first = _fan_sale(client, 3)
+    product = _create_product(client, f"SKU-{uuid4().hex[:8]}", "Table fan")
+    second = _sale(
+        client, {"quantity": 2, "unit_price": 500, "gst_rate": 18},
+        product_id=product, ledger_id=first["ledger_id"],
+    )
+    return first, second
+
+
+def _note_over(client, bills, lined):
+    """One return note naming every bill in ``bills`` but taking one unit from each bill in ``lined``."""
+    return client.post("/api/credit-notes/", json={
+        "ledger_id": bills[0]["ledger_id"],
+        "invoice_ids": [bill["id"] for bill in bills],
+        "credit_note_type": "return",
+        "direction": "outward",
+        "items": [
+            {"invoice_id": bill["id"], "invoice_item_id": bill["items"][0]["id"], "quantity": 1}
+            for bill in lined
+        ],
+    })
+
+
+def test_a_note_over_two_bills_credits_each_bill_only_its_own_part(client, gst_seller):
+    first, second = _two_bills_one_ledger(client)
+    note = _note_over(client, [first, second], [first, second])
+    assert note.status_code == 201, note.text
+
+    # One unit of a 500 + 18% line is 590 on each bill, 1180 on the note.
+    assert note.json()["total_amount"] == pytest.approx(1180)
+    for bill in (first, second):
+        amount, notes = _noted(client, bill)
+        assert amount == pytest.approx(590)
+        assert [n["id"] for n in notes] == [note.json()["id"]]
+        # Balance due counts the same figure.
+        assert client.get(f"/api/invoices/{bill['id']}").json()["outstanding_amount"] == pytest.approx(
+            bill["total_amount"] - 590
+        )
+
+
+def test_a_ticked_bill_with_no_lines_gets_no_chip(client, gst_seller, db_session):
+    first, second = _two_bills_one_ledger(client)
+    note = _note_over(client, [first, second], [first])
+    assert note.status_code == 201, note.text
+
+    amount, notes = _noted(client, first)
+    assert (amount, [n["id"] for n in notes]) == (pytest.approx(590), [note.json()["id"]])
+    assert _noted(client, second) == (0, [])
+    stored = _stored(db_session, note.json())
+    assert [ref.invoice_id for ref in stored.invoice_refs] == [first["id"]]
+
+
+def test_an_old_note_ref_on_a_bill_with_no_lines_is_not_read_as_credit(client, gst_seller, db_session):
+    first, second = _two_bills_one_ledger(client)
+    note = _note(client, first, quantity=1).json()
+    # Data saved before the fix: a ref for a ticked bill the note has no lines on.
+    db_session.add(CreditNoteInvoiceRef(credit_note_id=note["id"], invoice_id=second["id"]))
+    db_session.commit()
+
+    assert _noted(client, second) == (0, [])
+    assert _noted(client, first)[0] == pytest.approx(note["total_amount"])

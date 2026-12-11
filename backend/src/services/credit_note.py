@@ -165,25 +165,45 @@ def returned_quantities(db: Session, invoice_item_ids, company_id: int | None) -
     return returned
 
 
-def active_notes_for_invoices(db: Session, invoice_ids, company_id: int | None) -> dict[int, list[CreditNote]]:
-    """The active (not cancelled) credit or debit notes made against each bill, oldest first (#1708).
+def active_notes_for_invoices(
+    db: Session, invoice_ids, company_id: int | None
+) -> dict[int, list[tuple[CreditNote, Decimal]]]:
+    """The active (not cancelled) notes made against each bill, oldest first, with the bill's own share (#1708).
 
+    The share is the note's lines on that bill plus their TCS, the figure Balance due uses
+    (_credit_totals_by_invoice), so a note over several bills credits each bill only its part.
+    A ref whose bill has no line on the note is left out: nothing was credited there.
     One query for all the bills. Bills with no note are absent from the result.
     """
     ids = set(invoice_ids)
-    notes: dict[int, list[CreditNote]] = {}
+    notes: dict[int, list[tuple[CreditNote, Decimal]]] = {}
     if not ids:
         return notes
+    shares = (
+        db.query(
+            CreditNoteItem.credit_note_id.label("credit_note_id"),
+            CreditNoteItem.invoice_id.label("invoice_id"),
+            func.sum(CreditNoteItem.line_total + func.coalesce(CreditNoteItem.tcs_amount, 0)).label("share"),
+        )
+        .filter(CreditNoteItem.invoice_id.in_(ids))
+        .group_by(CreditNoteItem.credit_note_id, CreditNoteItem.invoice_id)
+        .subquery()
+    )
     query = (
-        db.query(CreditNoteInvoiceRef.invoice_id, CreditNote)
+        db.query(CreditNoteInvoiceRef.invoice_id, CreditNote, shares.c.share)
         .join(CreditNote, CreditNote.id == CreditNoteInvoiceRef.credit_note_id)
+        .join(
+            shares,
+            (shares.c.credit_note_id == CreditNoteInvoiceRef.credit_note_id)
+            & (shares.c.invoice_id == CreditNoteInvoiceRef.invoice_id),
+        )
         .filter(CreditNoteInvoiceRef.invoice_id.in_(ids), CreditNote.status == "active")
         .order_by(CreditNote.id)
     )
     if company_id is not None:
         query = query.filter(company_scope(CreditNote.company_id, company_id))
-    for invoice_id, note in query.all():
-        notes.setdefault(invoice_id, []).append(note)
+    for invoice_id, note, share in query.all():
+        notes.setdefault(invoice_id, []).append((note, _money(Decimal(str(share or 0)))))
     return notes
 
 
@@ -716,7 +736,11 @@ def create_credit_note(
     db.flush()  # get cn.id
 
     # ── 8. Persist invoice refs ──────────────────────────────────────────────
-    for inv_id in payload.invoice_ids:
+    # Only bills the note has lines on: a ticked bill with nothing returned was credited nothing (#1708).
+    lined_ids = {item["invoice_id"] for item in built_items}
+    for inv_id in dict.fromkeys(payload.invoice_ids):
+        if inv_id not in lined_ids:
+            continue
         db.add(CreditNoteInvoiceRef(credit_note_id=cn.id, invoice_id=inv_id))
 
     # ── 9. Persist items ─────────────────────────────────────────────────────

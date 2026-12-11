@@ -42,6 +42,12 @@ describe('InvoiceCreditChip wording', () => {
     expect(chip(bill({ credit_notes: undefined }))).toBe('');
   });
 
+  test('one note over several bills shows its own share of the bill, not the note total', () => {
+    const html = chip(bill({ credit_status: 'partially_credited', credit_notes: [note(5, 'CN-2026-006', 4248)], credited_amount: 2124 }));
+    expect(text(html)).toBe('Credit note CN-2026-006 · ₹2,124.00 credited');
+    expect(html).toContain('href="/credit-notes?note=5"');
+  });
+
   test('one note, partly credited: number and its total, amber, links to the note', () => {
     const html = chip(bill({ credit_status: 'partially_credited', credit_notes: [note(5, 'CN-2026-001', 2124)], credited_amount: 2124 }));
     expect(text(html)).toBe('Credit note CN-2026-001 · ₹2,124.00 credited');

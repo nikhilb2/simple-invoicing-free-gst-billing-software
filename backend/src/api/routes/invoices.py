@@ -137,9 +137,10 @@ def _enrich_with_credit_notes(invoices: list[Invoice], db: Session, active_compa
         rows = notes.get(inv.id, [])
         setattr(inv, "credit_notes", [
             {"id": n.id, "credit_note_number": n.credit_note_number, "total_amount": float(n.total_amount or 0)}
-            for n in rows
+            for n, _share in rows
         ])
-        setattr(inv, "credited_amount", float(sum((Decimal(str(n.total_amount or 0)) for n in rows), Decimal("0"))))
+        # This bill's own part of each note, as Balance due counts it (#1708).
+        setattr(inv, "credited_amount", float(sum((share for _n, share in rows), Decimal("0"))))
 
 
 def _to_invoice_out(
