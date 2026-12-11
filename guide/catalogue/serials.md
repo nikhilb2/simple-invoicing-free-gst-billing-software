@@ -63,5 +63,5 @@ Scanning a plain product barcode adds one unit of an untracked product. For a se
 Cancelling a sale returns its serials to stock. A purchase cannot be cancelled while one of its serials has been sold, so cancel that sale first.
 
 ::: tip Returns of serial-tracked products
-On a customer **Return** credit note, the line lists the serials sold on that bill: tick the ones coming back and they go back into stock. A serial already returned, or sold again on another bill, cannot be ticked. A return to a supplier cannot be completed on the credit note screen yet. See [Credit and debit notes](../sales/credit-notes#limits-to-keep-in-mind).
+On a credit note for **Goods came back**, the line lists the serials on that bill: tick the ones going back. For a customer return they go back into stock; for a return to a supplier they leave it. A serial that cannot go back is greyed with the reason. See [Credit and debit notes](../sales/credit-notes#limits-to-keep-in-mind).
 :::
