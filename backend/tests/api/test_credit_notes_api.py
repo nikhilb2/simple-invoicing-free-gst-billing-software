@@ -156,6 +156,18 @@ def test_search_matches_the_suppliers_own_number(client, seeded):
     assert result["items"][0]["supplier_credit_note_date"] == "2026-06-02"
 
 
+@pytest.mark.parametrize("term", ["northwind", "Traders"])
+def test_search_matches_ledger_name_in_both_directions(client, seeded, term):
+    result = _list(client, search=term)
+    assert _numbers(result) == ["CN-2025-099", "CN-2026-001", "DN-2026-001"]
+    assert result["total"] == 3
+
+
+@pytest.mark.parametrize("term", ["Gupta", "%", "_"])
+def test_search_excludes_unmatched_ledger_names(client, seeded, term):
+    assert _list(client, search=term)["total"] == 0
+
+
 def test_search_still_matches_our_own_number(client, seeded):
     result = _list(client, search="CN-2026")
     assert _numbers(result) == ["CN-2026-001"]

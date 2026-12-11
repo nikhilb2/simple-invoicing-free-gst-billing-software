@@ -12,6 +12,7 @@ from src.api.pagination import MAX_PAGE
 from src.api.search import contains_pattern
 from src.core.analytics import distinct_id_for, track
 from src.db.session import get_db
+from src.models.buyer import Buyer
 from src.models.company import CompanyProfile
 from src.models.credit_note import CreditNote, CreditNoteInvoiceRef
 from src.models.user import User
@@ -113,6 +114,7 @@ def list_credit_notes(
             or_(
                 CreditNote.credit_note_number.ilike(term, escape="\\"),
                 CreditNote.supplier_credit_note_number.ilike(term, escape="\\"),
+                CreditNote.ledger.has(Buyer.name.ilike(term, escape="\\")),
             )
         )
 
