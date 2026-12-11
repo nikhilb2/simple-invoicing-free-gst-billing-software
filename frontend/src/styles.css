@@ -8488,6 +8488,21 @@ a.ledger-chip:focus-visible {
   border-top: 1px solid var(--line);
 }
 
+/* On a phone the dialog scrolls, so the written-off line, Cancel and Save stay
+   stuck to the bottom: Save is in view after the 25th tick. The negative margins
+   pull the bar to the panel's padding edge (22px) so rows scroll under it. */
+@media (max-width: 767px) {
+  .serial-keep__footer {
+    position: sticky;
+    bottom: -22px;
+    z-index: 1;
+    margin: 0 -22px -22px;
+    padding: 12px 22px 22px;
+    border-radius: 0 0 23px 23px;
+    background: var(--bg-modal-header);
+  }
+}
+
 .serial-keep__writeoff {
   margin: 0;
   color: var(--muted);
