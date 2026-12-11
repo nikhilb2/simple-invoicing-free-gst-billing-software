@@ -716,9 +716,9 @@ export default function CataloguePage() {
           productName={backfill.product.name}
           productSku={backfill.product.sku}
           payload={backfill.payload}
-          onSaved={() => {
+          onSaved={(message) => {
             setBackfill(null);
-            setSuccess('Serial tracking enabled.');
+            setSuccess(message);
             reloadData();
           }}
           onCancel={() => setBackfill(null)}

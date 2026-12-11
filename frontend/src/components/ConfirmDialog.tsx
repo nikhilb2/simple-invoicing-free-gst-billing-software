@@ -5,7 +5,7 @@ import { useDialogFocus } from '../hooks/useDialogFocus';
 
 type ConfirmDialogProps = {
   /** Message to display in the dialog */
-  message: string;
+  message: ReactNode;
   /** Called when user confirms the action */
   onConfirm: () => void;
   /** Called when user cancels the action */
@@ -18,6 +18,8 @@ type ConfirmDialogProps = {
   cancelText?: string;
   /** Optional danger level - affects confirm button styling */
   danger?: boolean;
+  /** Quiet (ghost) Cancel instead of the blue secondary one */
+  cancelGhost?: boolean;
   /** Disables the confirm button while the action is in flight */
   confirmDisabled?: boolean;
   /** Error message shown inside a .form-error alert box in place of the confirm prompt */
@@ -39,6 +41,7 @@ export default function ConfirmDialog({
   confirmText = 'Confirm',
   cancelText = 'Cancel',
   danger = false,
+  cancelGhost = false,
   confirmDisabled = false,
   error,
   actions,
@@ -80,7 +83,7 @@ export default function ConfirmDialog({
             <button
               ref={cancelBtnRef}
               type="button"
-              className="button button--secondary"
+              className={`button ${cancelGhost ? 'button--ghost' : 'button--secondary'}`}
               onClick={onCancel}
               title={cancelText}
               aria-label={cancelText}

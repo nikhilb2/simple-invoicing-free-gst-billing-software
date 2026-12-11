@@ -8374,6 +8374,151 @@ a.ledger-chip:focus-visible {
   font-size: 0.8rem;
 }
 
+/* ── "Which serials are still in your shop?" picker (#972) ───────────── */
+
+.serial-backfill__counter--over {
+  color: var(--danger);
+}
+
+.serial-keep__intro {
+  color: var(--text);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.serial-keep__intro strong {
+  font-weight: 700;
+}
+
+.serial-keep__counter-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.serial-keep__tick-all {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 4px;
+}
+
+.serial-keep__hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.serial-keep__hint--alert {
+  color: var(--danger);
+}
+
+.serial-keep__search {
+  display: grid;
+  gap: 6px;
+}
+
+.serial-keep__label {
+  font-size: 1rem;
+}
+
+.serial-keep__search-input {
+  min-height: 44px;
+  font-size: 1rem;
+}
+
+.serial-keep__showing,
+.serial-keep__no-match {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.serial-keep__list {
+  display: grid;
+  gap: 8px;
+  max-height: clamp(220px, calc(100dvh - 490px), 420px);
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.serial-keep__row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  box-sizing: border-box;
+  min-height: 52px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+.serial-keep__row.is-ticked {
+  border-color: var(--accent);
+  background: rgb(var(--rgb-accent) / 0.1);
+}
+
+.serial-keep__box {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.serial-keep__code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 700;
+  font-size: 1rem;
+  white-space: nowrap;
+}
+
+.serial-keep__row .status-chip {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.serial-keep__footer {
+  display: grid;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.serial-keep__writeoff {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.serial-keep__footer .button {
+  min-height: 44px;
+}
+
+@media (max-width: 767px) {
+  .serial-keep__footer .button {
+    min-height: 48px;
+  }
+}
+
+.serial-keep__confirm-codes {
+  display: grid;
+  gap: 2px;
+  margin: 10px 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 700;
+}
+
+.serial-keep__confirm-codes .serial-keep__confirm-more {
+  font-family: inherit;
+  font-weight: 600;
+  color: var(--muted);
+}
+
 /* ── Serials drawer ───────────────────────────────────────────────── */
 
 /* The per-product unit history: one row per physical thing, with where it came
