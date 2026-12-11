@@ -73,7 +73,7 @@ Receipts and payments show which invoices they settled, marked **Full**, **Parti
 
 The **Record Receipt / Payment** button records money in or out. See [Cash and bank](../sales/cash-bank).
 
-Its arrow opens **Send Reminder**, **Create Invoice**, **Create Credit Note**, **Share Statement** and **Public Links**.
+Its arrow opens **Send Reminder**, **Create Invoice**, **New credit note**, **Share Statement** and **Public Links**.
 
 ### Share or export a statement
 
