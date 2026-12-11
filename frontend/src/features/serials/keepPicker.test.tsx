@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import ConfirmDialog from '../../components/ConfirmDialog';
@@ -22,6 +24,8 @@ import {
   scannerPick,
   showSearch,
   showingText,
+  tickAllLabel,
+  toggleShown,
   unticked,
   writeOffLine,
 } from './keepPicker';
@@ -152,5 +156,61 @@ describe('retarget from the server text', () => {
   it('knows when the server is asking for the pick', () => {
     expect(asksForPick('Provide the 3 serial numbers of the units still on the shelf to keep them and write off the rest.')).toBe(true);
     expect(asksForPick('provide 2 serial numbers to enable serial tracking')).toBe(false);
+  });
+});
+
+describe('search, Tick these N and scroll reset (PR 1721 review)', () => {
+  const forty = Array.from({ length: 40 }, (_, i) => `9591${String(i).padStart(4, '0')}`);
+
+  it('labels the link for the rows shown', () => {
+    const none = new Set<string>();
+    expect(tickAllLabel(forty, none, '')).toBe('Tick all');
+    expect(tickAllLabel(forty, new Set(forty), '  ')).toBe('Untick all');
+    const shown = filterSerials(forty, '95910003');
+    expect(tickAllLabel(forty.slice(0, 10), none, '9591000')).toBe('Tick these 10');
+    expect(tickAllLabel(forty.slice(0, 10), new Set(forty.slice(0, 10)), '9591000')).toBe('Untick these 10');
+    expect(tickAllLabel(shown, none, '95910003')).toBe('Tick these 1');
+  });
+
+  it('ticks and unticks only the rows shown and leaves the hidden ticks alone', () => {
+    const shown = forty.slice(0, 10);
+    const hiddenTick = forty[30];
+    const ticked = toggleShown(new Set([hiddenTick, forty[2]]), shown);
+    expect([...ticked].sort()).toEqual([hiddenTick, ...shown].sort());
+    expect(ticked.size).toBe(11);
+    const after = toggleShown(ticked, shown);
+    expect([...after]).toEqual([hiddenTick]);
+  });
+
+  it('does nothing with no rows shown', () => {
+    const ticked = new Set([forty[1]]);
+    expect([...toggleShown(ticked, [])]).toEqual([forty[1]]);
+  });
+
+  it('with no search it covers the whole list', () => {
+    expect(toggleShown(new Set(), forty).size).toBe(40);
+    expect(toggleShown(new Set(forty), forty).size).toBe(0);
+  });
+
+  const modal = readFileSync(fileURLToPath(new URL('../../components/SerialBackfillModal.tsx', import.meta.url)), 'utf8');
+
+  it('resets the list scroll on every change of the search text, Enter and clear included', () => {
+    expect(modal).toContain('ref={listRef}');
+    expect(modal).toMatch(/function changeQuery\(next: string\) \{\s*setQuery\(next\);\s*if \(listRef\.current\) listRef\.current\.scrollTop = 0;/);
+    expect(modal).toContain('onChange={(event) => changeQuery(event.target.value)}');
+    expect(modal).toMatch(/if \(code\) \{[^}]*changeQuery\(''\)/);
+    expect(modal.match(/setQuery\(/g)).toHaveLength(1);
+  });
+
+  it('uses a plain text search box with the numeric keypad, so no browser clear x', () => {
+    const input = modal.slice(modal.indexOf('id="serial-keep-search"'), modal.indexOf('onKeyDown={onSearchKey}'));
+    expect(input).toContain('type="text"');
+    expect(input).not.toContain('type="search"');
+    expect(input).toContain('inputMode="numeric"');
+    expect(input).toContain('placeholder="Type or scan the last digits"');
+  });
+
+  it('hides the link when no row is shown', () => {
+    expect(modal).toContain('searchOn && visible.length > 0 ?');
   });
 });

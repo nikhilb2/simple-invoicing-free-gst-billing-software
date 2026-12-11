@@ -160,3 +160,29 @@ export function parseOwedCount(message: string): number | null {
 export function asksForPick(message: string): boolean {
   return /serial numbers? of the units still on the shelf/i.test(message);
 }
+
+/** True when every shown row is ticked, so the link offers to untick them. */
+export function allShownTicked(shown: string[], ticked: ReadonlySet<string>): boolean {
+  return shown.length > 0 && shown.every((code) => ticked.has(code));
+}
+
+/**
+ * Tick all / Untick all: acts on the rows shown only. Rows not shown keep their
+ * ticks, so with no search it is the whole list.
+ */
+export function toggleShown(ticked: ReadonlySet<string>, shown: string[]): Set<string> {
+  const next = new Set(ticked);
+  if (shown.length === 0) return next;
+  if (allShownTicked(shown, ticked)) {
+    for (const code of shown) next.delete(code);
+  } else {
+    for (const code of shown) next.add(code);
+  }
+  return next;
+}
+
+/** "Tick all" with no search; "Tick these 10" with one, counting the rows shown. */
+export function tickAllLabel(shown: string[], ticked: ReadonlySet<string>, query: string): string {
+  const verb = allShownTicked(shown, ticked) ? 'Untick' : 'Tick';
+  return query.trim() === '' ? `${verb} all` : `${verb} these ${shown.length}`;
+}

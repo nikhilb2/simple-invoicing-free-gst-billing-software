@@ -28,6 +28,8 @@ import {
   scannerPick,
   showSearch,
   showingText,
+  tickAllLabel,
+  toggleShown,
   unticked,
   writeOffCount,
   writeOffLine,
@@ -77,6 +79,7 @@ export default function SerialBackfillModal({
   const [confirmOpen, setConfirmOpen] = useState(false);
   /* Set before the first await so a double tap sends one request. */
   const savingRef = useRef(false);
+  const listRef = useRef<HTMLDivElement | null>(null);
   const loadId = useRef(0);
 
   useEscapeClose(() => {
@@ -220,9 +223,18 @@ export default function SerialBackfillModal({
     setError('');
   }
 
+  /* The list keeps its scroll position when the rows change, which hid the
+     first matches above the fold. Every change of the search text goes here. */
+  function changeQuery(next: string) {
+    setQuery(next);
+    if (listRef.current) listRef.current.scrollTop = 0;
+  }
+
+  /* Tick all / Untick all act on the rows shown, so with a search on, the rows
+     not shown keep their ticks. */
   function toggleAll() {
     if (!available || saving) return;
-    setTicked(ticked.size === available.length ? new Set() : new Set(available));
+    setTicked(toggleShown(ticked, visible));
     setError('');
   }
 
@@ -234,7 +246,7 @@ export default function SerialBackfillModal({
     const code = scannerPick(available, query);
     if (code) {
       setTicked((prev) => new Set(prev).add(code));
-      setQuery('');
+      changeQuery('');
       setError('');
     }
   }
@@ -286,9 +298,9 @@ export default function SerialBackfillModal({
             {picked}
             <span className="serial-backfill__counter-total">of {keep} ticked</span>
           </p>
-          {searchOn ? (
+          {searchOn && visible.length > 0 ? (
             <button type="button" className="link-button serial-keep__tick-all" onClick={toggleAll} disabled={saving}>
-              {picked === total ? 'Untick all' : 'Tick all'}
+              {tickAllLabel(visible, ticked, query)}
             </button>
           ) : null}
         </div>
@@ -308,14 +320,14 @@ export default function SerialBackfillModal({
             <input
               id="serial-keep-search"
               className="input serial-keep__search-input"
-              type="search"
+              type="text"
               inputMode="numeric"
               autoComplete="off"
               spellCheck={false}
               placeholder="Type or scan the last digits"
               value={query}
               disabled={saving}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={(event) => changeQuery(event.target.value)}
               onKeyDown={onSearchKey}
             />
             {query.trim() !== '' ? <p className="serial-keep__showing">{showingText(visible.length, total)}</p> : null}
@@ -325,7 +337,7 @@ export default function SerialBackfillModal({
         {noMatch ? (
           <p className="serial-keep__no-match">{noMatchText(query.trim())}</p>
         ) : (
-          <div className="serial-keep__list" role="group" aria-label="Serial numbers in stock">
+          <div className="serial-keep__list" ref={listRef} role="group" aria-label="Serial numbers in stock">
             {visible.map((code) => {
               const isTicked = ticked.has(code);
               return (
