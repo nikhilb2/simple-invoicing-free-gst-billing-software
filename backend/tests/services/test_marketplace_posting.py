@@ -452,6 +452,101 @@ class TestBuyerPosting:
         assert order.posted_invoice_id is not None
         assert order.total_mismatch is True
 
+    def test_taxed_order_total_before_gst_is_not_flagged(self, db_session):
+        """#1700: order total is before GST; the invoice total (with GST) must not be compared to it."""
+        company = make_company(db_session, name="Buyer Co")
+        user = make_user(db_session)
+        make_fy(db_session, company.id)
+        connection = make_connection(db_session, company.id, user.id)
+        order = make_order(
+            db_session,
+            company.id,
+            side="buy",
+            state="posted",
+            counterparty_gstin=BUYER_OTHER_STATE,
+            quantity="20",
+            unit_price="800.00",
+            gst_rate="18.00",
+            total="16000.00",
+        )
+        db_session.commit()
+
+        posting_service.post_order(db_session, connection, order.id)
+
+        db_session.refresh(order)
+        invoice = db_session.query(Invoice).filter(Invoice.id == order.posted_invoice_id).one()
+        assert float(invoice.taxable_amount) == pytest.approx(16000.00)
+        assert float(invoice.total_amount) == pytest.approx(18880.00)
+        assert order.total_mismatch is False
+
+    def test_seller_taxed_order_total_before_gst_is_not_flagged(self, db_session):
+        company = make_company(db_session)
+        user = make_user(db_session)
+        make_fy(db_session, company.id)
+        product = make_product(db_session, company.id, qty=100)
+        connection = make_connection(db_session, company.id, user.id)
+        make_listing(db_session, company.id, product.id)
+        order = make_order(
+            db_session,
+            company.id,
+            quantity="20",
+            unit_price="800.00",
+            gst_rate="18.00",
+            total="16000.00",
+        )
+        db_session.commit()
+
+        assert posting_service.post_order(db_session, connection, order.id) == "posted"
+
+        db_session.refresh(order)
+        assert order.total_mismatch is False
+
+    def test_taxed_order_with_a_different_price_is_still_flagged(self, db_session):
+        company = make_company(db_session, name="Buyer Co")
+        user = make_user(db_session)
+        make_fy(db_session, company.id)
+        connection = make_connection(db_session, company.id, user.id)
+        order = make_order(
+            db_session,
+            company.id,
+            side="buy",
+            state="posted",
+            counterparty_gstin=BUYER_OTHER_STATE,
+            quantity="20",
+            unit_price="800.00",
+            gst_rate="18.00",
+            total="15000.00",
+        )
+        db_session.commit()
+
+        posting_service.post_order(db_session, connection, order.id)
+
+        db_session.refresh(order)
+        assert order.posting_state == "posted"
+        assert order.total_mismatch is True
+
+    def test_one_paisa_rounding_difference_is_not_flagged(self, db_session):
+        company = make_company(db_session, name="Buyer Co")
+        user = make_user(db_session)
+        make_fy(db_session, company.id)
+        connection = make_connection(db_session, company.id, user.id)
+        order = make_order(
+            db_session,
+            company.id,
+            side="buy",
+            state="posted",
+            counterparty_gstin=BUYER_OTHER_STATE,
+            quantity="20",
+            unit_price="800.00",
+            total="16000.01",
+        )
+        db_session.commit()
+
+        posting_service.post_order(db_session, connection, order.id)
+
+        db_session.refresh(order)
+        assert order.total_mismatch is False
+
 
 # ---------------------------------------------------------------------------
 # Idempotency and failure handling
