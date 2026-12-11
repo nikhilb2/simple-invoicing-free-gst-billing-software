@@ -292,15 +292,16 @@ export default function CreditNotesPage() {
   // stock and GSTR-1 each read differently.
   const expectedVoucherType = direction === 'inward' ? 'purchase' : 'sales';
 
-  // Every bill, across all pages: one page of 500 left later bills out of the picker (#1641).
+  // The list and CSV need both sales and purchase bill labels. Page through all bills
+  // (#1641), then filter the picker locally for its current direction.
   const fetchInvoices = useCallback(
     () => fetchAllPages<Invoice>(async (page, pageSize) => {
       const res = await api.get<PaginatedInvoices>('/invoices/', {
-        params: { page, page_size: pageSize, show_cancelled: false, voucher_type: expectedVoucherType },
+        params: { page, page_size: pageSize, show_cancelled: false },
       });
       return res.data;
     }),
-    [expectedVoucherType],
+    [],
   );
 
   useEffect(() => {
@@ -319,14 +320,12 @@ export default function CreditNotesPage() {
         if (cancelled) return;
 
         setCompany(companyRes.data);
-        // Keep a customer or item already fetched by id or found by search (#1635):
-        // this load runs again when the direction tab changes.
+        // Keep a customer or item already fetched by id or found by search (#1635).
         setLedgers((current) => keepFetched(ledgersRes.data.items, current));
         setProducts((current) => keepFetched(productsRes.data.items, current));
         setAllInvoices(invoicesRes);
 
-        // This load runs again when the voucher type changes; keep the ledger
-        // the user already picked and only default to the first one.
+        // Keep the ledger the user already picked; only default to the first one.
         const firstLedger = ledgersRes.data.items[0];
         if (!hadDeepLink.current && firstLedger) {
           setSelectedLedgerId((current) => current || String(firstLedger.id));
@@ -466,8 +465,6 @@ export default function CreditNotesPage() {
     return allInvoices.filter((invoice) => (
       invoice.ledger_id === numericLedgerId
       && invoice.status === 'active'
-      // The fetch already asks for one voucher type; this holds the line while
-      // a switched tab's request is still in flight.
       && invoice.voucher_type === expectedVoucherType
     ));
   }, [allInvoices, expectedVoucherType, selectedLedgerId]);

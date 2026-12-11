@@ -322,8 +322,23 @@ describe('credit-note bill picker past 500 bills (issue 1641)', () => {
 
   it('pages through every bill instead of asking for one page of 500', () => {
     expect(source).toMatch(/fetchAllPages<Invoice>\(async \(page, pageSize\)/);
-    expect(source).toContain('params: { page, page_size: pageSize, show_cancelled: false, voucher_type: expectedVoucherType }');
+    expect(source).toContain('params: { page, page_size: pageSize, show_cancelled: false }');
     expect(source).not.toMatch(/'\/invoices\/', \{\s*params: \{ page_size: 500/);
+  });
+});
+
+describe('credit-note original bill numbers (issue 1724)', () => {
+  it('renders customer and supplier bill numbers together, keeping the fallback for a missing bill', () => {
+    const missingBillId = 99999;
+    const html = renderList({
+      notes: [note(1), { ...note(2), direction: 'inward', invoice_ids: [6] }, { ...note(3), invoice_ids: [missingBillId] }],
+      invoices: [{ id: 5, invoice_number: 'INV-5' }, { id: 6, invoice_number: 'PINV-6' }],
+      total: 3,
+    });
+    expect(html).toContain('INV-5');
+    expect(html).toContain('PINV-6');
+    expect(html).toContain(`#${missingBillId}`);
+    expect(html).not.toContain('Invoice #6');
   });
 });
 
