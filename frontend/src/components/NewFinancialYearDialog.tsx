@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import axios from 'axios';
 import { AnimatePresence, motion } from 'framer-motion';
 import ModalCloseButton from './ModalCloseButton';
-import { useEscapeClose } from '../hooks/useEscapeClose';
 import { useFY } from '../context/FYContext';
 
 function fyFromStartYear(year: number) {
@@ -47,7 +46,19 @@ export default function NewFinancialYearDialog({ open, onClose, defaultStartYear
     setWarnings([]);
   }, [open, defaultStartYear]);
 
-  useEscapeClose(useCallback(() => { if (open) onClose(); }, [open, onClose]));
+  // Escape closes this dialog only. It can open over another dialog (the invoice
+  // modal, a payment dialog) whose own Escape handler listens on window too, so the
+  // key is caught in the capture phase and kept from reaching them.
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      onClose();
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [open, onClose]);
 
   // Server rendering (the Node tests) has no document to portal into.
   if (typeof document === 'undefined') return null;
