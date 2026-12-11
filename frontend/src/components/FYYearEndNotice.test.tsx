@@ -131,6 +131,18 @@ describe('FYYearEndNotice on the dashboard', () => {
     expect(html).toContain('Remind me tomorrow');
   });
 
+  it('tells staff to ask an admin (D), with Remind me tomorrow and no button', () => {
+    setToday('2027-04-01');
+    mockAuth.isAdmin = false;
+    mockFY.fyList = [fy2627, fy2728];
+    const html = render();
+    expect(html).toContain('data-state="D"');
+    expect(html).toContain('FY 2027-28 is ready. Ask your admin to switch to it');
+    expect(html).toContain('Remind me tomorrow');
+    expect(html).not.toContain('Switch to FY');
+    expect(html).not.toContain('button--primary');
+  });
+
   it('shows nothing until the profile has loaded', () => {
     setToday('2027-03-15');
     mockAuth.profileLoaded = false;

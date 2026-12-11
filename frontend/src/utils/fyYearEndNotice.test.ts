@@ -122,8 +122,31 @@ describe('fyYearEndNotice: the year exists but is not active (D)', () => {
     });
   });
 
-  it('says nothing to staff, nor once the new year is active', () => {
-    expect(fyYearEndNotice('2027-04-01', [fy2627, fy2728], fy2627, false)).toBeNull();
+  it('tells staff and managers to ask an admin, with Remind me tomorrow and no button', () => {
+    expect(fyYearEndNotice('2027-04-01', [fy2627, fy2728], fy2627, false)).toEqual({
+      state: 'D',
+      label: '2027-28',
+      startYear: 2027,
+      title: 'FY 2027-28 is ready. Ask your admin to switch to it',
+      body: 'Until then, bills dated 1 April or later show a warning. Only an admin can switch the year.',
+      action: null,
+      dismissible: true,
+    });
+  });
+
+  it('takes the year from the data for staff, not a fixed 2027', () => {
+    const a = fy(7, 2030, true);
+    const b = fy(8, 2031);
+    expect(fyYearEndNotice('2031-04-02', [a, b], a, false)?.title).toBe('FY 2031-32 is ready. Ask your admin to switch to it');
+  });
+
+  it('says nothing to staff once the new year is active, or before the old one ends', () => {
+    const active0 = { ...fy2728, is_active: true };
+    expect(fyYearEndNotice('2027-04-01', [{ ...fy2627, is_active: false }, active0], active0, false)).toBeNull();
+    expect(fyYearEndNotice('2027-03-20', [fy2627, fy2728], fy2627, false)).toBeNull();
+  });
+
+  it('says nothing once the new year is active', () => {
     const active = { ...fy2728, is_active: true };
     expect(fyYearEndNotice('2027-04-01', [{ ...fy2627, is_active: false }, active], active, true)).toBeNull();
   });

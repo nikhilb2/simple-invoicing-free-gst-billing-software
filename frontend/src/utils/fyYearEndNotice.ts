@@ -5,7 +5,8 @@ import { indianFyLabel } from './fyDateWarning';
  * The dashboard box about the next financial year (#1709). States follow the issue's table:
  * - A (admin) / B (staff, manager): 15–31 March and no year holds 1 April yet;
  * - C: no year holds today and today is after the latest year: bills dated today are refused;
- * - D (admin): the year holding today exists, isn't active, and the active one has ended.
+ * - D: the year holding today exists, isn't active, and the active one has ended. Admins can
+ *   switch to it; staff and managers are told to ask an admin.
  */
 export type FYNoticeState = 'A' | 'B' | 'C' | 'D';
 
@@ -60,8 +61,19 @@ export function fyYearEndNotice(
   }
 
   if (covering !== null && !covering.is_active && activeFY !== null && activeFY.end_date < day) {
-    if (!isAdmin) return null;
     const label = indianFyLabel(covering.start_date);
+    // Only an admin can switch the year, so staff and managers are told to ask one.
+    if (!isAdmin) {
+      return {
+        state: 'D',
+        label,
+        startYear: Number(label.slice(0, 4)),
+        title: `${fyName(label)} is ready. Ask your admin to switch to it`,
+        body: 'Until then, bills dated 1 April or later show a warning. Only an admin can switch the year.',
+        action: null,
+        dismissible: true,
+      };
+    }
     return {
       state: 'D',
       label,
