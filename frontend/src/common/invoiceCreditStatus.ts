@@ -18,3 +18,43 @@ export const fullyReturnedMeta: InvoiceCreditStatusMeta = {
   background: '#e2e8f0',
   color: '#334155',
 };
+
+export type InvoiceCreditChipContent = {
+  text: string;
+  /** Where a tap goes: the one note, or the notes list filtered to this bill. */
+  to: string;
+  meta: InvoiceCreditStatusMeta;
+};
+
+/**
+ * What the chip on a bill says (#1708), or null when no active note was made against it.
+ * Cancelled notes never reach here: the API lists active notes only. A purchase bill's
+ * notes are debit notes to the supplier. The amount is the note's own total.
+ */
+export function invoiceCreditChipContent(
+  invoice: Pick<Invoice, 'id' | 'voucher_type' | 'credit_status' | 'credit_notes' | 'credited_amount'>,
+  formatAmount: (amount: number) => string,
+): InvoiceCreditChipContent | null {
+  const notes = invoice.credit_notes ?? [];
+  if (notes.length === 0) return null;
+
+  const debit = invoice.voucher_type === 'purchase';
+  const noun = debit ? 'Debit note' : 'Credit note';
+  const nounPlural = debit ? 'debit notes' : 'credit notes';
+  const fully = invoice.credit_status === 'fully_credited';
+  const to = notes.length === 1 ? `/credit-notes?note=${notes[0].id}` : `/credit-notes?bill=${invoice.id}`;
+  const meta = invoiceCreditStatusMeta[fully ? 'fully_credited' : 'partially_credited'];
+
+  let text: string;
+  if (fully) {
+    const label = debit ? 'Fully debited' : meta.label;
+    text = `${label} · ${notes.length === 1 ? notes[0].credit_note_number : `${notes.length} ${nounPlural}`}`;
+  } else {
+    const total = invoice.credited_amount ?? notes.reduce((sum, note) => sum + note.total_amount, 0);
+    const verb = debit ? 'debited' : 'credited';
+    text = notes.length === 1
+      ? `${noun} ${notes[0].credit_note_number} · ${formatAmount(notes[0].total_amount)} ${verb}`
+      : `${notes.length} ${nounPlural} · ${formatAmount(total)} ${verb}`;
+  }
+  return { text, to, meta };
+}

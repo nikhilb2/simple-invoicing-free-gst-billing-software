@@ -432,6 +432,12 @@ export type CompanyAccountUpdate = {
   is_active?: boolean;
 };
 
+export type InvoiceCreditNoteRef = {
+  id: number;
+  credit_note_number: string;
+  total_amount: number;
+};
+
 export type Invoice = {
   id: number;
   invoice_number: string | null;
@@ -472,6 +478,10 @@ export type Invoice = {
   taxable_amount: number;
   total_tax_amount: number;
   credit_status: 'not_credited' | 'partially_credited' | 'fully_credited';
+  /** Sum of the active (not cancelled) credit or debit notes made against this bill (#1708). */
+  credited_amount?: number;
+  /** The active notes themselves, for the chip. List and single-bill reads only. */
+  credit_notes?: InvoiceCreditNoteRef[];
   cgst_amount: number;
   sgst_amount: number;
   igst_amount: number;

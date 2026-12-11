@@ -9986,6 +9986,14 @@ a.ledger-chip:focus-visible {
   margin: 6px 0 0;
 }
 
+.preview-header__meta-extra {
+  margin: 4px 0 0;
+}
+
+.preview-header__meta-extra .invoice-credit-chip--view {
+  margin-top: 0;
+}
+
 /* Close sits apart from the actions: it dismisses the dialog, it does not act
    on the document, and grouping it with the actions is what made "Close" read
    as a sixth peer of Print and Download. */
@@ -13048,4 +13056,42 @@ a.ledger-chip:focus-visible {
     min-height: 44px;
     white-space: normal;
   }
+}
+
+/* Credit / debit note chip on a bill (#1708). Colours come from invoiceCreditStatusMeta, like the Step 1 badge. */
+.invoice-credit-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 32px;
+  max-width: 100%;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.25;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.invoice-credit-chip:hover,
+.invoice-credit-chip:focus-visible {
+  text-decoration: underline;
+}
+
+/* 44px tap area around the 32px pill. */
+.invoice-credit-chip::after {
+  content: '';
+  position: absolute;
+  inset: -6px 0;
+}
+
+.invoice-credit-chip--table {
+  margin-top: 4px;
+  font-weight: 700;
+}
+
+.invoice-credit-chip--view {
+  margin-top: 6px;
 }

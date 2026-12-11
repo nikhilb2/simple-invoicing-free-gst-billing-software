@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FilePlus2, Lock, Plus } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { cancelCreditNote, createCreditNote, listCreditNotes } from '../api/creditNotes';
+import { cancelCreditNote, createCreditNote, getCreditNote, listCreditNotes } from '../api/creditNotes';
 import api, { getApiErrorMessage } from '../api/client';
 import CreditNotePreview from '../components/CreditNotePreview';
 import ConfirmDialog from '../components/ConfirmDialog';
@@ -210,6 +210,10 @@ export default function CreditNotesPage() {
   // and whatever the other filters were left on.
   const deepLinkCreditNoteId = numericParam(searchParams, 'cn_id');
   const [highlightCreditNoteId, setHighlightCreditNoteId] = useState<number | null>(null);
+  // The chip on a bill (#1708): /credit-notes?note=7 opens that note's preview;
+  // /credit-notes?bill=12 lists only the notes made against that bill.
+  const noteParamId = numericParam(searchParams, 'note');
+  const billFilterId = numericParam(searchParams, 'bill');
 
   // A form left open overnight would otherwise still offer yesterday.
   useEffect(() => {
@@ -266,6 +270,7 @@ export default function CreditNotesPage() {
       direction: (directionFilter || undefined) as CreditNoteDirection | undefined,
       date_from: dateFrom || undefined,
       date_to: dateTo || undefined,
+      invoice_id: billFilterId ?? undefined,
     };
     (async () => {
       try {
@@ -279,7 +284,7 @@ export default function CreditNotesPage() {
       }
     })();
     return () => { cancelled = true; };
-  }, [dateFrom, dateTo, directionFilter, refreshKey, debouncedSearch]);
+  }, [billFilterId, dateFrom, dateTo, directionFilter, refreshKey, debouncedSearch]);
 
   useEffect(() => {
     if (!cancelTarget) return;
@@ -402,6 +407,7 @@ export default function CreditNotesPage() {
           direction: (directionFilter || undefined) as CreditNoteDirection | undefined,
           date_from: dateFrom || undefined,
           date_to: dateTo || undefined,
+          invoice_id: billFilterId ?? undefined,
         });
 
         if (cancelled) return;
@@ -423,7 +429,35 @@ export default function CreditNotesPage() {
     return () => {
       cancelled = true;
     };
-  }, [dateFrom, dateTo, directionFilter, listPage, refreshKey, debouncedSearch, statusFilter]);
+  }, [billFilterId, dateFrom, dateTo, directionFilter, listPage, refreshKey, debouncedSearch, statusFilter]);
+
+  useEffect(() => {
+    if (noteParamId === null) return undefined;
+    let cancelled = false;
+
+    (async () => {
+      try {
+        const { data } = await getCreditNote(noteParamId);
+        if (cancelled) return;
+        setPreviewCreditNote(data);
+      } catch (err) {
+        if (!cancelled) {
+          setError(getApiErrorMessage(err, `Unable to open credit note #${noteParamId}`));
+        }
+      } finally {
+        if (!cancelled) {
+          // One-shot: closing the preview must not leave a link that reopens it.
+          setSearchParamsRef.current((current) => {
+            const next = new URLSearchParams(current);
+            next.delete('note');
+            return next;
+          }, { replace: true });
+        }
+      }
+    })();
+
+    return () => { cancelled = true; };
+  }, [noteParamId]);
 
   useEffect(() => {
     if (deepLinkCreditNoteId === null) return undefined;
@@ -981,6 +1015,24 @@ export default function CreditNotesPage() {
                 </button>
               ))}
             </div>
+
+            {billFilterId !== null ? (
+              <p className="field-hint" data-testid="credit-note-bill-filter">
+                Showing only the notes made against one bill.{' '}
+                <button
+                  type="button"
+                  className="link-button"
+                  onClick={() => {
+                    const next = new URLSearchParams(searchParams);
+                    next.delete('bill');
+                    setSearchParams(next, { replace: true });
+                    setListPage(1);
+                  }}
+                >
+                  Show all notes
+                </button>
+              </p>
+            ) : null}
 
             <div className="field-grid">
               <div className="field">

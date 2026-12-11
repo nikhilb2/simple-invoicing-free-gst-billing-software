@@ -165,6 +165,28 @@ def returned_quantities(db: Session, invoice_item_ids, company_id: int | None) -
     return returned
 
 
+def active_notes_for_invoices(db: Session, invoice_ids, company_id: int | None) -> dict[int, list[CreditNote]]:
+    """The active (not cancelled) credit or debit notes made against each bill, oldest first (#1708).
+
+    One query for all the bills. Bills with no note are absent from the result.
+    """
+    ids = set(invoice_ids)
+    notes: dict[int, list[CreditNote]] = {}
+    if not ids:
+        return notes
+    query = (
+        db.query(CreditNoteInvoiceRef.invoice_id, CreditNote)
+        .join(CreditNote, CreditNote.id == CreditNoteInvoiceRef.credit_note_id)
+        .filter(CreditNoteInvoiceRef.invoice_id.in_(ids), CreditNote.status == "active")
+        .order_by(CreditNote.id)
+    )
+    if company_id is not None:
+        query = query.filter(company_scope(CreditNote.company_id, company_id))
+    for invoice_id, note in query.all():
+        notes.setdefault(invoice_id, []).append(note)
+    return notes
+
+
 def _left_to_return_refusal(
     db: Session, item: InvoiceItem, invoice: Invoice, returned: Decimal, company_id: int | None
 ) -> HTTPException:

@@ -1,5 +1,6 @@
 import { Pencil, RotateCcw, Trash2, FileMinus, Copy } from 'lucide-react';
 import type { Invoice } from '../types/api';
+import InvoiceCreditChip from './InvoiceCreditChip';
 import formatCurrency, { plural } from '../utils/formatting';
 import { formatInvoiceDateLabel } from '../utils/invoiceDueDate.ts';
 import OverdueBadge from './OverdueBadge';
@@ -112,6 +113,7 @@ const NO_IDS: ReadonlySet<number> = new Set();
                 Tax: {formatCurrency(invoice.total_tax_amount, invoice.company_currency_code || currencyCode)}
               </div>
             )}
+            <InvoiceCreditChip invoice={invoice} currencyCode={currencyCode} />
           </div>
 
           {/* Action Buttons */}

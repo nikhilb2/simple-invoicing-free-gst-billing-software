@@ -9,6 +9,7 @@ import { formatInvoiceDateLabel } from '../utils/invoiceDueDate.ts';
 import { copyTextToClipboard } from '../utils/clipboard';
 import { printPdf } from '../utils/printPdf';
 import formatCurrency from '../utils/formatting';
+import InvoiceCreditChip from './InvoiceCreditChip';
 import SendEmailModal from './SendEmailModal';
 import EwayBillModal from './EwayBillModal';
 import ShareModal from './ShareModal';
@@ -300,6 +301,9 @@ export default function InvoicePreview({ invoice, onClose, onError, onSuccess, o
               ) : null}
             </>
           }
+          metaExtra={invoice.credit_notes?.length ? (
+            <InvoiceCreditChip invoice={invoice} currencyCode={invoice.company_currency_code || 'INR'} className="invoice-credit-chip--view" />
+          ) : undefined}
           primary={canSend ? {
             label: 'Share',
             icon: <Share2 size={16} aria-hidden="true" />,

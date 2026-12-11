@@ -197,6 +197,14 @@ class InvoiceItemOut(BaseModel):
         from_attributes = True
 
 
+class InvoiceCreditNoteRef(BaseModel):
+    """An active credit or debit note made against a bill (#1708)."""
+
+    id: int
+    credit_note_number: str
+    total_amount: float
+
+
 class InvoiceOut(BaseModel):
     id: int
     invoice_number: str | None = None
@@ -228,6 +236,11 @@ class InvoiceOut(BaseModel):
     status: str = "active"
     cancelled_at: datetime | None = None
     credit_status: str = "not_credited"
+    # Active (not cancelled) notes against this bill and their total, for the
+    # chip in the feed and the invoice view (#1708). Only the list and the
+    # single-bill read fill them; elsewhere they stay empty.
+    credited_amount: float = 0
+    credit_notes: list[InvoiceCreditNoteRef] = []
     ledger: LedgerOut | None = None
     taxable_amount: float
     total_tax_amount: float

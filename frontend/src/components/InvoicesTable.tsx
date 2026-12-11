@@ -1,4 +1,5 @@
 import type { Invoice } from '../types/api';
+import InvoiceCreditChip from './InvoiceCreditChip';
 import formatCurrency from '../utils/formatting';
 import { formatInvoiceDateLabel } from '../utils/invoiceDueDate.ts';
 import OverdueBadge from './OverdueBadge';
@@ -68,6 +69,9 @@ export default function InvoicesTable({ invoices, currencyCode, onRowClick, sale
                 {withSalesPerson ? <td>{salesPersonLabel(invoice, removedSalesPersonIds)}</td> : null}
                 <td className="invoice-feed-table__amount">
                   {formatCurrency(invoice.total_amount, invoice.company_currency_code || currencyCode)}
+                  <div>
+                    <InvoiceCreditChip invoice={invoice} currencyCode={currencyCode} className="invoice-credit-chip--table" />
+                  </div>
                 </td>
                 <td>
                   <span className={`invoice-type-badge invoice-type-badge--${invoice.voucher_type}`}>

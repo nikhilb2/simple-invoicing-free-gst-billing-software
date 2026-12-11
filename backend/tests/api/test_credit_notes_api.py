@@ -1466,3 +1466,77 @@ def test_a_partly_returned_line_counts_what_already_came_back(client, gst_seller
     assert (over_sold.status_code, over_sold.json()["detail"]) == (400, expected)
     assert (over_left.status_code, over_left.json()["detail"]) == (400, expected)
     assert _note(client, invoice, quantity=2).status_code == 201
+
+
+# ── The notes made against a bill, for the chip in the feed (#1708) ───────────
+
+
+def _listed(client, invoice):
+    listed = client.get("/api/invoices/", params={"ledger_id": invoice["ledger_id"], "page_size": 500}).json()
+    [row] = [row for row in listed["items"] if row["id"] == invoice["id"]]
+    return row
+
+
+def _noted(client, invoice):
+    """credited_amount and credit_notes of the bill, read from the single bill and from the list."""
+    single = client.get(f"/api/invoices/{invoice['id']}").json()
+    row = _listed(client, invoice)
+    assert (row["credited_amount"], row["credit_notes"]) == (single["credited_amount"], single["credit_notes"])
+    return single["credited_amount"], single["credit_notes"]
+
+
+def test_a_bill_without_a_note_has_no_credited_amount(client, gst_seller):
+    invoice = _fan_sale(client, 3)
+    assert _noted(client, invoice) == (0, [])
+
+
+def test_the_bill_lists_its_active_notes_and_what_they_credit(client, gst_seller):
+    invoice = _fan_sale(client, 3)
+    first = _note(client, invoice, quantity=1).json()
+    second = _note(client, invoice, quantity=1).json()
+
+    amount, notes = _noted(client, invoice)
+
+    assert [n["id"] for n in notes] == [first["id"], second["id"]]
+    assert [n["credit_note_number"] for n in notes] == [first["credit_note_number"], second["credit_note_number"]]
+    assert [n["total_amount"] for n in notes] == [first["total_amount"], second["total_amount"]]
+    assert amount == pytest.approx(first["total_amount"] + second["total_amount"])
+
+
+def test_a_cancelled_note_is_left_out(client, gst_seller):
+    invoice = _fan_sale(client, 3)
+    first = _note(client, invoice, quantity=1).json()
+    second = _note(client, invoice, quantity=1).json()
+    assert client.post(f"/api/credit-notes/{first['id']}/cancel").status_code == 200
+
+    amount, notes = _noted(client, invoice)
+    assert [n["id"] for n in notes] == [second["id"]]
+    assert amount == pytest.approx(second["total_amount"])
+
+    assert client.post(f"/api/credit-notes/{second['id']}/cancel").status_code == 200
+    assert _noted(client, invoice) == (0, [])
+
+
+def test_the_list_reads_the_notes_of_every_bill_in_one_query(client, gst_seller, db_session):
+    from sqlalchemy import event
+
+    bills = [_fan_sale(client, 3) for _ in range(3)]
+    for bill in bills:
+        assert _note(client, bill, quantity=1).status_code == 201
+
+    def count_note_queries(**params):
+        seen = []
+
+        def record(conn, cursor, statement, *_):
+            if "credit_note_invoice_refs" in statement and statement.lstrip().upper().startswith("SELECT"):
+                seen.append(statement)
+
+        engine = db_session.get_bind()
+        event.listen(engine, "before_cursor_execute", record)
+        try:
+            assert client.get("/api/invoices/", params={"page_size": 500, **params}).status_code == 200
+        finally:
+            event.remove(engine, "before_cursor_execute", record)
+        return len(seen)
+
+    assert count_note_queries() == 1

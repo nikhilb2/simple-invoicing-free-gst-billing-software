@@ -83,6 +83,8 @@ type PreviewToolbarProps = {
   /** Optional control displayed immediately beside the document title. */
   titleAdornment?: ReactNode;
   meta?: ReactNode;
+  /** Its own row right under `meta` (a chip, say), where the one-line meta string cannot hold it. */
+  metaExtra?: ReactNode;
   /** The one filled button. Everything else is quiet on purpose. */
   primary: PreviewAction;
   /**
@@ -129,6 +131,7 @@ export default function PreviewToolbar({
   phoneNoun,
   titleAdornment,
   meta,
+  metaExtra,
   primary,
   secondary = [],
   menu = [],
@@ -276,6 +279,7 @@ export default function PreviewToolbar({
 
         <div className="preview-actions no-print">
           {meta ? <p className="muted-text preview-header__meta">{meta}</p> : null}
+          {metaExtra ? <div className="preview-header__meta-extra">{metaExtra}</div> : null}
           {liveRegion}
           <div className="preview-toolbar preview-toolbar--phone">
             <div className="preview-toolbar__row">
@@ -300,6 +304,7 @@ export default function PreviewToolbar({
         <p className="eyebrow">{eyebrow}</p>
         {heading}
         {meta ? <p className="muted-text preview-header__meta">{meta}</p> : null}
+        {metaExtra ? <div className="preview-header__meta-extra">{metaExtra}</div> : null}
       </div>
 
       <div className="preview-header__actions">

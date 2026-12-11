@@ -60,7 +60,7 @@ from src.services.invoice_cancellation import cancel_invoice_record
 from src.services.invoice_creation import create_invoice_record
 from src.services import invoice_items_export, invoice_repeat
 from src.services.invoice_processor import InvoiceProcessor, detach_cancelled_credit_notes, invoice_has_credit_notes
-from src.services.credit_note import returned_quantities
+from src.services.credit_note import active_notes_for_invoices, returned_quantities
 from src.services.delivery_challan import (
     close_challan_after_invoice_restored,
     lock_source_challan,
@@ -128,6 +128,18 @@ def _enrich_items_with_returned_quantity(invoices: list[Invoice], db: Session, a
     returned = returned_quantities(db, [item.id for item in items], active_company_id)
     for item in items:
         setattr(item, "returned_quantity", returned[item.id])
+
+
+def _enrich_with_credit_notes(invoices: list[Invoice], db: Session, active_company_id: int) -> None:
+    """Attach credited_amount and credit_notes (active notes only) to each bill (#1708). One query per page."""
+    notes = active_notes_for_invoices(db, [inv.id for inv in invoices], active_company_id)
+    for inv in invoices:
+        rows = notes.get(inv.id, [])
+        setattr(inv, "credit_notes", [
+            {"id": n.id, "credit_note_number": n.credit_note_number, "total_amount": float(n.total_amount or 0)}
+            for n in rows
+        ])
+        setattr(inv, "credited_amount", float(sum((Decimal(str(n.total_amount or 0)) for n in rows), Decimal("0"))))
 
 
 def _to_invoice_out(
@@ -388,6 +400,7 @@ def list_invoices(
       _enrich_items_with_product_names(invoices, db, active_company.id)
       _enrich_items_with_serials(invoices, db)
       _enrich_items_with_returned_quantity(invoices, db, active_company.id)
+      _enrich_with_credit_notes(invoices, db, active_company.id)
       items = [_to_invoice_out(invoice, payment_summary=payment_summaries.get(invoice.id)) for invoice in invoices]
 
       visible_page_total = sum((Decimal(str(item.total_amount or 0)) for item in items), Decimal("0"))
@@ -964,6 +977,7 @@ def get_invoice(
     _enrich_items_with_product_names([invoice], db, active_company.id)
     _enrich_items_with_serials([invoice], db)
     _enrich_items_with_returned_quantity([invoice], db, active_company.id)
+    _enrich_with_credit_notes([invoice], db, active_company.id)
     summary = build_invoice_payment_summaries(db, [invoice]).get(invoice.id)
     return _to_invoice_out(invoice, payment_summary=summary)
 
