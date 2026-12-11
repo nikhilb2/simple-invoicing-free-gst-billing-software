@@ -12075,6 +12075,80 @@ a.ledger-chip:focus-visible {
 
 .composer-repeat-link { align-self: start; justify-self: start; }
 
+/* The next financial year (#1709): a sibling of .repeat-notice, in the warning tint
+   of .field-warning (danger once bills are refused). Text stays in --text. Phones:
+   the button full width under the text; 768px and up: one row, button on the right. */
+.fy-notice {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid rgb(var(--rgb-warning) / 0.4);
+  background: rgb(var(--rgb-warning) / 0.08);
+  color: var(--text);
+}
+
+.fy-notice--danger {
+  border-color: rgb(var(--rgb-danger) / 0.4);
+  background: rgb(var(--rgb-danger) / 0.08);
+}
+
+.fy-notice__text { display: grid; gap: 4px; min-width: 0; }
+
+.fy-notice__title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.fy-notice__body {
+  margin: 0;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.fy-notice__actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+}
+
+.fy-notice__button.button { min-height: 44px; }
+
+.fy-notice__dismiss {
+  min-height: 44px;
+  align-self: flex-start;
+  padding: 0 8px;
+}
+
+@media (min-width: 768px) {
+  .fy-notice {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 20px;
+  }
+
+  .fy-notice__actions {
+    flex-direction: row;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .fy-notice__dismiss { align-self: center; }
+}
+
+/* The Start button in the composer's date note: a 44px tap target, full width on phones. */
+.button--small.fy-date-warning__start {
+  min-height: 44px;
+  align-self: flex-start;
+}
+
+@media (max-width: 767px) {
+  .fy-date-warning__start { width: 100%; }
+}
+
 /* In More options, after a 1px divider, between shipping and round off. */
 .composer-repeat {
   display: grid;

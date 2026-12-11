@@ -24,7 +24,7 @@ Click the year and choose another. This changes the active year for the whole co
 Numbering for the new year starts again at 1 and copies the format from the active year.
 
 ::: tip Before 1 April
-Add the new year in late March and switch to it on 1 April, so reports and numbering are ready.
+Add the new year in late March and switch to it on 1 April, so reports and numbering are ready. From 15 March the dashboard reminds you: an admin sees a **Start FY** button that opens **New Financial Year** with the year filled in; other users are asked to tell their admin. From 1 April, until the year is added, the reminder turns red and can't be hidden, because bills dated today can't be saved.
 :::
 
 If your series use the **FY** year format and the new label would make numbers too long for GSTR-1, the app warns you. The year is still created, so shorten the format in [Invoice series](./company-setup#invoice-series).
@@ -33,7 +33,7 @@ If your series use the **FY** year format and the new label would make numbers t
 
 If you enter an invoice, receipt or payment dated outside the active year, you see a warning that the date is outside the active financial year, but the document is still saved. It takes its number from the year containing its date. This lets you enter a late invoice for last year without switching.
 
-A date in a year you have not added, before your first year or after your last, is not saved: its number would belong to the wrong year. The message names the missing year. Add it with **+ New FY**, or pick a date in a year you have. This applies to every numbered document: invoices, purchases, credit and debit notes, quotations, proformas, delivery challans, receipts and payments. Opening balances are not affected.
+A date in a year you have not added, before your first year or after your last, is not saved: its number would belong to the wrong year. The message names the missing year. After your last year it says the year isn't started yet: an admin adds it with **+ New FY** (or the **Start FY** button under the date). Before your first year you can also pick a date in a year you have. This applies to every numbered document: invoices, purchases, credit and debit notes, quotations, proformas, delivery challans, receipts and payments. Opening balances are not affected.
 
 ## There is no year-end closing
 
