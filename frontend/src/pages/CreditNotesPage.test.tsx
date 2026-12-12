@@ -127,6 +127,28 @@ describe('credit-note create guidance (issue 1582)', () => {
   });
 });
 
+describe('credit note form opens with nobody picked (issue 1744)', () => {
+  const source = readFileSync(new URL('./CreditNotesPage.tsx', import.meta.url), 'utf8');
+
+  it('does not default to the first ledger after loading', () => {
+    expect(source).not.toContain('firstLedger');
+    expect(source).not.toContain('current || String(firstLedger.id)');
+  });
+
+  it('still opens filled from a ledger or invoice deep link', () => {
+    expect(source).toContain('useState(queryLedgerId)');
+    expect(source).toContain('setSelectedLedgerId(String(invoiceRes.data.ledger_id))');
+    expect(renderPage('/credit-notes?ledger=3')).toContain('credit-note-form-title');
+  });
+
+  it('asks for a pick in step 1 while nobody is picked, with no count', () => {
+    expect(source).toContain("'Pick the customer above to see their invoices.'");
+    expect(source).toContain("'Pick the supplier above to see their purchase bills.'");
+    expect(source).toContain("'This customer has no invoices to credit yet.'");
+    expect(source).toContain("'This supplier has no bills to credit yet.'");
+  });
+});
+
 describe('CreditNotesList', () => {
   it('says there are no notes yet, with a primary button', () => {
     const html = renderList();

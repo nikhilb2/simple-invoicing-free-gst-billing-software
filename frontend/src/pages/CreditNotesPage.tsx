@@ -189,7 +189,6 @@ export default function CreditNotesPage() {
 
   // The create form is a dialog. A deep link (?invoice= / ?ledger=) opens it at once.
   const [formOpen, setFormOpen] = useState(Boolean(queryLedgerId || queryInvoiceId));
-  const hadDeepLink = useRef(Boolean(queryLedgerId || queryInvoiceId));
   const [showMoreFilters, setShowMoreFilters] = useState(false);
   const [counts, setCounts] = useState({ active: 0, cancelled: 0 });
 
@@ -331,12 +330,6 @@ export default function CreditNotesPage() {
         setLedgers((current) => keepFetched(ledgersRes.data.items, current));
         setProducts((current) => keepFetched(productsRes.data.items, current));
         setAllInvoices(invoicesRes);
-
-        // Keep the ledger the user already picked; only default to the first one.
-        const firstLedger = ledgersRes.data.items[0];
-        if (!hadDeepLink.current && firstLedger) {
-          setSelectedLedgerId((current) => current || String(firstLedger.id));
-        }
       } catch (err) {
         if (!cancelled) {
           setError(getApiErrorMessage(err, 'Unable to load credit note workspace data'));
@@ -1256,15 +1249,25 @@ export default function CreditNotesPage() {
                       <p className="eyebrow">Step 1</p>
                       <h3 className="nav-panel__title" style={{ fontSize: '1rem' }}>Pick the invoices</h3>
                     </div>
-                    <span style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>
-                      {direction === 'inward'
-                        ? `${filteredInvoices.length} purchase ${filteredInvoices.length === 1 ? 'bill' : 'bills'} from this supplier`
-                        : `${filteredInvoices.length} ${filteredInvoices.length === 1 ? 'invoice' : 'invoices'} for this customer`}
-                    </span>
+                    {selectedLedgerId ? (
+                      <span style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>
+                        {direction === 'inward'
+                          ? `${filteredInvoices.length} purchase ${filteredInvoices.length === 1 ? 'bill' : 'bills'} from this supplier`
+                          : `${filteredInvoices.length} ${filteredInvoices.length === 1 ? 'invoice' : 'invoices'} for this customer`}
+                      </span>
+                    ) : null}
                   </div>
 
                   {filteredInvoices.length === 0 ? (
-                    <EmptyState message={direction === 'inward' ? 'This supplier has no bills to credit yet.' : 'This customer has no invoices to credit yet.'} />
+                    <EmptyState message={
+                      !selectedLedgerId
+                        ? direction === 'inward'
+                          ? 'Pick the supplier above to see their purchase bills.'
+                          : 'Pick the customer above to see their invoices.'
+                        : direction === 'inward'
+                          ? 'This supplier has no bills to credit yet.'
+                          : 'This customer has no invoices to credit yet.'
+                    } />
                   ) : null}
 
                   <div className="stack" style={{ gap: '10px' }}>
