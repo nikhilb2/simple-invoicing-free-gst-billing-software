@@ -12255,7 +12255,7 @@ a.ledger-chip:focus-visible {
   overflow-wrap: anywhere;
 }
 
-.repeat-notice--error .link-button { justify-self: start; }
+.repeat-notice .link-button { justify-self: start; }
 
 .composer-repeat-link { align-self: start; justify-self: start; }
 
