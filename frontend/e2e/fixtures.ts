@@ -343,6 +343,37 @@ export async function financialYearLabels(page: Page): Promise<string[]> {
 }
 
 /**
+ * Helper: make sure a financial year exists, without activating it.
+ * Seeds it through the API, not the New FY box: the box only adds a year
+ * right next to the existing ones (#1689), and the years these tests set up
+ * are far in the future on purpose. Returns true when it created the year.
+ * Callers that show the FY switcher must reload after a create.
+ */
+export async function ensureFY(page: Page, startYear: number, label: string): Promise<boolean> {
+  if ((await financialYearLabels(page)).includes(label)) return false;
+  await page.evaluate(
+    async ({ startYear: year, label: yearLabel }) => {
+      const token = localStorage.getItem('token');
+      const response = await fetch('/api/financial-years/', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          label: yearLabel,
+          start_date: `${year}-04-01`,
+          end_date: `${year + 1}-03-31`,
+        }),
+      });
+      if (!response.ok) throw new Error(`/financial-years/ -> ${response.status}`);
+    },
+    { startYear, label },
+  );
+  return true;
+}
+
+/**
  * Helper: make sure a financial year exists and make it the active one,
  * through the sidebar switcher. Creates the year through the API if it is
  * missing, then waits for its option to load before clicking it. The
@@ -355,41 +386,15 @@ export async function financialYearLabels(page: Page): Promise<string[]> {
  * year then stayed inactive and the next page showed the old year's data.
  */
 export async function ensureAndActivateFY(page: Page, startYear: number, label: string) {
-  const exists = (await financialYearLabels(page)).includes(label);
+  const created = await ensureFY(page, startYear, label);
   const fyButton = page.getByTestId('fy-switcher');
   const listbox = page.locator('[role="listbox"]');
+  if (created) {
+    // Reload so the switcher fetches its list again with the new year in it.
+    await page.reload();
+  }
   await fyButton.click();
   await expect(listbox).toBeVisible({ timeout: 5_000 });
-
-  if (!exists) {
-    // Seed through the API, not the New FY box: the box only adds a year
-    // right next to the existing ones (#1689), and the years these tests
-    // set up are far in the future on purpose.
-    await page.evaluate(
-      async ({ startYear: year, label: yearLabel }) => {
-        const token = localStorage.getItem('token');
-        const response = await fetch('/api/financial-years/', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          },
-          body: JSON.stringify({
-            label: yearLabel,
-            start_date: `${year}-04-01`,
-            end_date: `${year + 1}-03-31`,
-          }),
-        });
-        if (!response.ok) throw new Error(`/financial-years/ -> ${response.status}`);
-      },
-      { startYear, label },
-    );
-    // Reload so the switcher fetches its list again with the new year in it,
-    // then reopen the dropdown.
-    await page.reload();
-    await fyButton.click();
-    await expect(listbox).toBeVisible({ timeout: 5_000 });
-  }
 
   // Waits for the list to load: the option is there once the switcher has fetched it.
   const option = listbox.locator(`button:has-text("${label}")`).first();

@@ -92,10 +92,18 @@ test.describe('Legacy settings paths', () => {
   }
 
   test('a legacy path keeps its query string', async ({ authedPage: page }) => {
-    // ?setup=required is what CompanyRequired appends when it bounces a user
-    // to the company form; losing it in the redirect would lose the reason.
-    await page.goto('/company?setup=required');
-    await expect(page).toHaveURL('/settings/company?setup=required');
+    // Links pasted into chats carry their query and hash; the redirect must keep both.
+    await page.goto('/company?from=bookmark#gstin');
+    await expect(page).toHaveURL('/settings/company?from=bookmark#gstin');
     await expect(page.locator('h1')).toContainText('Billing identity');
+  });
+
+  test('?setup=required on a legacy path sends a user with a saved business to the composer', async ({ authedPage: page }) => {
+    // CompanyRequired appends ?setup=required when it bounces a user with no
+    // company. The redirect keeps it, and a user who already saved a business
+    // goes on to the composer instead of the form (#1733).
+    await page.goto('/company?setup=required');
+    await expect(page).toHaveURL('/invoices');
+    await expect(page.locator('h1')).toContainText('Invoice composer');
   });
 });

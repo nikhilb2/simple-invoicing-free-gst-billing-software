@@ -1,4 +1,4 @@
-import { test, expect, uniqueGstin, expectSuccess, clickNavLink, ensureAndActivateFY } from './fixtures';
+import { test, expect, uniqueGstin, expectSuccess, clickNavLink, ensureAndActivateFY, ensureFY } from './fixtures';
 
 /**
  * Financial year used for all warning tests.
@@ -7,7 +7,13 @@ import { test, expect, uniqueGstin, expectSuccess, clickNavLink, ensureAndActiva
 const TEST_FY_START_YEAR = 2031;
 const TEST_FY_LABEL = '2031-32';
 const DATE_INSIDE_FY = '2031-08-15';         // within 2031-04-01 … 2032-03-31
-const DATE_OUTSIDE_FY_BEFORE = '2031-01-01'; // before FY start
+const DATE_OUTSIDE_FY_BEFORE = '2031-01-01'; // before FY start, in FY 2030-31
+// The FY that DATE_OUTSIDE_FY_BEFORE falls in. It must exist for the
+// "outside the active financial year" warning; when it is missing the date
+// gets the "isn't set up yet" text instead (#1709). It used to exist only
+// because other specs happened to create it first.
+const BEFORE_FY_START_YEAR = 2030;
+const BEFORE_FY_LABEL = '2030-31';
 const DATE_OUTSIDE_FY_AFTER = '2032-06-01';  // after FY end (FY 2032-33: may or may not exist)
 // A year no spec ever sets up, so the date falls in no financial year at all.
 const DATE_IN_NO_FY = '2045-06-01';
@@ -18,10 +24,12 @@ const NO_FY_LABEL = '2045-46';
 const AFTER_FY_WARNING = /outside the active financial year|isn't started yet/;
 
 /**
- * Ensure the test FY exists and is the active FY.
- * Creates it if missing, then clicks it in the nav switcher to activate it.
+ * Ensure the test FY exists and is the active FY, and that the FY before it
+ * exists too. Creates them if missing, then clicks it in the nav switcher to activate it.
  */
 async function activateTestFY(page: import('@playwright/test').Page) {
+  // Reload after a create so the app's list of years has it.
+  if (await ensureFY(page, BEFORE_FY_START_YEAR, BEFORE_FY_LABEL)) await page.reload();
   await ensureAndActivateFY(page, TEST_FY_START_YEAR, TEST_FY_LABEL);
 }
 
