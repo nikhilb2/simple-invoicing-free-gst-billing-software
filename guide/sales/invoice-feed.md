@@ -31,7 +31,7 @@ By default, you only see **active invoices in the active financial year**. If yo
 | Icon | Action |
 |---|---|
 | Eye | [Preview, send and print](./sending) |
-| Document | Create credit note. This opens the page, but you need to choose the ledger and invoice yourself. |
+| Document | Create credit note. Opens the new note with this bill already picked. |
 | Pencil | [Edit](./invoices#edit-pencil) |
 | Copy | [Duplicate](./invoices#duplicate) |
 | Bin | [Cancel](./invoices#cancel-bin) |
