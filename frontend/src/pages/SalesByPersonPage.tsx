@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { Download, FileSpreadsheet, Link2, Mail, Share2 } from 'lucide-react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import api, { getApiErrorMessage } from '../api/client';
-import type { CompanyProfile } from '../types/api';
+import { companySetupQuery } from '../lib/companySetupQuery';
+import { getApiErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useFY } from '../context/FYContext';
 import ScopeBar, { Metric } from '../components/ScopeBar';
@@ -446,11 +446,7 @@ export default function SalesByPersonPage() {
   const canShare = canShareReports(companyRole ?? userRole);
 
   // The sidebar's key: one request, and a Settings change shows here too.
-  const companyQuery = useQuery({
-    queryKey: ['company-setup-required'],
-    queryFn: async () => (await api.get<CompanyProfile>('/company/')).data,
-    retry: false,
-  });
+  const companyQuery = useQuery(companySetupQuery);
   const enabled = (companyQuery.data as SalesPersonsSetting | undefined)?.enable_sales_persons === true;
 
   const personsQuery = useQuery({

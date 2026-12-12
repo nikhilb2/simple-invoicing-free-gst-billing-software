@@ -1,6 +1,7 @@
 import { useEffect, useRef, type FormEvent, type Ref } from 'react';
 import BillHeaderPreview from './BillHeaderPreview';
 import GstinInput from './GstinInput';
+import CompanyProfileLoading from './CompanyProfileLoading';
 import { busyClass } from '../utils/saveFeedback';
 import { keepInViewScroll, visibleViewportBottom } from '../utils/keepInView';
 
@@ -10,6 +11,9 @@ export const SETUP_GSTIN_HINT = '15 characters, e.g. 27ABCDE1234F1Z0. Leave it b
 type Props = {
   /** True until the profile request answers: the hero shows, the card waits. */
   loading?: boolean;
+  /** The profile request failed or ran past 10 s: Try again in place of the loading text (#1733). */
+  loadFailed?: boolean;
+  onRetryLoad?: () => void;
   name: string;
   onNameChange: (name: string) => void;
   /** "Enter your business name." after an empty Start billing. */
@@ -40,6 +44,8 @@ type Props = {
  */
 export default function FirstBusinessSetup({
   loading = false,
+  loadFailed = false,
+  onRetryLoad = () => undefined,
   name,
   onNameChange,
   nameError,
@@ -102,7 +108,7 @@ export default function FirstBusinessSetup({
       </section>
 
       {loading ? (
-        <div className="empty-state">Loading company profile...</div>
+        <CompanyProfileLoading failed={loadFailed} onRetry={onRetryLoad} />
       ) : (
         <article className="panel company-setup">
           {/* noValidate: the empty name is answered under the field, not by a browser bubble. */}

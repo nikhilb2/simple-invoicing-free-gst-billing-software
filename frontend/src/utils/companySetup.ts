@@ -23,29 +23,87 @@ export function companyFormCurrency(currency: string | null | undefined): string
 }
 
 export function isCompanyConfigured(company: CompanyProfile | null | undefined): boolean {
-  return Boolean(company?.name?.trim());
+  // A typeof check rather than `.trim` alone: a proxy's HTML page or another
+  // non-profile answer must not count as a business, or crash.
+  return typeof company?.name === 'string' && Boolean(company.name.trim());
+}
+
+/** The server's "this user has no company yet" (shared hosting): 409 with code company_required. */
+export function isCompanyRequiredError(error: unknown): boolean {
+  return (
+    axios.isAxiosError(error) &&
+    error.response?.status === 409 &&
+    error.response.data?.detail?.code === 'company_required'
+  );
+}
+
+function isSessionEndedError(error: unknown): boolean {
+  return axios.isAxiosError(error) && error.response?.status === 401;
+}
+
+/** How long "Loading company profile..." may show before it offers Try again (#1733). */
+export const COMPANY_LOAD_TIMEOUT_MS = 10_000;
+
+/**
+ * What the company check says, for the route guards and the setup page (#1733).
+ *
+ * - `has-company`: the query holds a named profile. Checked first: React Query
+ *   keeps the last good answer when a refetch fails, so a later 409, network
+ *   error or timeout never sends someone who already has a business to setup.
+ * - `signed-out`: a 401. client.ts is already sending them to sign in (#1098).
+ * - `loading`: no answer yet (also while the browser reports offline and the
+ *   query is paused), for up to COMPANY_LOAD_TIMEOUT_MS.
+ * - `no-company`: the first answer says there is none: a 409 company_required,
+ *   or a profile with no name.
+ * - `load-failed`: no answer after the time limit, any other failure, or an
+ *   answer that is not a profile at all.
+ */
+export type CompanyCheck = 'has-company' | 'signed-out' | 'loading' | 'no-company' | 'load-failed';
+
+export function companyCheck({
+  data,
+  error,
+  pending,
+  timedOut = false,
+}: {
+  data: unknown;
+  error: unknown;
+  /** No answer yet: React Query's `isPending` (not `isLoading`, which is false while paused offline). */
+  pending: boolean;
+  timedOut?: boolean;
+}): CompanyCheck {
+  if (isCompanyConfigured(data as CompanyProfile | undefined)) return 'has-company';
+  if (isSessionEndedError(error)) return 'signed-out';
+  if (pending) return timedOut ? 'load-failed' : 'loading';
+  if (isCompanyRequiredError(error)) return 'no-company';
+  if (error) return 'load-failed';
+  if (data === undefined) return timedOut ? 'load-failed' : 'loading';
+  if (data === null || typeof data !== 'object') return 'load-failed';
+  return 'no-company';
 }
 
 /**
  * Whether the signed-in user still has to create a company. Mirrors the route
- * guard: a 409 company_required, or a profile with no name. While loading, or
- * on any other failure, the user is not treated as blocked.
+ * guard: a 409 company_required, or a profile with no name, and never once a
+ * named profile has loaded. While loading, or on any other failure, the user is
+ * not treated as blocked.
  */
 export function isCompanySetupRequired(
   data: CompanyProfile | null | undefined,
   error: unknown,
   isLoading = false,
 ): boolean {
-  if (isLoading) return false;
-  if (
-    axios.isAxiosError(error) &&
-    error.response?.status === 409 &&
-    error.response.data?.detail?.code === 'company_required'
-  ) {
-    return true;
-  }
-  if (error) return false;
-  return !isCompanyConfigured(data);
+  return companyCheck({ data, error, pending: isLoading }) === 'no-company';
+}
+
+/**
+ * Someone who already has a business opened the setup page (an old link, the
+ * back button): they go to the composer instead (#1733). Only when the first
+ * answer of this visit says so; once the page has shown the setup form, saving
+ * it moves on by itself.
+ */
+export function leavesSetupPage(setupRequestedByUrl: boolean, check: CompanyCheck, shownSetup: boolean): boolean {
+  return setupRequestedByUrl && check === 'has-company' && !shownSetup;
 }
 
 /**
