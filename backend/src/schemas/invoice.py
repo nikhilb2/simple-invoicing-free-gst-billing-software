@@ -1,5 +1,6 @@
 from datetime import date, datetime
 from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
+from pydantic.json_schema import SkipJsonSchema
 from typing import List, Literal, Optional
 from src.schemas.ledger import LedgerOut
 from src.schemas.ledger_address import ShippingAddressInline
@@ -124,6 +125,10 @@ class InvoiceCreate(BaseModel):
     # is made from; the repeat moves from that bill to this one.
     repeat: InvoiceRepeatIn | None = None
     repeat_from_invoice_id: int | None = None
+    # Create only, analytics only: the bill the composer's Duplicate copied. Never
+    # stored; it only lets `invoice_created` say source "duplicate" and
+    # `invoice_duplicated` carry the source id.
+    duplicated_from_invoice_id: SkipJsonSchema[int | None] = None
     # Who made the sale (#1456), sales bills only. On an edit, left out keeps the
     # stored sales person and null clears it.
     sales_person_id: int | None = None

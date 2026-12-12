@@ -174,6 +174,31 @@ def build_invoice_out(
     return result
 
 
+def invoice_created_source(db: Session, payload: InvoiceCreate, company_id: int) -> tuple[str, int | None]:
+    """How a bill saved from the composer was started: (source, duplicated-from id).
+
+    "repeat" for a monthly-repeat bill, "duplicate" for the composer's Duplicate
+    (only when the source bill is one of this company's), else "new".
+    """
+    if payload.repeat_from_invoice_id is not None:
+        return "repeat", None
+    source_id = payload.duplicated_from_invoice_id
+    if source_id is not None and db.query(Invoice.id).filter(
+        Invoice.id == source_id, Invoice.company_id == company_id
+    ).first():
+        return "duplicate", source_id
+    return "new", None
+
+
+def track_invoice_duplicated(current_user: User, invoice: Invoice, source_invoice_id: int) -> None:
+    """Ids only: no customer, amount or other bill details."""
+    track(
+        "invoice_duplicated",
+        distinct_id_for(current_user),
+        {"source_invoice_id": source_invoice_id, "invoice_id": invoice.id},
+    )
+
+
 def track_invoice_created(
     current_user: User,
     invoice: Invoice,
@@ -221,6 +246,7 @@ def create_invoice(
             active_fy=active_fy,
         )
         invoice_repeat.apply_repeat_on_create(db, invoice, payload, active_company.id, repeat_source)
+        source, duplicated_from = invoice_created_source(db, payload, active_company.id)
         db.commit()
         db.refresh(invoice)
         result = build_invoice_out(db, invoice, active_company, warnings)
@@ -236,7 +262,9 @@ def create_invoice(
     # it: the handler turns any stray exception into a 500, and an invoice that
     # is committed and returned must not be reported as a failure because the
     # analytics host was unreachable.
-    track_invoice_created(current_user, invoice, payload, warnings)
+    track_invoice_created(current_user, invoice, payload, warnings, source=source)
+    if duplicated_from is not None:
+        track_invoice_duplicated(current_user, invoice, duplicated_from)
     return result
 
 
@@ -1486,4 +1514,5 @@ def duplicate_invoice(
         raise HTTPException(status_code=500, detail="Failed to duplicate invoice")
 
     track_invoice_created(current_user, new_invoice, payload, warnings, source="duplicate")
+    track_invoice_duplicated(current_user, new_invoice, invoice_id)
     return result

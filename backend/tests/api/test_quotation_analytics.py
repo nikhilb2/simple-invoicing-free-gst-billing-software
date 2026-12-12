@@ -117,7 +117,7 @@ def test_converted_notices_a_rate_change(setup, events):
     assert converted["was_expired"] is False
 
 
-def test_an_ordinary_invoice_has_no_source(setup, events):
+def test_an_ordinary_invoice_is_source_new(setup, events):
     client, ledger, product = setup
     ok(client.post("/api/invoices/", json={
         "ledger_id": ledger["id"],
@@ -125,7 +125,7 @@ def test_an_ordinary_invoice_has_no_source(setup, events):
         "items": [{"product_id": product["id"], "quantity": 1}],
     }))
     (created,) = _find(events, "invoice_created")
-    assert "source" not in created
+    assert created["source"] == "new"
 
 
 def test_a_failed_conversion_reports_nothing(setup, events):
