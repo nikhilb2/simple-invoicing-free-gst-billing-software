@@ -144,6 +144,16 @@ function dayNumber(date: Date): number {
 }
 
 /** "today, 10:42 am", "yesterday, 6:10 pm", "9 Dec, 6:10 pm": the browser's local time. */
+/**
+ * Whether the "We kept your unfinished bill" notice stays up. It goes as soon as
+ * anything in the form changes, the Bill type included: on a quotation or any
+ * other type the kept sales bill doesn't apply, and the notice's "tap Create
+ * invoice" would sit under a "Create quotation" button (#870, Naina's must).
+ */
+export function keptNoticeStays(noticeSnapshot: string, currentSnapshot: string, draftEligible: boolean): boolean {
+  return draftEligible && noticeSnapshot === currentSnapshot;
+}
+
 export function keptDraftWhen(savedAt: number, now: number): string {
   const saved = new Date(savedAt);
   const apart = dayNumber(new Date(now)) - dayNumber(saved);
