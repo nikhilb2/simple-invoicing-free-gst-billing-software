@@ -66,19 +66,34 @@ export function clearFormDraft(key: string | null, storage: DraftStorage | null)
   }
 }
 
-/** Every kept draft, whoever's it is: a shared computer keeps nothing after Logout. */
-export function clearAllFormDrafts(storage: ListableStorage | null): void {
+function clearFormDraftsWhere(storage: ListableStorage | null, drop: (key: string) => boolean): void {
   if (!storage) return;
   try {
     const keys: string[] = [];
     for (let i = 0; i < storage.length; i += 1) {
       const key = storage.key(i);
-      if (key && key.startsWith(FORM_DRAFT_PREFIX)) keys.push(key);
+      if (key && key.startsWith(FORM_DRAFT_PREFIX) && drop(key)) keys.push(key);
     }
     keys.forEach((key) => storage.removeItem(key));
   } catch {
     /* Nothing to clear. */
   }
+}
+
+/** Every kept draft, whoever's it is: a shared computer keeps nothing after Logout. */
+export function clearAllFormDrafts(storage: ListableStorage | null): void {
+  clearFormDraftsWhere(storage, () => true);
+}
+
+/**
+ * Every kept draft that isn't this user's. A session the server ended keeps its
+ * drafts for when the same person signs in again; whoever signs in next on the
+ * browser, if it's someone else, makes them go.
+ */
+export function clearOtherUsersFormDrafts(storage: ListableStorage | null, userId: number | string | null): void {
+  if (userId === null || userId === undefined || userId === '') return;
+  const own = `${FORM_DRAFT_PREFIX}${userId}:`;
+  clearFormDraftsWhere(storage, (key) => !key.startsWith(own));
 }
 
 export function localDraftStorage(): ListableStorage | null {
