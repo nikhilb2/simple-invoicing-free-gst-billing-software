@@ -6,10 +6,12 @@ import { useAuthStore } from './store/useAuthStore';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { FYProvider } from './context/FYContext';
 import { ShortcutsProvider } from './context/ShortcutsContext';
-import axios from 'axios';
-import api, { setSessionEndedHandler } from './api/client';
-import type { CompanyProfile } from './types/api';
-import { COMPANY_SETUP_PATH, isCompanyConfigured, isCompanySetupRequired, setupRouteAction, type SetupRouteMode } from './utils/companySetup';
+import { setSessionEndedHandler } from './api/client';
+import { COMPANY_SETUP_PATH, companyCheck, leavesSetupPage, setupRouteAction, type SetupRouteMode } from './utils/companySetup';
+import { companySetupQuery } from './lib/companySetupQuery';
+import { useLoadTimeout } from './hooks/useLoadTimeout';
+import CompanyProfileLoading from './components/CompanyProfileLoading';
+import { INVOICE_PATH } from './features/firstInvoiceTour/tourSteps';
 import { hasSignedInBefore, sanitizeNextPath, signedOutLandingPath } from './utils/nextPath';
 import { useAuthConfig } from './hooks/useAuthConfig';
 import LoginPage from './pages/LoginPage';
@@ -148,56 +150,48 @@ function AdminOnly({ platform = false, manager = false, children }: { platform?:
   return children;
 }
 
-function isCompanyRequiredError(error: unknown): boolean {
-  return (
-    axios.isAxiosError(error) &&
-    error.response?.status === 409 &&
-    error.response.data?.detail?.code === 'company_required'
-  );
-}
-
 /** The active company, or the 409 that says there is none. Shared with the sidebar and the Get-started card. */
 function useCompanySetupQuery() {
-  return useQuery({
-    queryKey: ['company-setup-required'],
-    queryFn: async () => {
-      const response = await api.get<CompanyProfile>('/company/');
-      return response.data;
-    },
-    retry: false,
+  return useQuery(companySetupQuery);
+}
+
+/**
+ * The company check of a route guard (#1733): what the query says, with the
+ * 10-second limit on "Loading company profile..." and the Try again behind it.
+ */
+function useCompanyCheck() {
+  const companyQuery = useCompanySetupQuery();
+  const [timedOut, restartTimeout] = useLoadTimeout(companyQuery.isPending);
+  const check = companyCheck({
+    data: companyQuery.data,
+    error: companyQuery.error,
+    pending: companyQuery.isPending,
+    timedOut,
   });
+  const retry = () => {
+    restartTimeout();
+    void companyQuery.refetch();
+  };
+  return { check, retry };
 }
 
 function CompanyRequired({ children }: { children: React.ReactNode }) {
-  const companyQuery = useCompanySetupQuery();
+  const { check, retry } = useCompanyCheck();
 
-  if (companyQuery.isLoading) {
-    return <div className="empty-state">Loading company profile...</div>;
-  }
+  // A named profile, even when a later refetch failed: the user stays where they
+  // are, with any open sheet and half-typed bill (#1733).
+  if (check === 'has-company') return children;
 
   // A 401 means the session ended: client.ts has already cleared it and is
   // sending the visitor to sign in. Neither the company-setup redirect nor
   // "Loading..." belongs here, and a 401 must not be mistaken for "no company".
-  if (axios.isAxiosError(companyQuery.error) && companyQuery.error.response?.status === 401) {
-    return null;
-  }
+  if (check === 'signed-out') return null;
 
-  // A 409 company_required is the server saying this user has no company yet
-  // (shared hosting never auto-creates one). Any other failure still lets the
-  // user through, as before.
-  if (isCompanyRequiredError(companyQuery.error)) {
-    return <Navigate to="/settings/company?setup=required" replace />;
-  }
+  // A 409 company_required (or an unnamed profile) as the first answer: this
+  // user has no company yet (shared hosting never auto-creates one).
+  if (check === 'no-company') return <Navigate to={COMPANY_SETUP_PATH} replace />;
 
-  if (companyQuery.error) {
-    return children;
-  }
-
-  if (!isCompanyConfigured(companyQuery.data)) {
-    return <Navigate to="/settings/company?setup=required" replace />;
-  }
-
-  return children;
+  return <CompanyProfileLoading failed={check === 'load-failed'} onRetry={retry} />;
 }
 
 /**
@@ -208,16 +202,23 @@ function CompanyRequired({ children }: { children: React.ReactNode }) {
  * wandered off into Security, themes and the Company card that led back here.
  */
 function CompanySetupAware({ mode, children }: { mode: SetupRouteMode; children: React.ReactNode }) {
-  const companyQuery = useCompanySetupQuery();
-  const setupRequired = isCompanySetupRequired(companyQuery.data, companyQuery.error, companyQuery.isLoading);
+  const { check, retry } = useCompanyCheck();
+  const [searchParams] = useSearchParams();
+  const setupRequired = check === 'no-company';
   // Once in the setup frame, stay in it until the route changes. Saving the first
   // company refreshes this query a moment before the page moves on to the
   // composer, and swapping to the full app in between would flash the sidebar.
   const [framed, setFramed] = useState(false);
   if (setupRequired && !framed) setFramed(true);
 
-  if (companyQuery.isLoading) {
-    return <div className="empty-state">Loading company profile...</div>;
+  if (check === 'loading' || check === 'load-failed') {
+    return <CompanyProfileLoading failed={check === 'load-failed'} onRetry={retry} />;
+  }
+  if (check === 'signed-out') return null;
+
+  // ?setup=required for someone who already has a business: the composer, not the form.
+  if (mode === 'frame' && leavesSetupPage(searchParams.get('setup') === 'required', check, framed)) {
+    return <Navigate to={INVOICE_PATH} replace />;
   }
 
   const action = setupRouteAction(mode, setupRequired || framed);

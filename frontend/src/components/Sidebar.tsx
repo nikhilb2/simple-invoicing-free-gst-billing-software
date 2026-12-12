@@ -3,8 +3,6 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronsLeft, ChevronRight, LogOut } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
-import api from '../api/client';
-import type { CompanyProfile } from '../types/api';
 import { COMPANY_SETUP_PATH, isCompanySetupRequired } from '../utils/companySetup';
 import BrandMark from './BrandMark';
 import SidebarFYSwitcher from './SidebarFYSwitcher';
@@ -12,6 +10,7 @@ import { SETTINGS_ENTRY, sectionHeaderTarget, sectionIdForPath, visiblePrimaryNa
 import { useAuth } from '../context/AuthContext';
 import { useSidebarStore } from '../store/useSidebarStore';
 import type { SalesPersonsSetting } from '../features/salesPersons/report';
+import { companySetupQuery } from '../lib/companySetupQuery';
 
 interface SidebarProps {
   isOpen?: boolean;
@@ -35,11 +34,7 @@ export default function Sidebar({ isOpen = false, onClose, onOpen }: SidebarProp
 
   // Same key as the route guard, so saving the company (which invalidates it)
   // flips this back without a reload.
-  const companyQuery = useQuery({
-    queryKey: ['company-setup-required'],
-    queryFn: async () => (await api.get<CompanyProfile>('/company/')).data,
-    retry: false,
-  });
+  const companyQuery = useQuery(companySetupQuery);
   const setupRequired = isCompanySetupRequired(companyQuery.data, companyQuery.error, companyQuery.isLoading);
   const entries = visiblePrimaryNav(
     isAdmin,

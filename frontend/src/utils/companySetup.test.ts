@@ -1,6 +1,6 @@
 import { describe, expect, it, test } from 'vitest';
 import type { CompanyProfile } from '../types/api';
-import { clearSetupDraft, COMPANY_GSTIN_PATH, companyFocusField, companyFormCurrency, hasCompanyAddress, isCompanyConfigured, missingCompanyFields, isCompanyFormDirty, isCompanySetupRequired, pickSetupNamePrefill, readSetupDraft, setupRouteAction, writeSetupDraft } from './companySetup';
+import { clearSetupDraft, COMPANY_GSTIN_PATH, companyCheck, companyFocusField, companyFormCurrency, hasCompanyAddress, isCompanyConfigured, missingCompanyFields, isCompanyFormDirty, isCompanySetupRequired, leavesSetupPage, pickSetupNamePrefill, readSetupDraft, setupRouteAction, writeSetupDraft } from './companySetup';
 
 describe('company form currency', () => {
   test.each([null, undefined, ''])('defaults a missing currency (%s) to INR', (currency) => {
@@ -30,6 +30,69 @@ describe('isCompanySetupRequired', () => {
   test('does not block while loading or on unrelated failures', () => {
     expect(isCompanySetupRequired(undefined, null, true)).toBe(false);
     expect(isCompanySetupRequired(undefined, new Error('network'))).toBe(false);
+  });
+});
+
+describe('companyCheck (#1733)', () => {
+  const axiosError = (status: number, detail: unknown = 'x') =>
+    Object.assign(new Error('x'), { isAxiosError: true, response: { status, data: { detail } } });
+  const conflict = axiosError(409, { code: 'company_required' });
+  const network = Object.assign(new Error('Network Error'), { isAxiosError: true });
+  const named = { name: 'Sharma General Store' } as CompanyProfile;
+
+  test.each([
+    ['a 409', conflict],
+    ['a 500', axiosError(500)],
+    ['a network error', network],
+    ['a 401', axiosError(401)],
+  ])('keeps a named profile after a refetch fails with %s', (_label, error) => {
+    expect(companyCheck({ data: named, error, pending: false })).toBe('has-company');
+  });
+
+  test('sends to setup only when the first answer says there is no company', () => {
+    expect(companyCheck({ data: undefined, error: conflict, pending: false })).toBe('no-company');
+    expect(companyCheck({ data: { name: '  ' }, error: null, pending: false })).toBe('no-company');
+  });
+
+  test('a 401 with nothing loaded is the session ending, not "no company" (#1098)', () => {
+    expect(companyCheck({ data: undefined, error: axiosError(401), pending: false })).toBe('signed-out');
+  });
+
+  test('a 409 with another code is a failed load, not setup', () => {
+    expect(companyCheck({ data: undefined, error: axiosError(409, { code: 'other' }), pending: false })).toBe('load-failed');
+  });
+
+  test('loading for up to the time limit, then Try again', () => {
+    expect(companyCheck({ data: undefined, error: null, pending: true })).toBe('loading');
+    expect(companyCheck({ data: undefined, error: null, pending: true, timedOut: true })).toBe('load-failed');
+  });
+
+  test('any other failure of the first load offers Try again', () => {
+    expect(companyCheck({ data: undefined, error: axiosError(500), pending: false })).toBe('load-failed');
+    expect(companyCheck({ data: undefined, error: network, pending: false })).toBe('load-failed');
+  });
+
+  test('an answer that is not a profile is a failure, never "no company"', () => {
+    expect(companyCheck({ data: '<!doctype html><html></html>', error: null, pending: false })).toBe('load-failed');
+    expect(companyCheck({ data: null, error: null, pending: false })).toBe('load-failed');
+  });
+
+  test('no answer and no error yet (a paused query) is still loading', () => {
+    expect(companyCheck({ data: undefined, error: null, pending: false })).toBe('loading');
+  });
+});
+
+describe('leavesSetupPage (#1733)', () => {
+  test('a named company on ?setup=required goes to the composer', () => {
+    expect(leavesSetupPage(true, 'has-company', false)).toBe(true);
+  });
+  test('not once this visit has shown the setup form: saving it moves on by itself', () => {
+    expect(leavesSetupPage(true, 'has-company', true)).toBe(false);
+  });
+  test('not without ?setup=required, and not without a company', () => {
+    expect(leavesSetupPage(false, 'has-company', false)).toBe(false);
+    expect(leavesSetupPage(true, 'no-company', false)).toBe(false);
+    expect(leavesSetupPage(true, 'loading', false)).toBe(false);
   });
 });
 

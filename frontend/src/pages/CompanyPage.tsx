@@ -31,6 +31,8 @@ import InvoiceDesignPreview from '../components/InvoiceDesignPreview';
 import { invoiceDesignFromProfile, invoiceDesignSaveBody, isInvoiceDesignDirty } from '../utils/invoiceDesign';
 import InvoiceTextStylesSection from '../components/InvoiceTextStylesSection';
 import { adoptCompanyId } from '../lib/pageCompany';
+import { useLoadTimeout } from '../hooks/useLoadTimeout';
+import CompanyProfileLoading from '../components/CompanyProfileLoading';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -875,6 +877,11 @@ export default function CompanyPage() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [initialSetupRequired, setInitialSetupRequired] = useState<boolean | null>(null);
+  // The profile could not be loaded: "Loading company profile..." turns into Try again (#1733).
+  const [loadFailed, setLoadFailed] = useState(false);
+  const loadRequestRef = useRef(0);
+  const [loadTimedOut, restartLoadTimeout] = useLoadTimeout(loading && !loadFailed);
+  const showLoadFailed = loadFailed || (loading && loadTimedOut);
   // GSTIN / PAN / TAN messages from a failed save, shown under each input.
   const [identityErrors, setIdentityErrors] = useState<CompanyIdentityErrors>({});
   const [gstTouched, setGstTouched] = useState(false);
@@ -888,11 +895,27 @@ export default function CompanyPage() {
   const firstSetup = noCompany || initialSetupRequired === true;
 
   async function loadCompanyProfile(showLoading = true) {
+    const request = ++loadRequestRef.current;
+    // Only the newest request's answer counts: Try again leaves a hanging one behind.
+    const superseded = () => request !== loadRequestRef.current;
+    // A failed first load keeps `loading` (and every section behind it) and shows
+    // Try again instead of an empty form that a Save would write back (#1733).
+    let failedToLoad = false;
     try {
-      if (showLoading) setLoading(true);
+      if (showLoading) {
+        setLoading(true);
+        setLoadFailed(false);
+      }
       setError('');
       const response = await api.get<CompanyProfile>('/company/');
+      if (superseded()) return;
       const data = response.data;
+      if (!data || typeof data !== 'object') {
+        // Not a profile (a proxy's page served with 200): a failed load, not "no company".
+        failedToLoad = showLoading;
+        if (!showLoading) setError('Unable to load company profile');
+        return;
+      }
       setNoCompany(false);
       if (initialSetupRequired === null) {
         setInitialSetupRequired(!isCompanyConfigured(data));
@@ -939,6 +962,7 @@ export default function CompanyPage() {
         setLogoUrl(null);
       }
     } catch (err) {
+      if (superseded()) return;
       if (axios.isAxiosError(err) && err.response?.status === 409 && getApiErrorCode(err) === 'company_required') {
         setNoCompany(true);
         setCompanyId(0);
@@ -948,12 +972,23 @@ export default function CompanyPage() {
         if (initialSetupRequired === null) {
           setInitialSetupRequired(true);
         }
+      } else if (showLoading && !(axios.isAxiosError(err) && err.response?.status === 401)) {
+        // Any other failure of the first load: Try again, with no error text or status code.
+        failedToLoad = true;
       } else {
         setError(getApiErrorMessage(err, 'Unable to load company profile'));
       }
     } finally {
-      setLoading(false);
+      if (!superseded()) {
+        if (failedToLoad) setLoadFailed(true);
+        else setLoading(false);
+      }
     }
+  }
+
+  function retryLoadCompanyProfile() {
+    restartLoadTimeout();
+    void loadCompanyProfile();
   }
 
   async function saveInvoiceDesign() {
@@ -1277,6 +1312,8 @@ export default function CompanyPage() {
     return (
       <FirstBusinessSetup
         loading={loading}
+        loadFailed={showLoadFailed}
+        onRetryLoad={retryLoadCompanyProfile}
         name={form.name}
         onNameChange={(name) => {
           nameEditedRef.current = true;
@@ -1409,7 +1446,7 @@ export default function CompanyPage() {
               <h2 className="nav-panel__title">Invoice header details</h2>
             </div>
           </div>
-          {loading ? <div className="empty-state">Loading company profile...</div> : null}
+          {loading ? <CompanyProfileLoading failed={showLoadFailed} onRetry={retryLoadCompanyProfile} /> : null}
 
           {/* No example values as placeholders: grey "Simple Invoicing Pvt Ltd" and
               "12 MG Road" read as already filled in, and new users pressed Save on an

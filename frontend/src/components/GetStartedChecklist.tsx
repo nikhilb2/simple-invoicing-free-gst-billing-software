@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { companySetupQuery } from '../lib/companySetupQuery';
 import { Link, useNavigate } from 'react-router-dom';
 import { Check, X } from 'lucide-react';
 import api from '../api/client';
 import { canStartTour, INVOICE_PATH } from '../features/firstInvoiceTour/tourSteps';
 import { useAuthStore } from '../store/useAuthStore';
 import { useFirstInvoiceTourStore } from '../store/useFirstInvoiceTourStore';
-import type { CompanyAccount, CompanyProfile, DashboardMetrics, PaginatedLedgers } from '../types/api';
+import type { CompanyAccount, DashboardMetrics, PaginatedLedgers } from '../types/api';
 import { COMPANY_ADDRESS_PATH, hasCompanyAddress } from '../utils/companySetup';
 import {
   activeCompanyId,
@@ -123,11 +124,7 @@ export default function GetStartedChecklist({ metrics }: { metrics: DashboardMet
   const [companyId] = useState(activeCompanyId);
   const [dismissed, setDismissed] = useState(() => readGetStartedDismissed(companyId));
   const [facts, setFacts] = useState<GetStartedFacts | null>(null);
-  const companyQuery = useQuery({
-    queryKey: ['company-setup-required'],
-    queryFn: async () => (await api.get<CompanyProfile>('/company/')).data,
-    retry: false,
-  });
+  const companyQuery = useQuery(companySetupQuery);
   const run = shouldRunGetStarted(metrics, dismissed, companyQuery.isSuccess ? hasCompanyAddress(companyQuery.data) : null);
   const companyRole = useAuthStore((state) => state.companyRole);
   const startTour = useFirstInvoiceTourStore((state) => state.start);
