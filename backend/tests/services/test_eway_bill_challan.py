@@ -186,7 +186,9 @@ def test_missing_hsn_is_reported():
     challan = make_challan()
     challan.items[0].hsn_sac = None
     errors = validate_invoice(challan, challan.items, {5: Product(id=5, name="Widget", sku="W")})
-    assert errors and "missing HSN/SAC" in errors[0].message
+    assert [(e.field, e.message) for e in errors] == [
+        (f"item_{challan.items[0].id}_hsn", "Widget has no HSN code. Add it in Catalogue"),
+    ]
 
 
 def test_services_only_challan_says_challan():
