@@ -35,6 +35,12 @@ function orderQuantity(order: MarketplaceOrder): string {
   return `${order.items.length} lines`;
 }
 
+function postingFailed(order: MarketplaceOrder, manualPosting: boolean): boolean {
+  // Retryable errors keep the local state pending on the server.
+  return order.posting_state === 'failed'
+    || (manualPosting && order.posting_state === 'pending' && Boolean(order.posting_error));
+}
+
 export default function MarketplaceOrdersPage() {
   const queryClient = useQueryClient();
   const connectionQuery = useMarketplaceConnection();
@@ -63,6 +69,7 @@ export default function MarketplaceOrdersPage() {
   };
 
   const connected = connectionQuery.data?.status === 'connected';
+  const manualPosting = connectionQuery.data?.auto_post === false;
 
   const ordersQuery = useQuery({
     queryKey: marketplaceQueryKeys.orders(side, state, page, PAGE_SIZE),
@@ -76,7 +83,9 @@ export default function MarketplaceOrdersPage() {
   const acceptMutation = useMutation({
     mutationFn: (order: MarketplaceOrder) => acceptOrder(order.id),
     onSuccess: () => {
-      setSuccess('Order accepted. A sales invoice will be posted and your stock decremented.');
+      setSuccess(manualPosting
+        ? 'Order accepted. Press Post invoice on this order to create the sales invoice and take the stock out.'
+        : 'Order accepted. A sales invoice will be posted and your stock decremented.');
       void invalidate();
     },
     onError: (err) => setError(getApiErrorMessage(err, 'Unable to accept this order')),
@@ -103,18 +112,40 @@ export default function MarketplaceOrdersPage() {
     onError: (err) => setError(getApiErrorMessage(err, 'Unable to cancel this order')),
   });
 
-  const retryMutation = useMutation({
-    mutationFn: (order: MarketplaceOrder) => retryOrderPosting(order.id),
-    onSuccess: () => {
-      setSuccess('Posting queued for retry.');
-      void invalidate();
+  const postingMutation = useMutation({
+    mutationFn: ({ order }: { order: MarketplaceOrder; manual: boolean }) => retryOrderPosting(order.id),
+    onMutate: ({ manual }) => {
+      if (manual) {
+        setError('');
+        setSuccess('');
+      }
     },
-    onError: (err) => setError(getApiErrorMessage(err, 'Unable to retry posting')),
+    onSuccess: (posted, { order, manual }) => {
+      if (!manual) {
+        setSuccess('Posting queued for retry.');
+        return;
+      }
+      const document = order.side === 'sell' ? 'Invoice' : 'Purchase bill';
+      if (posted.posted_invoice_id !== null) {
+        const number = posted.posted_invoice_number ? ` ${posted.posted_invoice_number}` : '';
+        setSuccess(`${document}${number} posted.`);
+      } else {
+        const name = document.toLowerCase();
+        setError(posted.posting_error
+          ? `Unable to post the ${name}: ${posted.posting_error}`
+          : `Unable to post this ${name}`);
+      }
+    },
+    onError: (err, { order, manual }) => {
+      const name = order.side === 'sell' ? 'invoice' : 'purchase bill';
+      setError(manual ? `Unable to post this ${name}` : getApiErrorMessage(err, 'Unable to retry posting'));
+    },
+    onSettled: invalidate,
   });
 
   const orders = ordersQuery.data?.items ?? [];
   const totalPages = ordersQuery.data?.total_pages ?? 1;
-  const failedCount = orders.filter((order) => order.posting_state === 'failed').length;
+  const failedCount = orders.filter((order) => postingFailed(order, manualPosting)).length;
 
   return (
     <div className="marketplace-page stack">
@@ -205,10 +236,16 @@ export default function MarketplaceOrdersPage() {
                         </tr>
                       </thead>
                       <tbody>
-                        {orders.map((order) => (
-                          <tr
+                        {orders.map((order) => {
+                          const failed = postingFailed(order, manualPosting);
+                          // A buyer can post locally once the seller's invoice has arrived.
+                          const readyState = order.side === 'sell' ? 'accepted' : 'posted';
+                          const canPost = manualPosting && !failed && order.state === readyState
+                            && order.posting_state === 'pending' && order.posted_invoice_id === null;
+                          const posting = postingMutation.isPending && postingMutation.variables?.order.id === order.id;
+                          return <tr
                             key={order.id}
-                            className={order.posting_state === 'failed' ? 'marketplace-row--failed' : undefined}
+                            className={failed ? 'marketplace-row--failed' : undefined}
                           >
                             <td>
                               <button
@@ -231,10 +268,17 @@ export default function MarketplaceOrdersPage() {
                             <td>{formatMoney(order.remote_total_amount, order.currency_code)}</td>
                             <td>
                               <span className={`status-chip status-chip--${order.state}`}>{order.state}</span>
-                              {order.posting_state === 'failed' && (
+                              {failed && (
                                 <span className="status-chip status-chip--failed">
                                   <AlertTriangle size={13} />
                                   Posting failed
+                                </span>
+                              )}
+                              {canPost && (
+                                <span className="marketplace-note">
+                                  {order.side === 'sell'
+                                    ? 'Not posted yet: no invoice, stock unchanged'
+                                    : 'Not posted yet: no purchase bill, stock unchanged'}
                                 </span>
                               )}
                               {order.posting_error && (
@@ -278,11 +322,22 @@ export default function MarketplaceOrdersPage() {
                                     Cancel
                                   </button>
                                 )}
-                                {order.posting_state === 'failed' && (
+                                {canPost && (
+                                  <button
+                                    type="button"
+                                    className="button button--primary button--small marketplace-post-button"
+                                    disabled={postingMutation.isPending}
+                                    onClick={() => postingMutation.mutate({ order, manual: true })}
+                                  >
+                                    {posting ? 'Posting…' : order.side === 'sell' ? 'Post invoice' : 'Post purchase bill'}
+                                  </button>
+                                )}
+                                {failed && (
                                   <button
                                     type="button"
                                     className="button button--secondary button--small"
-                                    onClick={() => retryMutation.mutate(order)}
+                                    disabled={postingMutation.isPending}
+                                    onClick={() => postingMutation.mutate({ order, manual: manualPosting })}
                                   >
                                     <RotateCw size={14} />
                                     Retry posting
@@ -298,8 +353,8 @@ export default function MarketplaceOrdersPage() {
                                 )}
                               </div>
                             </td>
-                          </tr>
-                        ))}
+                          </tr>;
+                        })}
                       </tbody>
                     </table>
                   </div>
