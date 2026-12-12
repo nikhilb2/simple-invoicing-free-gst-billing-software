@@ -4,8 +4,9 @@ The published quantity is an advisory snapshot only — the seller's instance ho
 the real stock and the accept-time check is the actual reservation. This module
 just keeps the advisory number from drifting too far.
 """
-
 from __future__ import annotations
+from datetime import datetime, timezone
+
 
 import logging
 from datetime import datetime
@@ -155,7 +156,7 @@ def publish_listing(
     listing.remote_listing_id = response.get("listing_id")
     listing.status = response.get("status") or "active"
     listing.available_quantity_published = available_quantity
-    listing.last_published_at = datetime.utcnow()
+    listing.last_published_at = datetime.now(timezone.utc)
     listing.last_error = None
     db.commit()
     return listing
@@ -234,7 +235,7 @@ def update_listing(
         try:
             client.update_listing(listing.remote_listing_id, changes)
             listing.last_error = None
-            listing.last_published_at = datetime.utcnow()
+            listing.last_published_at = datetime.now(timezone.utc)
         except MarketplaceError as exc:
             listing.last_error = f"{exc.code}: {exc}"[:1000]
             db.commit()
@@ -380,7 +381,7 @@ def push_resync_to_marketplace(bind, company_id: int, pending: list[dict]) -> in
                 try:
                     client.update_listing(remote_id, changes)
                     listing.last_error = None
-                    listing.last_published_at = datetime.utcnow()
+                    listing.last_published_at = datetime.now(timezone.utc)
                     pushed += 1
                 except MarketplaceError as exc:
                     logger.warning(
@@ -454,7 +455,7 @@ def refresh_published_quantities(
             )
             continue
         listing.available_quantity_published = current
-        listing.last_published_at = datetime.utcnow()
+        listing.last_published_at = datetime.now(timezone.utc)
         refreshed += 1
     db.commit()
     return refreshed

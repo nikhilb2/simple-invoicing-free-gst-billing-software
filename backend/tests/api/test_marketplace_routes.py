@@ -435,7 +435,35 @@ class TestListingRoutes:
             == 200
         )
         assert fake.listings[body["remote_listing_id"]]["status"] == "withdrawn"
+    def test_timestamps_are_serialized_in_utc_with_z_suffix(
+        self, client, db_session, fake
+    ):
+        """Ensure last_published_at and last_sync_at serialize with a 'Z' UTC suffix."""
+        company = self._connected(client, db_session, "Acme", GST_A)
+        product = make_product(db_session, company.id)
 
+        # 1. 发布 listing 并检查 last_published_at
+        created = client.post(
+            "/api/marketplace/listings",
+            json={"product_id": product.id, "asking_price": 125.0},
+            headers=headers_for(company),
+        )
+        assert created.status_code == 201
+        listing_body = created.json()
+        assert listing_body["last_published_at"] is not None
+        assert listing_body["last_published_at"].endswith("Z")
+
+        # 2. 触发 sync 以生成 last_sync_at，随后查询 connection 并检查 last_sync_at
+        sync_resp = client.post("/api/marketplace/sync", headers=headers_for(company))
+        assert sync_resp.status_code == 200
+
+        conn_resp = client.get(
+            "/api/marketplace/connection", headers=headers_for(company)
+        )
+        assert conn_resp.status_code == 200
+        conn_body = conn_resp.json()
+        assert conn_body["last_sync_at"] is not None
+        assert conn_body["last_sync_at"].endswith("Z")
     def test_listing_the_same_product_twice_conflicts(self, client, db_session, fake):
         company = self._connected(client, db_session, "Acme", GST_A)
         product = make_product(db_session, company.id)
