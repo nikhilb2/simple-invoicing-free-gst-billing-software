@@ -134,7 +134,7 @@ import { allowDecimalsPayload, canEditProducts } from './allowDecimals';
 import { useAuth } from '../../context/AuthContext';
 import { useAuthStore } from '../../store/useAuthStore';
 import { clearFormDraft, formDraftKey, localDraftStorage, readFormDraft, writeFormDraft } from '../../utils/formDraft';
-import { hasRealInput, keptDraftDroppedLines, keptDraftWhen, NEW_INVOICE_DRAFT_FORM, newInvoiceDraftFrom, newInvoiceDraftSnapshot, restoreNewInvoiceDraft, type NewInvoiceDraft } from '../../utils/newInvoiceDraft';
+import { hasRealInput, keptDraftDroppedLines, keptDraftWhen, keptNoticeStays, NEW_INVOICE_DRAFT_FORM, newInvoiceDraftFrom, newInvoiceDraftSnapshot, restoreNewInvoiceDraft, type NewInvoiceDraft } from '../../utils/newInvoiceDraft';
 import { defaultPaymentAccountId } from '../../utils/cashBank';
 import {
   billDiscountProblem,
@@ -2679,10 +2679,10 @@ export default function InvoicesPage() {
     };
   }, []);
 
-  /* The notice goes as soon as anything in the form changes. */
+  /* The notice goes as soon as anything in the form changes, the Bill type included. */
   useEffect(() => {
-    if (keptNotice && keptNotice.snapshot !== currentDraftSnapshot) setKeptNotice(null);
-  }, [keptNotice, currentDraftSnapshot]);
+    if (keptNotice && !keptNoticeStays(keptNotice.snapshot, currentDraftSnapshot, draftEligible)) setKeptNotice(null);
+  }, [keptNotice, currentDraftSnapshot, draftEligible]);
 
   function startFresh() {
     draftPendingRef.current = null;
@@ -2826,7 +2826,7 @@ export default function InvoicesPage() {
             );
           })() : null}
 
-          {keptNotice ? (
+          {keptNotice && draftEligible ? (
             <div className="repeat-notice" role="status" data-testid="kept-draft-notice">
               <p className="repeat-notice__title">
                 <History size={16} aria-hidden="true" />

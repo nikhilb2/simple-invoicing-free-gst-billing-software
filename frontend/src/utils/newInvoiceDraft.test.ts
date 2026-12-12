@@ -1,9 +1,12 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createItem } from '../pages/invoices/types';
 import {
   hasRealInput,
   keptDraftDroppedLines,
   keptDraftWhen,
+  keptNoticeStays,
   newInvoiceDraftFrom,
   restoreNewInvoiceDraft,
   type NewInvoiceDraft,
@@ -130,5 +133,33 @@ describe('notice text', () => {
       "2 items were taken off: they're no longer in your Catalogue.",
       "The customer was taken off: they're no longer in your Ledgers.",
     ]);
+  });
+});
+
+describe('keptNoticeStays (#870, Naina\'s must)', () => {
+  it('stays while the form is unchanged on a plain sales bill', () => {
+    expect(keptNoticeStays('snap-a', 'snap-a', true)).toBe(true);
+  });
+
+  it('goes when anything in the form changes', () => {
+    expect(keptNoticeStays('snap-a', 'snap-b', true)).toBe(false);
+  });
+
+  it('goes when the Bill type changes away from a plain sales bill, even with the form unchanged', () => {
+    // The snapshot holds no Bill type, so only eligibility sees a switch to Quotation.
+    expect(keptNoticeStays('snap-a', 'snap-a', false)).toBe(false);
+  });
+});
+
+describe('kept-bill notice wiring in the composer', () => {
+  const view = fs.readFileSync(path.resolve(__dirname, '../pages/invoices/InvoicesPageView.tsx'), 'utf8');
+
+  it('hides the notice through keptNoticeStays with draftEligible', () => {
+    expect(view).toContain('!keptNoticeStays(keptNotice.snapshot, currentDraftSnapshot, draftEligible)');
+    expect(view).toContain('[keptNotice, currentDraftSnapshot, draftEligible]');
+  });
+
+  it('only renders the notice on a bill the draft applies to', () => {
+    expect(view).toContain('{keptNotice && draftEligible ? (');
   });
 });
