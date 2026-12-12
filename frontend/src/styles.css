@@ -10772,6 +10772,12 @@ a.ledger-chip:focus-visible {
   bottom: auto;
 }
 
+/* The offer is not a walkthrough step, so it stays under the phone menu (.sidebar-backdrop
+   299, .sidebar 300) and dialogs (.modal-overlay 400): they dim it like the page. */
+.tour-coach--offer {
+  z-index: 250;
+}
+
 :root[data-tour-card] .modal-overlay,
 :root[data-tour-card] .page-frame {
   padding-bottom: calc(var(--tour-card-height, 0px) + 32px);
