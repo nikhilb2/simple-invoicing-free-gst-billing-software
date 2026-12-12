@@ -42,7 +42,7 @@ from src.models.product import Product
 from src.models.quotation import DOCUMENT_PROFORMA, STATUS_CANCELLED, STATUS_CONVERTED, STATUS_DECLINED, Quotation
 from src.models.share_link import ShareLink
 from src.services.gst_tax_service import india_today
-from src.services.invoice_payments import build_invoice_payment_summaries
+from src.services.invoice_payments import InvoicePaymentSummary, build_invoice_payment_summaries
 from src.services.pdf_paper import Paper, ReportPaper, is_thermal, render_pdf, resolve_paper
 from src.services.pdf_templates.invoice_design import design_for
 from src.services.pdf_templates import _build_credit_note_html, _build_multi_copy_invoice_html, _build_quotation_html, _build_statement_html, _copy_label, _fmt_currency
@@ -389,6 +389,8 @@ def invoice_upi_payment(
     db: Session,
     invoice: Invoice,
     accounts: list[CompanyAccount],
+    *,
+    payment_summary: InvoicePaymentSummary | None = None,
 ) -> UpiPaymentRequest | None:
     """What is still owed on this invoice, as a UPI payment — or ``None``.
 
@@ -400,7 +402,11 @@ def invoice_upi_payment(
     if invoice.voucher_type != "sales" or invoice.status != "active":
         return None
 
-    summary = build_invoice_payment_summaries(db, [invoice]).get(invoice.id)
+    summary = (
+        payment_summary
+        if payment_summary is not None
+        else build_invoice_payment_summaries(db, [invoice]).get(invoice.id)
+    )
     if summary is None:
         return None
 
@@ -750,6 +756,13 @@ class ShareSummary:
     report: dict | None = None
     og_title: str | None = None
     og_description: str | None = None
+    # Sales invoice payment breakdown (#1656): shown on the public share card
+    # only when the invoice has payments (partial or paid in full).
+    payment_state: str | None = None
+    credit_note_label: str | None = None
+    tds_label: str | None = None
+    paid_label: str | None = None
+    balance_label: str | None = None
 
 
 def _upi_fields(payment: UpiPaymentRequest | None, currency: str, *, with_button: bool = False) -> dict:
@@ -829,13 +842,63 @@ def build_share_summary(db: Session, link: ShareLink) -> ShareSummary | None:
         label = "Purchase Invoice" if invoice.voucher_type == "purchase" else "Invoice"
         number = invoice.invoice_number or f"#{invoice.id}"
         invoice_currency = invoice.company_currency_code or currency
+        pay_summary = (
+            build_invoice_payment_summaries(db, [invoice]).get(invoice.id)
+            if invoice.voucher_type == "sales" and invoice.status == "active"
+            else None
+        )
         # Only a live sales invoice with something still owed gets an offer; every
         # other case falls out of invoice_upi_payment as None.
         upi = _upi_fields(
-            invoice_upi_payment(db, invoice, invoice_bank_accounts(db, link.company_id)),
+            invoice_upi_payment(
+                db,
+                invoice,
+                invoice_bank_accounts(db, link.company_id),
+                payment_summary=pay_summary,
+            ),
             invoice_currency,
             with_button=with_upi_button,
         )
+        payment_state: str | None = None
+        credit_note_label: str | None = None
+        tds_label: str | None = None
+        paid_label: str | None = None
+        balance_label: str | None = None
+        status_notice: str | None = None
+        if pay_summary is not None:
+            if pay_summary.paid_amount > 0:
+                if pay_summary.payment_status in ("partial", "paid"):
+                    if pay_summary.credited_amount > 0:
+                        credit_note_label = f"\u2212{_fmt_currency(float(pay_summary.credited_amount), invoice_currency)}"
+                    if pay_summary.tds_amount > 0:
+                        tds_label = f"\u2212{_fmt_currency(float(pay_summary.tds_amount), invoice_currency)}"
+                if pay_summary.payment_status == "partial":
+                    payment_state = "partial"
+                    paid_label = _fmt_currency(float(pay_summary.paid_amount), invoice_currency)
+                    balance_label = _fmt_currency(float(pay_summary.outstanding_amount), invoice_currency)
+                elif pay_summary.payment_status == "paid":
+                    payment_state = "paid"
+                    paid_label = _fmt_currency(float(pay_summary.paid_amount), invoice_currency)
+                    if pay_summary.credited_amount > 0:
+                        status_notice = "Paid in full. Nothing more to pay."
+                    else:
+                        last_paid_at = (
+                            db.query(func.max(Payment.date))
+                            .join(PaymentInvoiceAllocation, PaymentInvoiceAllocation.payment_id == Payment.id)
+                            .filter(
+                                PaymentInvoiceAllocation.invoice_id == invoice.id,
+                                Payment.status == "active",
+                            )
+                            .scalar()
+                        )
+                        paid_on = _fmt_date(last_paid_at)
+                        status_notice = (
+                            f"Paid in full on {paid_on}. Nothing more to pay."
+                            if paid_on
+                            else "Paid in full. Nothing more to pay."
+                        )
+            elif pay_summary.payment_status == "paid" and pay_summary.credited_amount > 0:
+                status_notice = "Nothing more to pay."
         return ShareSummary(
             title=f"{label} {number}",
             party_name=invoice.ledger_name or (invoice.ledger.name if invoice.ledger else ""),
@@ -848,6 +911,12 @@ def build_share_summary(db: Session, link: ShareLink) -> ShareSummary | None:
             available=invoice.status != "cancelled",
             logo_data=invoice.company_logo_data or logo_data,
             logo_mime_type=invoice.company_logo_mime_type or logo_mime_type,
+            status_notice=status_notice,
+            payment_state=payment_state,
+            credit_note_label=credit_note_label,
+            tds_label=tds_label,
+            paid_label=paid_label,
+            balance_label=balance_label,
             **upi,
         )
 
