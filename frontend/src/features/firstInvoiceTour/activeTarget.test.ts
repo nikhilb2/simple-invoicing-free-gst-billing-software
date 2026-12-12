@@ -69,6 +69,14 @@ describe('walkthrough card buttons', () => {
     expect(strip).toMatch(/z-index:\s*auto;/);
   });
 
+  test('the offer card sits below the phone menu and dialogs, but the coach cards stay above them', () => {
+    const offer = css.match(/\n\.tour-coach--offer \{[^}]*\}/)?.[0] ?? '';
+    expect(offer).toMatch(/z-index:\s*250;/);
+    expect(css).toMatch(/\n\.tour-coach \{[^}]*z-index:\s*1300/);
+    expect(css).toMatch(/\n\.sidebar-backdrop \{[^}]*z-index:\s*299;/);
+    expect(css).toMatch(/\n\.modal-overlay \{[^}]*z-index:\s*400;/);
+  });
+
   test('the highlight is the target\'s own 2px accent outline at 4px, replacing its focus ring', () => {
     expect(css).toMatch(/\[data-tour-active\]\[data-tour-active\]:focus-visible\s*\{[^}]*outline:\s*2px solid rgb\(var\(--rgb-accent\)\)[^}]*outline-offset:\s*4px/);
     expect(css).not.toContain('.tour-ring');
