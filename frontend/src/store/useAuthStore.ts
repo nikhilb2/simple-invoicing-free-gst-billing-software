@@ -1,4 +1,4 @@
-import { clearAllFormDrafts, localDraftStorage } from '../utils/formDraft';
+import { clearAllFormDrafts, clearOtherUsersFormDrafts, localDraftStorage } from '../utils/formDraft';
 import { create } from 'zustand';
 import api from '../api/client';
 import { identifyUser, resetAnalyticsUser } from '../lib/analytics';
@@ -95,6 +95,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       // The company this tab works in from now on (#1313): requests send this
       // id, and a different stored id later means another tab switched.
       settlePageCompanyId(typeof res.data.active_company_id === 'number' ? String(res.data.active_company_id) : null);
+      // A session that ran out kept its drafts (#870); they are not the next person's to find.
+      clearOtherUsersFormDrafts(localDraftStorage(), res.data.id);
       set({
         userId: res.data.id,
         userRole: res.data.role,
@@ -162,7 +164,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     // so without this the next login would show them until they went stale.
     queryClient.clear();
     // Whoever signs in next on this browser must not find this user's unfinished forms (#870).
-    clearAllFormDrafts(localDraftStorage());
+    // Not when the server ended the session: the person it ran out on is the one most likely
+    // to come back to a half-made bill. Their drafts go if someone else signs in (hydrateUserRole),
+    // and after 7 days anyway.
+    if (!sessionEnded) clearAllFormDrafts(localDraftStorage());
     set({ token: null, userEmail: null, userId: null, sessionEnded: sessionEnded ?? null, userRole: null, companyRole: null, canManagePlatform: false, profileLoaded: false, fullName: null, firstInvoiceTourStatus: undefined });
   },
 }));

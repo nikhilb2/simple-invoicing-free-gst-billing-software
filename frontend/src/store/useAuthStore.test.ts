@@ -22,6 +22,8 @@ const store = vi.hoisted(() => {
       getItem: (key: string) => (key in data ? data[key] : null),
       setItem: (key: string, value: string) => { data[key] = String(value); },
       removeItem: (key: string) => { delete data[key]; },
+      get length() { return Object.keys(data).length; },
+      key: (index: number) => Object.keys(data)[index] ?? null,
     },
   });
   return data;
@@ -34,7 +36,8 @@ function sentMessages() {
 }
 
 beforeEach(() => {
-  vi.stubGlobal('window', { ReactNativeWebView: { postMessage } });
+  /* localStorage too: the kept form drafts (#870) are reached through window.localStorage. */
+  vi.stubGlobal('window', { ReactNativeWebView: { postMessage }, localStorage: globalThis.localStorage });
   api.defaults.adapter = async (config): Promise<AxiosResponse> => {
     const data = config.url === '/auth/login'
       ? { access_token: 'access', refresh_token: 'refresh' }
@@ -92,6 +95,39 @@ describe('auth store and the native bridge', () => {
     expect(sentMessages()).toEqual([{ type: 'logout' }]);
     expect(storageWhenPosted).toEqual({});
     expect(useAuthStore.getState().token).toBeNull();
+  });
+
+  it('logout clears every kept form draft (#870)', () => {
+    store['form_draft:7:3:invoice:new'] = '{}';
+    store['form_draft:8:3:invoice:new'] = '{}';
+
+    useAuthStore.getState().logout();
+
+    expect(Object.keys(store).filter((key) => key.startsWith('form_draft:'))).toEqual([]);
+  });
+
+  it('keeps the kept form drafts when the server ended the session (#870)', () => {
+    store.token = 'access';
+    store['form_draft:7:3:invoice:new'] = '{}';
+
+    useAuthStore.getState().logout({ remote: false, notifyNative: false, sessionEnded: { email: 'a@example.com' } });
+
+    expect(store['form_draft:7:3:invoice:new']).toBe('{}');
+    expect(store.token).toBeUndefined();
+    expect(useAuthStore.getState().sessionEnded).toEqual({ email: 'a@example.com' });
+  });
+
+  it("drops another user's kept drafts once the next sign-in knows who it is, and keeps its own (#870)", async () => {
+    store['form_draft:7:3:invoice:new'] = '{}';
+    store['form_draft:8:3:invoice:new'] = '{}';
+    api.defaults.adapter = async (config): Promise<AxiosResponse> => ({
+      data: config.url === '/auth/me' ? { id: 7, role: 'admin', active_company_id: null } : { access_token: 'access', refresh_token: 'refresh' },
+      status: 200, statusText: 'OK', headers: {}, config,
+    });
+
+    await useAuthStore.getState().login('a@example.com', 'secret');
+
+    expect(Object.keys(store).filter((key) => key.startsWith('form_draft:'))).toEqual(['form_draft:7:3:invoice:new']);
   });
 
   it('logout drops every cached query, so the next login cannot see this user\'s figures', () => {

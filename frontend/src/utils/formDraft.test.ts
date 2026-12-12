@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clearAllFormDrafts, clearFormDraft, FORM_DRAFT_MAX_AGE_MS, formDraftKey, readFormDraft, writeFormDraft, type ListableStorage } from './formDraft';
+import { clearAllFormDrafts, clearFormDraft, clearOtherUsersFormDrafts, FORM_DRAFT_MAX_AGE_MS, formDraftKey, readFormDraft, writeFormDraft, type ListableStorage } from './formDraft';
 
 function fakeStorage(): ListableStorage & { data: Map<string, string> } {
   const data = new Map<string, string>();
@@ -86,5 +86,27 @@ describe('clearAllFormDrafts', () => {
     storage.setItem('token', 'keep');
     clearAllFormDrafts(storage);
     expect(Array.from(storage.data.keys())).toEqual(['token']);
+  });
+});
+
+describe('clearOtherUsersFormDrafts', () => {
+  it("keeps this user's drafts in every company and removes everyone else's", () => {
+    const storage = fakeStorage();
+    writeFormDraft(formDraftKey(7, 3, 'invoice:new'), { a: 1 }, storage);
+    writeFormDraft(formDraftKey(7, 4, 'invoice:new'), { a: 1 }, storage);
+    writeFormDraft(formDraftKey(8, 3, 'invoice:new'), { a: 1 }, storage);
+    /* User 70 starts with "7" but is someone else. */
+    writeFormDraft(formDraftKey(70, 3, 'invoice:new'), { a: 1 }, storage);
+    storage.setItem('token', 'keep');
+    clearOtherUsersFormDrafts(storage, 7);
+    expect(Array.from(storage.data.keys()).sort()).toEqual(['form_draft:7:3:invoice:new', 'form_draft:7:4:invoice:new', 'token']);
+  });
+
+  it('does nothing without a user, and never throws', () => {
+    const storage = fakeStorage();
+    writeFormDraft(formDraftKey(8, 3, 'invoice:new'), { a: 1 }, storage);
+    clearOtherUsersFormDrafts(storage, null);
+    expect(storage.data.size).toBe(1);
+    expect(() => clearOtherUsersFormDrafts(null, 7)).not.toThrow();
   });
 });
