@@ -11,6 +11,7 @@ from src.api.deps import get_active_company, get_current_user
 from src.api.pagination import MAX_PAGE
 from src.api.search import contains_pattern
 from src.core.analytics import distinct_id_for, track
+from src.core.http_headers import content_disposition
 from src.db.session import get_db
 from src.models.buyer import Buyer
 from src.models.company import CompanyProfile
@@ -195,7 +196,7 @@ def download_credit_note_pdf(
     return StreamingResponse(
         buf,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'inline; filename="{filename}"'},
+        headers={"Content-Disposition": content_disposition("inline", filename)},
     )
 
 

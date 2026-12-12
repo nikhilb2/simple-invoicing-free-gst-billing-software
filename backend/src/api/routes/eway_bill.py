@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session, joinedload
 from src.api.deps import get_active_company, get_current_user, require_company_role
 from src.core.analytics import distinct_id_for, track
 from src.core.eway_bill_codes import DOC_TYPE_DELIVERY_CHALLAN
+from src.core.http_headers import content_disposition
 from src.db.session import get_db
 from src.models.buyer import Buyer
 from src.models.company import CompanyProfile
@@ -231,7 +232,7 @@ def eway_bill_generate(
     return Response(
         content=json_str,
         media_type="application/json",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={"Content-Disposition": content_disposition("attachment", filename)},
     )
 
 
@@ -319,7 +320,7 @@ def challan_eway_bill_generate(
     return Response(
         content=json_str,
         media_type="application/json",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={"Content-Disposition": content_disposition("attachment", filename)},
     )
 
 
