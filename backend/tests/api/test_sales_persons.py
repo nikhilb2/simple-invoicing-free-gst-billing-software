@@ -470,6 +470,12 @@ def test_the_same_name_is_allowed_in_two_companies(client, two_shops, act_as):
 ])
 def test_any_member_lists_only_admin_and_manager_change(client, db_session, two_shops, act_as, role, can_change):
     alice, bob, alpha, beta, parts, alices_person, bobs_person = two_shops
+    # Alice (admin of Alpha) saves the contacts first, so the list below
+    # proves who may read them back, not just who may write them (#1628).
+    _ok(client.put(
+        f"/api/sales-persons/{alices_person['id']}", headers=iso._headers(alpha),
+        json={"phone": "98765 43210", "email": "alice.seller@example.com"},
+    ))
     add_membership(db_session, bob, db_session.get(CompanyProfile, alpha), role)
     db_session.commit()
 
@@ -483,7 +489,8 @@ def test_any_member_lists_only_admin_and_manager_change(client, db_session, two_
     expected = 200 if can_change else 403
     assert (added.status_code, changed.status_code) == (expected, expected), (added.text, changed.text)
 
-    # Phone and email follow the same rule as the name (#1551); everyone sees them in the list.
+    # Only admin and manager change the contacts, and only they read them
+    # back in the list (#1628). Staff still get the name and the rest.
     contact = client.put(
         f"/api/sales-persons/{alices_person['id']}", headers=in_alpha,
         json={"phone": "98765 43210", "email": "alice.seller@example.com"},
@@ -491,9 +498,17 @@ def test_any_member_lists_only_admin_and_manager_change(client, db_session, two_
     assert contact.status_code == expected, contact.text
     listed = _ok(client.get("/api/sales-persons/?include_inactive=true", headers=in_alpha))
     saved = next(p for p in listed if p["id"] == alices_person["id"])
+    assert saved["name"] == "Alices Seller"
     assert (saved["phone"], saved["email"]) == (
         ("98765 43210", "alice.seller@example.com") if can_change else (None, None)
     )
+    if not can_change:
+        # Blanking is response-only: the saved contacts are still there.
+        act_as(alice)
+        admin_listed = _ok(client.get("/api/sales-persons/?include_inactive=true", headers=in_alpha))
+        admin_saved = next(p for p in admin_listed if p["id"] == alices_person["id"])
+        assert (admin_saved["phone"], admin_saved["email"]) == ("98765 43210", "alice.seller@example.com")
+        act_as(bob)
 
     # Staff can still put a sales person on a bill they make.
     if not can_change:
