@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoiceToastMessage } from '../utils/invoiceToast';
 import { invoiceSaveWarningMessage } from '../utils/invoiceSaveWarnings';
-import { Lock } from 'lucide-react';
+import { Lock, Trash2 } from 'lucide-react';
 import ConfirmDialog from './ConfirmDialog';
 import ModalCloseButton from './ModalCloseButton';
 import { useEscapeClose } from '../hooks/useEscapeClose';
@@ -579,8 +579,8 @@ export default function CreateInvoiceModal({
                   });
 
                   return (
-                    <div key={item.id} className="line-item">
-                      <div className="field">
+                    <div key={item.id} className="line-item modal-invoice-line">
+                      <div className="field modal-invoice-line__product">
                         <label htmlFor={`modal-inv-product-${item.id}`}>Line {index + 1}</label>
                         <ProductCombobox
                           id={`modal-inv-product-${item.id}`}
@@ -590,6 +590,12 @@ export default function CreateInvoiceModal({
                           onUnpick={(previous) => unpickItem(item.id, previous)}
                           required
                         />
+                      </div>
+
+                      <div className="line-item__remove-phone">
+                        <button type="button" className="button button--danger button--icon" onClick={() => removeItem(item.id)} title={`Remove line item ${index + 1}`} aria-label={`Remove line item ${index + 1}`}>
+                          <Trash2 size={15} aria-hidden="true" />
+                        </button>
                       </div>
 
                       <div className="field">
@@ -626,7 +632,7 @@ export default function CreateInvoiceModal({
                       </div>
 
                       <div className="line-item__price">
-                        {formatCurrency(lineTotal, currencyCode)}
+                        <span className="line-item__price-value">{formatCurrency(lineTotal, currencyCode)}</span>
                         <div className="table-subtext">
                           {formatInvoiceTaxBreakdown({
                             gstRate,
@@ -636,7 +642,7 @@ export default function CreateInvoiceModal({
                           })}
                         </div>
                       </div>
-                      <button type="button" className="button button--danger" onClick={() => removeItem(item.id)} title={`Remove line item ${index + 1}`} aria-label={`Remove line item ${index + 1}`}>Remove</button>
+                      <button type="button" className="button button--danger modal-invoice-line__remove-wide" onClick={() => removeItem(item.id)} title={`Remove line item ${index + 1}`} aria-label={`Remove line item ${index + 1}`}>Remove</button>
                       <LineFieldErrors
                         errors={fieldErrors.errors}
                         fields={[

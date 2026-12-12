@@ -175,10 +175,19 @@ describe('composer item line, issue 1219', () => {
 
   it('orders a line as item, qty, price, serials, + Discount or note, remove, then discount and note', () => {
     const line = source.slice(source.indexOf('className={`line-item composer-line'), source.indexOf('{/* Right under the last line'));
-    const order = ['invoice-product-${item.id}', 'invoice-quantity-${item.id}', 'invoice-price-${item.id}', '<SerialChips', '<LineDetailsToggle', 'Remove line item', 'item-disc-pct-${item.id}', 'invoice-description-${item.id}'];
-    const at = order.map((needle) => line.indexOf(needle));
+    const order = ['invoice-product-${item.id}', 'invoice-quantity-${item.id}', 'invoice-price-${item.id}', '<SerialChips', '<LineDetailsToggle', '{removeLineButton}', 'item-disc-pct-${item.id}', 'invoice-description-${item.id}'];
+    const at = order.map((needle) => line.indexOf(needle, needle === '{removeLineButton}' ? line.indexOf('<LineDetailsToggle') : 0));
     at.forEach((index, i) => expect(index, order[i]).toBeGreaterThan(-1));
     expect([...at].sort((a, b) => a - b)).toEqual(at);
+  });
+
+  it('puts the phone remove action between the item field and quantity', () => {
+    const item = source.indexOf('className="field composer-line__product"');
+    const remove = source.indexOf('className="line-item__remove-phone">{removeLineButton}', item);
+    const quantity = source.indexOf('className="field composer-line__qty"', remove);
+    expect(item).toBeGreaterThan(-1);
+    expect(remove).toBeGreaterThan(item);
+    expect(quantity).toBeGreaterThan(remove);
   });
 
   it('handles Enter on the line, so a line field never submits the bill', () => {
