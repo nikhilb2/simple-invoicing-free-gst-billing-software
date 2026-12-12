@@ -16,9 +16,10 @@ export type MarketplaceConnectionStatus =
   | 'disconnected';
 
 export type MarketplaceConnection = {
+  id: number;
   status: MarketplaceConnectionStatus;
   base_url: string | null;
-  seller_id: string | null;
+  remote_seller_id: string | null;
   credential_prefix: string | null;
   gstin: string | null;
   legal_name: string | null;

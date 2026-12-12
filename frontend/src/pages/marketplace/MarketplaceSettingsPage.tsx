@@ -75,10 +75,10 @@ export default function MarketplaceSettingsPage() {
   // Seed the editable settings once per connection identity. The sync poll
   // refetches this query every 60 s, and re-seeding on every response would
   // wipe out whatever the user was in the middle of typing.
-  const seededFor = useRef<string | null | undefined>(undefined);
+  const seededFor = useRef<number | string | null | undefined>(undefined);
   useEffect(() => {
-    if (!connection || seededFor.current === connection.seller_id) return;
-    seededFor.current = connection.seller_id;
+    if (!connection || seededFor.current === connection.id) return;
+    seededFor.current = connection.id;
     setAutoAccept(connection.auto_accept);
     setAutoAcceptCap(connection.auto_accept_max_amount ?? '');
     setAutoPost(connection.auto_post);
@@ -202,7 +202,7 @@ export default function MarketplaceSettingsPage() {
           <dl className="marketplace-summary">
             <div>
               <dt>Seller ID</dt>
-              <dd>{connection?.seller_id || '—'}</dd>
+              <dd>{connection?.remote_seller_id || '—'}</dd>
             </div>
             <div>
               <dt>GSTIN</dt>
