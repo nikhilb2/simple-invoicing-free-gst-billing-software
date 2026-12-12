@@ -164,6 +164,14 @@ def test_login_redirects_to_google_with_the_app_origin_callback(client, shared, 
     assert "httponly" in cookie.lower()
 
 
+def test_login_cookie_has_30_minute_max_age(client, shared, google):
+    response = client.get("/api/auth/oauth/google/login", follow_redirects=False)
+
+    assert response.status_code == 302
+    cookie = response.headers["set-cookie"]
+    assert "max-age=1800" in cookie.lower()
+
+
 def test_unknown_provider_is_404(client, shared, google):
     assert client.get("/api/auth/oauth/github/login", follow_redirects=False).status_code == 404
     assert client.get("/api/auth/oauth/github/callback", follow_redirects=False).status_code == 404
