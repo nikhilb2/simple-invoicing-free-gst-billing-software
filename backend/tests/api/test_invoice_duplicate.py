@@ -241,7 +241,7 @@ class TestDuplicateInvoice:
         response = client.post(f"/api/invoices/{original['id']}/duplicate")
 
         assert response.status_code == 200, response.text
-        assert len(events) == 1
+        assert [event for event, _, _ in events] == ["invoice_created", "invoice_duplicated"]
         event, _, properties = events[0]
         assert event == "invoice_created"
         assert properties["source"] == "duplicate"

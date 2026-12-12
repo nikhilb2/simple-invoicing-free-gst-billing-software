@@ -972,6 +972,8 @@ export type InvoiceCreate = {
   repeat?: { day: number; until: string | null } | null;
   /** Create only: the due bill this one is made from; its repeat moves to the new bill. */
   repeat_from_invoice_id?: number | null;
+  /** Create only, analytics only: the bill the Duplicate button copied. Never stored. */
+  duplicated_from_invoice_id?: number | null;
   /** Sales bills only (#1456). On an edit, left out keeps the stored one and null clears it. */
   sales_person_id?: number | null;
   items: InvoiceItemInput[];

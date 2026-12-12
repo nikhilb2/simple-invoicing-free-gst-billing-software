@@ -62,6 +62,7 @@ import {
 } from '../../utils/invoiceRepeat';
 import { EMPTY_TCS_FORM, buildTcsPayload, effectiveTcsRate, findTcsSection, reconcileTcsSection, tcsFormForCopy, tcsFormFromDocument, tcsFormOnBuyerChange, tcsTotalsInput, type TcsFormState } from './tcsForm';
 import { editingInvoiceTitle } from './editingTitle';
+import { duplicatedFromFields } from './duplicatedFrom';
 import { lineNeedsSerials, unserialedProductIds } from './serialLines';
 import TcsFields from './components/TcsFields';
 import ComposerTotals from './components/ComposerTotals';
@@ -310,6 +311,8 @@ export default function InvoicesPage() {
   const [repeatUntil, setRepeatUntil] = useState('');
   /** The due bill this one is made from (?repeat=<id>), shown in the notice and sent on save. */
   const [repeatSource, setRepeatSource] = useState<RepeatSource | null>(null);
+  /** The bill the Duplicate button copied (?duplicate=<id>); analytics only, sent on save. */
+  const [duplicatedFromId, setDuplicatedFromId] = useState<number | null>(null);
   /** Another tab or login made this month's bill first (a 409), or the link is stale. */
   const [repeatAlreadyMade, setRepeatAlreadyMade] = useState<string | null>(null);
   const [items, setItems] = useState<InvoiceFormItem[]>([createItem(1)]);
@@ -609,7 +612,7 @@ export default function InvoicesPage() {
     const duplicateId = searchParams.get('duplicate');
     if (!duplicateId || editingInvoiceId) return;
     fetchInvoiceById(Number(duplicateId))
-      .then(startDuplicatingInvoice)
+      .then((invoice) => { if (startDuplicatingInvoice(invoice)) setDuplicatedFromId(invoice.id); })
       .catch(() => setError('Unable to load invoice for duplication.'));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
@@ -1682,6 +1685,7 @@ export default function InvoicesPage() {
     setRepeatDayPicked(null);
     setRepeatUntil('');
     setRepeatSource(null);
+    setDuplicatedFromId(null);
     setRepeatAlreadyMade(null);
   }
 
@@ -2006,6 +2010,7 @@ export default function InvoicesPage() {
     setRepeatDayPicked(invoice.repeat_day ?? null);
     setRepeatUntil(invoice.repeat_until ?? '');
     setRepeatSource(null);
+    setDuplicatedFromId(null);
     setRepeatAlreadyMade(null);
     const nextItems = invoice.items.map((line, index) => ({
       id: index + 1,
@@ -2061,6 +2066,7 @@ export default function InvoicesPage() {
     setRepeatDayPicked(null);
     setRepeatUntil('');
     setRepeatSource(null);
+    setDuplicatedFromId(null);
     setRepeatAlreadyMade(null);
     setVoucherType(invoice.voucher_type);
     setSupplierInvoiceNumber(invoice.supplier_invoice_number ?? '');
@@ -2362,6 +2368,7 @@ export default function InvoicesPage() {
           ...payload,
           ...repeatFields,
           ...(repeatSource ? { repeat_from_invoice_id: repeatSource.id } : {}),
+          ...duplicatedFromFields(duplicatedFromId),
         });
         const repeatNote = repeatSavedNote(res.data.repeat_next_date, madeFromSeries, repeatActive);
         const baseMsg = invoiceToastMessage({
