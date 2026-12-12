@@ -36,7 +36,7 @@ Under GST law, a seller also issues a *debit note* when the invoice charged too 
 2. Choose **This note is for**: a customer or a supplier.
 3. Pick the **Customer** or **Supplier**.
 4. Answer **What happened?**
-   - **Goods came back**: a return. Stock is restored for products that keep stock.
+   - **Goods came back**: a return. For products that keep stock, a customer's return adds it back and a return to a supplier takes it out.
    - **Discount after billing**: a price reduction. Stock does not change.
 5. Check the **Date**, which cannot be in the future or before the invoice's date.
 6. For a supplier's note, enter the **Supplier credit note #** and **Supplier credit note date** so you can match it with GSTR-2B.
