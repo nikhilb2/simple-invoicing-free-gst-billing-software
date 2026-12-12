@@ -608,6 +608,44 @@ class TestListingRoutes:
         assert patched.json()["title"] == "Updated Title"
         assert fake.listings[body["remote_listing_id"]]["title"] == "Updated Title"
 
+    def test_marketplace_timestamps_include_utc_offset(self, client, db_session, fake):
+        company = self._connected(client, db_session, "Acme", GST_A)
+        product = make_product(db_session, company.id)
+
+        created = client.post(
+            "/api/marketplace/listings",
+            json={"product_id": product.id, "asking_price": 125.0},
+            headers=headers_for(company),
+        )
+        assert created.status_code == 201
+        published_at = created.json()["last_published_at"]
+        assert published_at is not None
+        assert published_at.endswith("+00:00")
+        assert datetime.fromisoformat(published_at).tzinfo is not None
+
+        sync_resp = client.post("/api/marketplace/sync", headers=headers_for(company))
+        assert sync_resp.status_code == 200
+
+        conn = client.get("/api/marketplace/connection", headers=headers_for(company)).json()
+        for field in ("last_sync_at", "registered_at", "created_at"):
+            ts = conn[field]
+            assert ts is not None
+            assert ts.endswith("+00:00")
+            assert datetime.fromisoformat(ts).tzinfo is not None
+
+        order = _seed_seller_order(db_session, company.id, created.json())
+        order.seller_invoice_date = datetime(2026, 8, 22)
+        db_session.commit()
+
+        order_json = client.get(
+            f"/api/marketplace/orders/{order.id}", headers=headers_for(company)
+        ).json()
+        assert order_json["order_placed_at"].endswith("+00:00")
+        assert datetime.fromisoformat(order_json["order_placed_at"]).tzinfo is not None
+        assert not order_json["seller_invoice_date"].endswith("+00:00")
+        assert not order_json["seller_invoice_date"].endswith("Z")
+        assert datetime.fromisoformat(order_json["seller_invoice_date"]).tzinfo is None
+
     def test_listing_a_withdrawn_product_again_is_a_clear_409(
         self, client, db_session, fake
     ):

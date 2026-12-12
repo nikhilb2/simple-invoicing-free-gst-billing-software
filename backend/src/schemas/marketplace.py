@@ -9,7 +9,7 @@ feature. It parses these with exact decimal arithmetic, so a JSON float both
 breaks that parser and silently rounds tax.
 """
 
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Annotated, Literal
 
@@ -64,6 +64,17 @@ def _qty_str(value) -> str | None:
     # normalize() renders some integers in scientific notation (5E+1); format
     # with "f" to keep it plain.
     return format(quantized.normalize(), "f")
+
+
+def _utc_dt_str(value: datetime | None) -> str | None:
+    """Serialize naive UTC datetimes with an explicit +00:00 offset so browsers
+    do not interpret them as local time. Serializers attach this with
+    when_used='json' so Python-side callers (model_dump) still see datetimes."""
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc).isoformat()
+    return value.astimezone(timezone.utc).isoformat()
 
 
 # ---------------------------------------------------------------------------
@@ -125,6 +136,10 @@ class ConnectionOut(BaseModel):
     @field_serializer('auto_accept_max_amount')
     def _ser_money(self, value, _info):
         return _money_str(value)
+
+    @field_serializer('last_sync_at', 'registered_at', 'created_at', when_used='json')
+    def _ser_utc_dt(self, value, _info):
+        return _utc_dt_str(value)
 
     class Config:
         from_attributes = True
@@ -206,6 +221,10 @@ class ListingOut(BaseModel):
     def _ser_qty(self, value, _info):
         return _qty_str(value)
 
+    @field_serializer('last_published_at', when_used='json')
+    def _ser_utc_dt(self, value, _info):
+        return _utc_dt_str(value)
+
     class Config:
         from_attributes = True
 
@@ -246,6 +265,10 @@ class BrowseListingOut(BaseModel):
     @field_serializer('min_order_quantity', 'max_order_quantity', 'available_quantity')
     def _ser_qty(self, value, _info):
         return _qty_str(value)
+
+    @field_serializer('available_quantity_as_of', when_used='json')
+    def _ser_utc_dt(self, value, _info):
+        return _utc_dt_str(value)
 
 class BrowseResultOut(BaseModel):
     items: list[BrowseListingOut] = Field(default_factory=list)
@@ -341,6 +364,17 @@ class OrderOut(BaseModel):
     @field_serializer('remote_total_amount')
     def _ser_money(self, value, _info):
         return _money_str(value)
+
+    @field_serializer(
+        'order_placed_at',
+        'expires_at',
+        'accepted_at',
+        'closed_at',
+        'posted_at',
+        when_used='json',
+    )
+    def _ser_utc_dt(self, value, _info):
+        return _utc_dt_str(value)
 
     class Config:
         from_attributes = True
