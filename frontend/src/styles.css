@@ -11262,6 +11262,56 @@ a.ledger-chip:focus-visible {
   height: 44px;
 }
 
+.line-item__remove-phone { display: none; }
+
+@media (max-width: 767px) {
+  .composer-line > .composer-line__product,
+  .modal-invoice-line > .modal-invoice-line__product {
+    margin-inline-end: 56px; /* 44px remove button plus the 12px item-row gap */
+  }
+
+  .composer-line > .line-item__remove-phone,
+  .modal-invoice-line > .line-item__remove-phone {
+    display: block;
+    grid-area: 1 / 1 / 2 / -1;
+    justify-self: end;
+    align-self: start;
+  }
+
+  .line-item__remove-phone > .button--icon {
+    width: 44px;
+    height: 44px;
+  }
+
+  .composer-line .line-item__footer > .button--icon,
+  .modal-invoice-line > .modal-invoice-line__remove-wide { display: none; }
+
+  .composer-line .line-item__footer {
+    flex-wrap: wrap;
+    gap: 4px 12px;
+  }
+
+  .composer-line .line-item__price {
+    flex: 0 0 auto;
+    margin-inline-start: auto;
+  }
+
+  .composer-totals__row:has(> .composer-totals__value) {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+
+  .composer-totals__value {
+    margin-inline-start: auto;
+    white-space: nowrap;
+  }
+
+  .modal-invoice-line > .modal-invoice-line__product { grid-area: 1 / 1 / 2 / -1; }
+  .modal-invoice-line > .line-item__price { grid-column: 1 / -1; }
+
+  .modal-invoice-line .line-item__price-value { white-space: nowrap; }
+}
+
 /* Wider, one row: # · Item · Qty · Price · GST · Amount · trash, the serials
    under it, then "+ Discount or note" as a small link, and the discount and
    the note under that when open. It needs about 760px of line (the item box

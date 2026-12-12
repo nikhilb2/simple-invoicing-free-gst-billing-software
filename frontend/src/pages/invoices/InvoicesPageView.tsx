@@ -3110,12 +3110,21 @@ export default function InvoicesPage() {
                   const rateNoteNarrow = rateChange !== null
                     && (qtyHelpShown || Boolean(shownLineProblem(item, 'quantity')) || Boolean(shownLineProblem(item, 'price')));
 
-                  /* One grid for both layouts (styles.css, .composer-line): on a
-                     phone the item, then Qty and Price, then "+ Discount or note",
-                     the total and the trash; wider, one row
-                     # · Item · Qty · Price · GST · Amount · trash with the link
-                     under it. The DOM order is the tab order: item, qty, price,
-                     serials, + Discount or note, remove, then discount and note. */
+                  const removeLineButton = (
+                    <button
+                      type="button"
+                      className="button button--danger button--icon"
+                      onClick={() => removeItem(item.id)}
+                      title={`Remove line item ${index + 1}`}
+                      aria-label={`Remove line item ${index + 1}`}
+                    >
+                      <Trash2 size={15} aria-hidden="true" />
+                    </button>
+                  );
+
+                  /* Only one remove control is visible at any width. On phones it
+                     follows the item input in both the layout and tab order; wider
+                     screens keep the existing footer control and tab order. */
                   return (
                     <div
                       key={item.id}
@@ -3148,6 +3157,7 @@ export default function InvoicesPage() {
                         />
                         )}
                       </div>
+                      <div className="line-item__remove-phone">{removeLineButton}</div>
                       {lineError('product')}
                       {rateChange ? (
                         <BilledRateNote boxId={itemBoxId} billed={rateChange.billed} current={rateChange.current} document={isQuote ? (voucherType === 'proforma' ? 'proforma' : 'quotation') : undefined} onUseCurrent={isQuote ? undefined : () => applyCurrentRate(item.id)} />
@@ -3254,15 +3264,7 @@ export default function InvoicesPage() {
                             <span className="line-item__label">Amount</span> <strong>{formatCurrency(lineTotal, activeCurrencyCode)}</strong>
                           </span>
                         </div>
-                        <button
-                          type="button"
-                          className="button button--danger button--icon"
-                          onClick={() => removeItem(item.id)}
-                          title={`Remove line item ${index + 1}`}
-                          aria-label={`Remove line item ${index + 1}`}
-                        >
-                          <Trash2 size={15} />
-                        </button>
+                        {removeLineButton}
                       </div>
 
                       {detailsOpen ? (
