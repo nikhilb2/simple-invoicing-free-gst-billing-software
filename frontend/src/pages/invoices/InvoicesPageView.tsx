@@ -4,7 +4,7 @@ import { invoiceSaveWarningMessage } from '../../utils/invoiceSaveWarnings';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router-dom';
 import { shouldResetQuotationEntry } from '../../utils/quotationNavigation';
-import { Boxes, Lock, Plus, Repeat, Trash2 } from 'lucide-react';
+import { Boxes, History, Lock, Plus, Repeat, Trash2 } from 'lucide-react';
 import axios from 'axios';
 import api, { getApiErrorCode, getApiErrorMessage } from '../../api/client';
 import type { CompanyAccount, CompanyProfile, DiscountMode, Invoice, InvoiceCreate, Ledger, LedgerAddress, Payment, PaymentCreate, Product, DeliveryChallanConversionDraft, Quotation, QuotationConversionDraft, QuotationFields } from '../../types/api';
@@ -132,6 +132,9 @@ import { billedRateChange, lineAtCurrentRate, lineGstRateFor, savedLineGstRate, 
 import { createItem, lineDiscountType, type InvoiceFormItem } from './types';
 import { allowDecimalsPayload, canEditProducts } from './allowDecimals';
 import { useAuth } from '../../context/AuthContext';
+import { useAuthStore } from '../../store/useAuthStore';
+import { clearFormDraft, formDraftKey, localDraftStorage, readFormDraft, writeFormDraft } from '../../utils/formDraft';
+import { hasRealInput, keptDraftDroppedLines, keptDraftWhen, NEW_INVOICE_DRAFT_FORM, newInvoiceDraftFrom, newInvoiceDraftSnapshot, restoreNewInvoiceDraft, type NewInvoiceDraft } from '../../utils/newInvoiceDraft';
 import { defaultPaymentAccountId } from '../../utils/cashBank';
 import {
   billDiscountProblem,
@@ -197,6 +200,9 @@ function useComposerBarHeight(): (element: HTMLElement | null) => void {
   }, [bar]);
   return setBar;
 }
+
+/** Drafts whose notice has been shown in this page load (keyed by draft and save time), so one draft never shows it twice. */
+const keptDraftsShown = new Set<string>();
 
 export default function InvoicesPage() {
   const composerBarRef = useComposerBarHeight();
@@ -2387,6 +2393,14 @@ export default function InvoicesPage() {
       if (!editingInvoiceId && salesPersonShown && salesPersonsQuery.data) {
         rememberSalesPersonId(salesPersonCompanyId, salesPersonValue ? Number(salesPersonValue) : null);
       }
+      /* The bill is saved: the kept copy of it is done with (#870). Never from an edit or a copy. */
+      if (draftEligible) {
+        draftPendingRef.current = null;
+        clearFormDraft(draftKey, localDraftStorage());
+        setKeptNotice(null);
+        /* The form resets but may keep its customer: that alone is not a new draft. */
+        draftSavedSnapshotRef.current = newInvoiceDraftSnapshot(newInvoiceDraftFrom({ ledgerId: selectedLedgerId, items: [createItem(1)], referenceNotes: '', invoiceDate: draftToday, today: draftToday }));
+      }
       resetInvoiceForm();
       await refreshInvoicesAfterMutation();
     } catch (err) {
@@ -2534,6 +2548,156 @@ export default function InvoicesPage() {
     setVoucherType('sales');
   }, [location.key, location.state, navigationType, searchParams, openedAsQuote, composerLocked]);
 
+
+  /* An unfinished new bill is kept in this browser and comes back with a notice (#870).
+     Only a plain new sales bill: an edit, a copy, a conversion or a quotation never
+     reads the draft and never writes over it. */
+  const draftUserId = useAuthStore((state) => state.userId);
+  const draftKey = formDraftKey(draftUserId, activeCompanyId(), NEW_INVOICE_DRAFT_FORM);
+  const [draftToday] = useState(() => toIsoDate(new Date()));
+  /* Once the URL has named a saved document, this composer is never a plain new bill again. */
+  const draftBlockedRef = useRef(hasComposerDocumentParam(searchParams));
+  useEffect(() => {
+    if (hasComposerDocumentParam(searchParams)) draftBlockedRef.current = true;
+  }, [searchParams]);
+  const draftEligible = voucherType === 'sales' && !openedAsQuote && !composerLocked && repeatSource === null && !draftBlockedRef.current;
+  const currentDraft: NewInvoiceDraft = newInvoiceDraftFrom({ ledgerId: selectedLedgerId, items, referenceNotes, invoiceDate, today: draftToday });
+  const currentDraftSnapshot = newInvoiceDraftSnapshot(currentDraft);
+  const [keptNotice, setKeptNotice] = useState<{ savedAt: number; droppedItems: number; customerDropped: boolean; snapshot: string } | null>(null);
+  /* Start fresh remounts the form, so the Customer and item boxes drop the text they hold. */
+  const [freshStart, setFreshStart] = useState(0);
+  const draftRestoreStartedRef = useRef(false);
+  /** Writing starts once the restore has been decided (a state, so it starts on the render after the restore's own), so an empty form never replaces a kept draft. */
+  const [draftSettled, setDraftSettled] = useState(false);
+  const draftSavedSnapshotRef = useRef(currentDraftSnapshot);
+  const draftPendingRef = useRef<{ key: string; draft: NewInvoiceDraft } | null>(null);
+
+  function flushDraft() {
+    const pending = draftPendingRef.current;
+    draftPendingRef.current = null;
+    if (!pending) return;
+    if (hasRealInput(pending.draft)) writeFormDraft(pending.key, pending.draft, localDraftStorage());
+    else clearFormDraft(pending.key, localDraftStorage());
+  }
+
+  /* The mount effect above clears the customer; a development remount runs it again after a
+     restore, so the restore must run again too. Real unmounts drop these refs anyway. */
+  useEffect(() => () => {
+    draftRestoreStartedRef.current = false;
+  }, []);
+
+  /* Restore after the customers and items have loaded: before that every line would look deleted. */
+  useEffect(() => {
+    const data = composerQuery.data;
+    if (draftRestoreStartedRef.current || !data || !draftKey) return;
+    draftRestoreStartedRef.current = true;
+    if (!draftEligible) return;
+    const kept = readFormDraft<NewInvoiceDraft>(draftKey, localDraftStorage());
+    if (!kept) { setDraftSettled(true); return; }
+    const keptWhat = kept.value;
+    void (async () => {
+      const ledgerIds = new Set(data.ledgers.map((entry) => String(entry.id)));
+      const productIds = new Set(data.products.map((entry) => String(entry.id)));
+      /* Only the first 500 of each come with the page: ask for the rest by id before calling one deleted. */
+      const fetchedProducts: Product[] = [];
+      let fetchedLedger: Ledger | null = null;
+      if (data.ledgers.length >= 500 && keptWhat.ledgerId && !ledgerIds.has(keptWhat.ledgerId)) {
+        fetchedLedger = await fetchLedgerById(Number(keptWhat.ledgerId)).catch(() => null);
+        if (fetchedLedger) ledgerIds.add(String(fetchedLedger.id));
+      }
+      if (data.products.length >= 500) {
+        const missing = Array.from(new Set((keptWhat.lines ?? []).map((line) => line.productId))).filter((id) => id && !productIds.has(id));
+        const answers = await Promise.all(missing.map((id) => fetchProductById(Number(id)).catch(() => null)));
+        answers.forEach((product) => {
+          if (!product) return;
+          fetchedProducts.push(product);
+          productIds.add(String(product.id));
+        });
+      }
+      const restored = restoreNewInvoiceDraft(keptWhat, { ledgerIds, productIds });
+      /* The user started typing while the rest was fetched: theirs wins. */
+      const waited = fetchedLedger !== null || fetchedProducts.length > 0 || data.ledgers.length >= 500 || data.products.length >= 500;
+      const untouched = !waited || (!useInvoiceComposerStore.getState().selectedLedgerId && itemsRef.current.every((item) => item.productId === ''));
+      if (!restored || !untouched) {
+        if (!restored) clearFormDraft(draftKey, localDraftStorage());
+        setDraftSettled(true);
+        return;
+      }
+      if (fetchedLedger) setLedgers((current) => withLedger(current, fetchedLedger as Ledger));
+      if (fetchedProducts.length > 0) adoptProducts(fetchedProducts);
+      itemsRef.current = restored.items;
+      setItems(restored.items);
+      nextItemIdRef.current = restored.nextItemId;
+      setNextItemId(restored.nextItemId);
+      setReferenceNotes(restored.referenceNotes);
+      if (restored.invoiceDate) setInvoiceDate(restored.invoiceDate);
+      if (restored.ledgerId) setSelectedLedgerId(restored.ledgerId);
+      const snapshot = newInvoiceDraftSnapshot({
+        ledgerId: restored.ledgerId,
+        lines: restored.items.filter((item) => item.productId !== '').map((item) => ({
+          productId: item.productId, quantity: item.quantity, unit_price: item.unit_price, description: item.description,
+          discount_type: item.discount_type, discount_value: item.discount_value, serials: item.serials,
+        })),
+        referenceNotes: restored.referenceNotes,
+        invoiceDate: restored.invoiceDate && restored.invoiceDate !== draftToday ? restored.invoiceDate : null,
+      });
+      /* The kept copy is left alone until the user changes something, so its time stays true. */
+      draftSavedSnapshotRef.current = snapshot;
+      setDraftSettled(true);
+      const shownKey = `${draftKey}@${kept.savedAt}`;
+      if (!keptDraftsShown.has(shownKey)) {
+        keptDraftsShown.add(shownKey);
+        setKeptNotice({ savedAt: kept.savedAt, droppedItems: restored.droppedItems, customerDropped: restored.customerDropped, snapshot });
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- decided once, when the lists and the user are known
+  }, [composerQuery.data, draftKey, draftEligible]);
+
+  /* Keep the form about 500 ms after the last change. A form with no real input clears the draft. */
+  useEffect(() => {
+    if (!draftEligible || !draftKey || !draftSettled) return undefined;
+    if (currentDraftSnapshot === draftSavedSnapshotRef.current) {
+      /* Back to what is kept: an edit made and undone within the 500 ms leaves nothing to write. */
+      draftPendingRef.current = null;
+      return undefined;
+    }
+    draftPendingRef.current = { key: draftKey, draft: currentDraft };
+    const timer = window.setTimeout(() => {
+      draftSavedSnapshotRef.current = currentDraftSnapshot;
+      flushDraft();
+    }, 500);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the snapshot stands for the draft
+  }, [currentDraftSnapshot, draftEligible, draftKey, draftSettled]);
+  /* Leaving within the 500 ms (a menu tap, a refresh) must not lose the last edit. */
+  useEffect(() => {
+    const onPageHide = () => flushDraft();
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      window.removeEventListener('pagehide', onPageHide);
+      flushDraft();
+    };
+  }, []);
+
+  /* The notice goes as soon as anything in the form changes. */
+  useEffect(() => {
+    if (keptNotice && keptNotice.snapshot !== currentDraftSnapshot) setKeptNotice(null);
+  }, [keptNotice, currentDraftSnapshot]);
+
+  function startFresh() {
+    draftPendingRef.current = null;
+    clearFormDraft(draftKey, localDraftStorage());
+    setKeptNotice(null);
+    setSelectedLedgerId('');
+    customerTextRef.current = '';
+    setCustomerText('');
+    resetInvoiceForm();
+    draftSavedSnapshotRef.current = newInvoiceDraftSnapshot(newInvoiceDraftFrom({ ledgerId: '', items: [createItem(1)], referenceNotes: '', invoiceDate: draftToday, today: draftToday }));
+    setFreshStart((current) => current + 1);
+    /* After the remount: the new Customer box only answers a request made after it exists. */
+    window.setTimeout(() => setCustomerFocus((current) => ({ id: current.id + 1, open: false })), 0);
+  }
+
   const billTypeRow = showBillTypeRow({
     urlPicksDocument: urlPicksType,
     voucherType,
@@ -2662,6 +2826,22 @@ export default function InvoicesPage() {
             );
           })() : null}
 
+          {keptNotice ? (
+            <div className="repeat-notice" role="status" data-testid="kept-draft-notice">
+              <p className="repeat-notice__title">
+                <History size={16} aria-hidden="true" />
+                We kept your unfinished bill
+              </p>
+              <p className="repeat-notice__body">
+                From {keptDraftWhen(keptNotice.savedAt, Date.now())}. Check it, then tap <strong>Create invoice</strong>.
+              </p>
+              {keptDraftDroppedLines(keptNotice.droppedItems, keptNotice.customerDropped).map((line) => (
+                <p className="repeat-notice__body" key={line}>{line}</p>
+              ))}
+              <button type="button" className="link-button link-button--tap" onClick={startFresh}>Start fresh</button>
+            </div>
+          ) : null}
+
           <ComposerNextStep
             isNewSalesInvoice={isNewSalesInvoice}
             ledgerChosen={Boolean(selectedLedgerId)}
@@ -2770,7 +2950,7 @@ export default function InvoicesPage() {
             </p>
           ) : null}
 
-          <form ref={composerFormRef} className="stack" noValidate onSubmit={handleSubmitInvoice} onInvalidCapture={fieldErrors.onInvalidCapture}>
+          <form key={freshStart} ref={composerFormRef} className="stack" noValidate onSubmit={handleSubmitInvoice} onInvalidCapture={fieldErrors.onInvalidCapture}>
             {/* The bill type has a row of its own (#1214), so Customer and the date share the next one. */}
             <div className="field-grid composer-bill-type">
               {billTypeRow ? (

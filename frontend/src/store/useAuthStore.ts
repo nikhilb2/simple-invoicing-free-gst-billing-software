@@ -1,3 +1,4 @@
+import { clearAllFormDrafts, localDraftStorage } from '../utils/formDraft';
 import { create } from 'zustand';
 import api from '../api/client';
 import { identifyUser, resetAnalyticsUser } from '../lib/analytics';
@@ -24,6 +25,8 @@ function decodeEmailFromToken(token: string | null) {
 type AuthState = {
   token: string | null;
   userEmail: string | null;
+  /** The signed-in user's id from /auth/me; null until it answers. Keys the kept drafts (#870). */
+  userId: number | null;
   /** Set by logout() when the server ended the session; cleared by the next sign-in. */
   sessionEnded: { email: string | null } | null;
   userRole: UserProfile['role'] | null;
@@ -61,6 +64,7 @@ export type LogoutOptions = {
 export const useAuthStore = create<AuthState>((set, get) => ({
   token: localStorage.getItem('token'),
   userEmail: decodeEmailFromToken(localStorage.getItem('token')),
+  userId: null,
   sessionEnded: null,
   userRole: null,
   companyRole: null,
@@ -92,6 +96,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       // id, and a different stored id later means another tab switched.
       settlePageCompanyId(typeof res.data.active_company_id === 'number' ? String(res.data.active_company_id) : null);
       set({
+        userId: res.data.id,
         userRole: res.data.role,
         companyRole: res.data.company_role ?? null,
         canManagePlatform: res.data.can_manage_platform ?? false,
@@ -156,6 +161,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     // Cached figures belong to the user who fetched them. The tab is not reloaded,
     // so without this the next login would show them until they went stale.
     queryClient.clear();
-    set({ token: null, userEmail: null, sessionEnded: sessionEnded ?? null, userRole: null, companyRole: null, canManagePlatform: false, profileLoaded: false, fullName: null, firstInvoiceTourStatus: undefined });
+    // Whoever signs in next on this browser must not find this user's unfinished forms (#870).
+    clearAllFormDrafts(localDraftStorage());
+    set({ token: null, userEmail: null, userId: null, sessionEnded: sessionEnded ?? null, userRole: null, companyRole: null, canManagePlatform: false, profileLoaded: false, fullName: null, firstInvoiceTourStatus: undefined });
   },
 }));
