@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Copy, Key, Plus, Trash2 } from 'lucide-react';
 import api, { getApiErrorMessage } from '../api/client';
 import type { ApiKey, ApiKeyCreate, ApiKeyCreateResponse } from '../types/api';
@@ -93,7 +94,7 @@ function CreateModal({ onClose, onCreated }: CreateModalProps) {
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. MCP Server"
+              placeholder="e.g. Stock sync script"
               required
               maxLength={255}
             />
@@ -263,7 +264,10 @@ export default function ApiKeysPage() {
         <div>
           <p className="eyebrow">Settings</p>
           <h1 className="page-title">API Keys</h1>
-          <p className="section-copy">Manage long-lived API keys for MCP server and integrations.</p>
+          <p className="section-copy">
+            Keys for your own scripts and tools that use the REST API. To connect Claude, ChatGPT or another AI assistant, use{' '}
+            <Link to="/settings/connected-apps">Connected Apps</Link> instead.
+          </p>
         </div>
         <button className="button button--primary" onClick={() => setShowCreate(true)}>
           <Plus size={16} />
@@ -276,7 +280,7 @@ export default function ApiKeysPage() {
       ) : keys.length === 0 ? (
         <div className="empty-state">
           <Key size={32} opacity={0.3} />
-          <p>No API keys yet. Create one to authenticate the MCP server.</p>
+          <p>No API keys yet. Create one when a script or tool needs to use the REST API.</p>
         </div>
       ) : (
         <div className="panel">

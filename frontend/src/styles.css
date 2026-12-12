@@ -894,6 +894,13 @@ input[type='radio'] {
   overflow-wrap: anywhere;
 }
 
+.section-copy a:not(.button):not(.link-button) {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  padding-block: 4px;
+}
+
 /* An inline validation message under a field, shown before the form is sent. */
 .field-error {
   color: var(--danger);
