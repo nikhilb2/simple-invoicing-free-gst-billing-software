@@ -4,6 +4,7 @@ import axios from 'axios';
 import { AnimatePresence, motion } from 'framer-motion';
 import ModalCloseButton from './ModalCloseButton';
 import { useFY } from '../context/FYContext';
+import { checkNewFyStartYear, fyDateRangeText, fyLabel } from '../utils/newFinancialYear';
 
 function fyFromStartYear(year: number) {
   const end = year + 1;
@@ -35,16 +36,56 @@ type Props = {
 export default function NewFinancialYearDialog({ open, onClose, defaultStartYear, onCreated }: Props) {
   const { fyList, createFY } = useFY();
   const [startYear, setStartYear] = useState('');
-  const [error, setError] = useState('');
+  const [serverError, setServerError] = useState('');
   const [warnings, setWarnings] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
+  // Create first asks once, inside the same box, because an added year
+  // cannot be renamed or deleted (#1689).
+  const [confirming, setConfirming] = useState(false);
+  const [createTapped, setCreateTapped] = useState(false);
+
+  const existingStartYears = fyList.map((fy) => Number(fy.start_date.slice(0, 4)));
+  const check = checkNewFyStartYear(startYear, existingStartYears, new Date());
+  // The message shows once 4 digits are typed, and when Create is tapped
+  // with anything else in the field. A server failure shows under the
+  // field too, after going back from the confirm step.
+  const fieldError =
+    (!check.ok && (startYear.trim().length >= 4 || createTapped) ? check.error : '') || serverError;
 
   useEffect(() => {
     if (!open) return;
     setStartYear(defaultStartYear === undefined ? '' : String(defaultStartYear));
-    setError('');
+    setServerError('');
     setWarnings([]);
+    setConfirming(false);
+    setCreateTapped(false);
   }, [open, defaultStartYear]);
+
+  const createNewFY = async () => {
+    if (!check.ok) return;
+    const { label, start_date, end_date } = fyFromStartYear(check.startYear);
+    setServerError('');
+    setSubmitting(true);
+    try {
+      const created = await createFY(label, start_date, end_date);
+      // Created either way, but these need reading before the dialog goes.
+      if (created.length > 0) {
+        setWarnings(created);
+      } else {
+        onClose();
+        onCreated?.(label);
+      }
+    } catch (err) {
+      setConfirming(false);
+      if (axios.isAxiosError(err) && err.response?.status === 409) {
+        setServerError(`Financial year ${label} already exists.`);
+      } else {
+        setServerError('Failed to create financial year. Please try again.');
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   // Escape closes this dialog only. It can open over another dialog (the invoice
   // modal, a payment dialog) whose own Escape handler listens on window too, so the
@@ -89,84 +130,96 @@ export default function NewFinancialYearDialog({ open, onClose, defaultStartYear
               <h2 className="nav-panel__title">New Financial Year</h2>
               <ModalCloseButton onClick={onClose} label="Close new financial year" />
             </div>
+            {warnings.length > 0 ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                {warnings.map((warning) => (
+                  <p key={warning} className="field-warning" role="alert">{warning}</p>
+                ))}
+                <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end', marginTop: '0.5rem' }}>
+                  <button type="button" className="button button--ghost" onClick={onClose}>
+                    Close
+                  </button>
+                </div>
+              </div>
+            ) : confirming && check.ok ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                <div className="summary-box">
+                  <p style={{ margin: 0, fontWeight: 700 }}>
+                    Add FY {fyLabel(check.startYear)} ({fyDateRangeText(check.startYear)})?
+                  </p>
+                  <p style={{ margin: '0.5rem 0 0', color: 'var(--muted)' }}>
+                    Once added, a financial year can't be renamed or deleted.
+                  </p>
+                </div>
+                <div className="button-row" style={{ justifyContent: 'flex-end', marginTop: '0.5rem' }}>
+                  <button
+                    type="button"
+                    className="button button--ghost"
+                    disabled={submitting}
+                    onClick={() => setConfirming(false)}
+                  >
+                    Go back
+                  </button>
+                  <button
+                    type="button"
+                    className="button button--primary"
+                    disabled={submitting}
+                    onClick={createNewFY}
+                  >
+                    {submitting ? 'Creating…' : `Add FY ${fyLabel(check.startYear)}`}
+                  </button>
+                </div>
+              </div>
+            ) : (
             <form
-              onSubmit={async (e) => {
+              onSubmit={(e) => {
                 e.preventDefault();
                 // React events cross portals: a composer form around the button must not submit too.
                 e.stopPropagation();
-                const yr = parseInt(startYear, 10);
-                if (isNaN(yr) || yr < 2000 || yr > 2099) {
-                  setError('Please enter a valid starting year (2000–2099).');
-                  return;
-                }
-                const { label, start_date, end_date } = fyFromStartYear(yr);
-                if (fyList.some((fy) => fy.label === label)) {
-                  setError(`Financial year ${label} already exists.`);
-                  return;
-                }
-                setError('');
-                setSubmitting(true);
-                try {
-                  const created = await createFY(label, start_date, end_date);
-                  // Created either way, but these need reading before the dialog goes.
-                  if (created.length > 0) {
-                    setWarnings(created);
-                  } else {
-                    onClose();
-                    onCreated?.(label);
-                  }
-                } catch (err) {
-                  if (axios.isAxiosError(err) && err.response?.status === 409) {
-                    setError(`Financial year ${label} already exists.`);
-                  } else {
-                    setError('Failed to create financial year. Please try again.');
-                  }
-                } finally {
-                  setSubmitting(false);
-                }
+                setCreateTapped(true);
+                if (!check.ok) return;
+                setServerError('');
+                setConfirming(true);
               }}
             >
               <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
                 <label style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem', fontSize: '0.875rem', fontWeight: 500 }}>
                   Starting year (e.g. 2025)
                   <input
+                    id="new-fy-start-year"
                     className="input"
                     type="number"
-                    min="2000"
-                    max="2099"
                     value={startYear}
-                    onChange={(e) => setStartYear(e.target.value)}
+                    onChange={(e) => {
+                      setStartYear(e.target.value);
+                      setServerError('');
+                    }}
+                    aria-invalid={fieldError ? true : undefined}
+                    aria-describedby={fieldError ? 'new-fy-start-year-error' : undefined}
                     autoFocus
                   />
+                  {fieldError && (
+                    <span id="new-fy-start-year-error" className="field-error field-error--block" role="alert">
+                      {fieldError}
+                    </span>
+                  )}
                 </label>
-                {startYear && (() => {
-                  const yr = parseInt(startYear, 10);
-                  if (!isNaN(yr) && yr >= 2000 && yr <= 2099) {
-                    const p = fyFromStartYear(yr);
-                    return (
-                      <p style={{ fontSize: '0.825rem', opacity: 0.7, margin: 0 }}>
-                        FY {p.label} · Apr 1, {yr} → Mar 31, {yr + 1}
-                      </p>
-                    );
-                  }
-                  return null;
-                })()}
-                {error && <p style={{ color: 'var(--error)', fontSize: '0.85rem' }}>{error}</p>}
-                {warnings.map((warning) => (
-                  <p key={warning} className="field-warning" role="alert">{warning}</p>
-                ))}
+                {check.ok && (
+                  <p style={{ fontSize: '0.825rem', opacity: 0.7, margin: 0 }}>
+                    FY {fyLabel(check.startYear)} · {fyDateRangeText(check.startYear)}
+                  </p>
+                )}
                 <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end', marginTop: '0.5rem' }}>
                   <button type="button" className="button button--ghost" onClick={onClose}>
-                    {warnings.length > 0 ? 'Close' : 'Cancel'}
+                    Cancel
                   </button>
-                  {warnings.length === 0 ? (
-                    <button type="submit" className="button" disabled={submitting}>
-                      {submitting ? 'Creating…' : 'Create'}
-                    </button>
-                  ) : null}
+                  <button type="submit" className="button button--primary">
+                    Create
+                  </button>
                 </div>
               </div>
             </form>
+            )}
           </motion.div>
         </motion.div>
       )}

@@ -344,7 +344,7 @@ export async function financialYearLabels(page: Page): Promise<string[]> {
 
 /**
  * Helper: make sure a financial year exists and make it the active one,
- * through the sidebar switcher. Creates the year if the API says it is
+ * through the sidebar switcher. Creates the year through the API if it is
  * missing, then waits for its option to load before clicking it. The
  * dropdown is closed when this returns, so it is safe to call repeatedly.
  *
@@ -362,13 +362,31 @@ export async function ensureAndActivateFY(page: Page, startYear: number, label: 
   await expect(listbox).toBeVisible({ timeout: 5_000 });
 
   if (!exists) {
-    await listbox.locator('button:has-text("+ New FY")').click();
-    const dialog = page.locator('[role="dialog"][aria-label="Create new financial year"]');
-    await expect(dialog).toBeVisible({ timeout: 5_000 });
-    await dialog.locator('input[type="number"]').fill(String(startYear));
-    await dialog.locator('button:has-text("Create")').click();
-    await expect(dialog).not.toBeVisible({ timeout: Number((globalThis as any).process?.env?.E2E_EXPECT_TIMEOUT_MS || '5000') });
-    // Reopen the dropdown to activate
+    // Seed through the API, not the New FY box: the box only adds a year
+    // right next to the existing ones (#1689), and the years these tests
+    // set up are far in the future on purpose.
+    await page.evaluate(
+      async ({ startYear: year, label: yearLabel }) => {
+        const token = localStorage.getItem('token');
+        const response = await fetch('/api/financial-years/', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify({
+            label: yearLabel,
+            start_date: `${year}-04-01`,
+            end_date: `${year + 1}-03-31`,
+          }),
+        });
+        if (!response.ok) throw new Error(`/financial-years/ -> ${response.status}`);
+      },
+      { startYear, label },
+    );
+    // Reload so the switcher fetches its list again with the new year in it,
+    // then reopen the dropdown.
+    await page.reload();
     await fyButton.click();
     await expect(listbox).toBeVisible({ timeout: 5_000 });
   }

@@ -90,26 +90,23 @@ test.describe('Financial Year Switcher', () => {
 
     // Submit with empty year field
     await dialog.locator('button:has-text("Create")').click();
-    await expect(dialog.locator('text=Please enter a valid starting year (2000–2099).')).toBeVisible({ timeout: 3_000 });
+    await expect(dialog.locator('text=Enter a 4-digit starting year, like 2027.')).toBeVisible({ timeout: 3_000 });
   });
 
   test('can create a new financial year', async ({ authedPage: page }) => {
-    const testYear = 2030;
-    const testLabel = '2030-31';
+    // Only a year right next to the existing ones can be added (#1689),
+    // so take the year after the latest existing one.
+    const labels = await financialYearLabels(page);
+    const startYears = labels.map((label) => parseInt(label.split('-')[0], 10)).filter((y) => !Number.isNaN(y));
+    const now = new Date();
+    const currentStartYear = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
+    const testYear = startYears.length > 0 ? Math.max(...startYears) + 1 : currentStartYear + 1;
+    const testLabel = `${testYear}-${String(testYear + 1).slice(-2)}`;
 
     const fyButton = page.getByTestId('fy-switcher');
     await fyButton.click();
     const listbox = page.locator('[role="listbox"]');
     await expect(listbox).toBeVisible({ timeout: 5_000 });
-
-    // If FY already exists from a previous run, just verify it's there and skip.
-    // Ask the API: the switcher's list loads asynchronously, so an instant
-    // isVisible() can miss an existing year.
-    if ((await financialYearLabels(page)).includes(testLabel)) {
-      await expect(listbox.locator(`button:has-text("${testLabel}")`).first()).toBeVisible({ timeout: 10_000 });
-      await page.locator('h1').first().click();
-      return;
-    }
 
     await listbox.locator('button:has-text("+ New FY")').click();
 
@@ -120,12 +117,36 @@ test.describe('Financial Year Switcher', () => {
 
     await dialog.locator('button:has-text("Create")').click();
 
+    // Create asks once before adding, naming the year (#1689).
+    await expect(dialog.getByText(`Add FY ${testLabel} (`)).toBeVisible({ timeout: 3_000 });
+    await expect(dialog.locator("text=Once added, a financial year can't be renamed or deleted.")).toBeVisible();
+    await dialog.locator(`button:has-text("Add FY ${testLabel}")`).click();
+
     // Modal should close
     await expect(dialog).not.toBeVisible({ timeout: Number((globalThis as any).process?.env?.E2E_EXPECT_TIMEOUT_MS || '5000') });
 
     // New FY should appear in the dropdown
     await fyButton.click();
     await expect(page.locator(`[role="listbox"] button:has-text("${testLabel}")`)).toBeVisible({ timeout: 5_000 });
+  });
+
+  test('refuses a year that does not fit next to the existing years', async ({ authedPage: page }) => {
+    const fyButton = page.getByTestId('fy-switcher');
+    await fyButton.click();
+    const listbox = page.locator('[role="listbox"]');
+    await expect(listbox).toBeVisible({ timeout: 5_000 });
+    await listbox.locator('button:has-text("+ New FY")').click();
+
+    const dialog = page.locator('[role="dialog"][aria-label="Create new financial year"]');
+    await expect(dialog).toBeVisible({ timeout: 5_000 });
+
+    await dialog.locator('input[type="number"]').fill('2072');
+    await expect(dialog.locator('text=can be added. A new year goes right after your last year')).toBeVisible({ timeout: 3_000 });
+    await dialog.locator('button:has-text("Create")').click();
+
+    // Still open, and 2072-73 was not added.
+    await expect(dialog).toBeVisible({ timeout: 3_000 });
+    expect(await financialYearLabels(page)).not.toContain('2072-73');
   });
 
   test('cannot create a duplicate financial year', async ({ authedPage: page }) => {
@@ -170,8 +191,13 @@ test.describe('Financial Year Switcher', () => {
       await listbox.locator('button:has-text("+ New FY")').click();
       const dialog = page.locator('[role="dialog"][aria-label="Create new financial year"]');
       await expect(dialog).toBeVisible({ timeout: 5_000 });
-      await dialog.locator('input[type="number"]').fill('2035');
+      const labels = await financialYearLabels(page);
+      const startYears = labels.map((label) => parseInt(label.split('-')[0], 10)).filter((y) => !Number.isNaN(y));
+      const nextYear = Math.max(...startYears) + 1;
+      const nextLabel = `${nextYear}-${String(nextYear + 1).slice(-2)}`;
+      await dialog.locator('input[type="number"]').fill(String(nextYear));
       await dialog.locator('button:has-text("Create")').click();
+      await dialog.locator(`button:has-text("Add FY ${nextLabel}")`).click();
       await expect(dialog).not.toBeVisible({ timeout: Number((globalThis as any).process?.env?.E2E_EXPECT_TIMEOUT_MS || '5000') });
 
       // Re-open dropdown
