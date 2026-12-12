@@ -7,6 +7,7 @@ import { shouldResetQuotationEntry } from '../../utils/quotationNavigation';
 import { Boxes, Lock, Plus, Repeat, Trash2 } from 'lucide-react';
 import axios from 'axios';
 import api, { getApiErrorCode, getApiErrorMessage } from '../../api/client';
+import { showsComposerLoadError } from './composerLoadError';
 import type { CompanyAccount, CompanyProfile, DiscountMode, Invoice, InvoiceCreate, Ledger, LedgerAddress, Payment, PaymentCreate, Product, DeliveryChallanConversionDraft, Quotation, QuotationConversionDraft, QuotationFields } from '../../types/api';
 import InvoicePreview from '../../components/InvoicePreview';
 import QuotationPreview from '../../components/QuotationPreview';
@@ -683,11 +684,14 @@ export default function InvoicesPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
 
+  /* A failed background refetch keeps the data it had and shows nothing (#1733). */
   useEffect(() => {
-    if (!composerQuery.error) {
+    if (!showsComposerLoadError(composerQuery.error, composerQuery.data !== undefined)) {
       return;
     }
     setError(getApiErrorMessage(composerQuery.error, 'Unable to load invoice data'));
+  // Only a new error raises the toast; data arriving later must not re-raise an old one.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [composerQuery.error]);
 
   const activeCurrencyCode = company?.currency_code || 'INR';
