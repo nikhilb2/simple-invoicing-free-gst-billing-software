@@ -118,7 +118,7 @@ test.describe('Financial Year Switcher', () => {
     await dialog.locator('button:has-text("Create")').click();
 
     // Create asks once before adding, naming the year (#1689).
-    await expect(dialog.locator(`text=Add FY ${testLabel}`)).toBeVisible({ timeout: 3_000 });
+    await expect(dialog.getByText(`Add FY ${testLabel} (`)).toBeVisible({ timeout: 3_000 });
     await expect(dialog.locator("text=Once added, a financial year can't be renamed or deleted.")).toBeVisible();
     await dialog.locator(`button:has-text("Add FY ${testLabel}")`).click();
 
