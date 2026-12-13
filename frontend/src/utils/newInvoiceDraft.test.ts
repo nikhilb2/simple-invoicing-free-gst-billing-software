@@ -6,8 +6,12 @@ import {
   hasRealInput,
   keptDraftDroppedLines,
   keptDraftWhen,
+  draftFormName,
+  draftKindOf,
   keptNoticeStays,
+  keptNoticeTitle,
   newInvoiceDraftFrom,
+  restoresOnSwitch,
   restoreNewInvoiceDraft,
   type NewInvoiceDraft,
 } from './newInvoiceDraft';
@@ -160,6 +164,121 @@ describe('kept-bill notice wiring in the composer', () => {
   });
 
   it('only renders the notice on a bill the draft applies to', () => {
-    expect(view).toContain('{keptNotice && draftEligible ? (');
+    expect(view).toContain('{keptNotice && draftEligible && keptNotice.kind === draftKind ? (');
+  });
+});
+
+describe('a purchase bill keeps its own draft (#870, step 2)', () => {
+  const purchase = (over: Partial<Parameters<typeof newInvoiceDraftFrom>[0]> = {}) => newInvoiceDraftFrom({
+    ledgerId: '', items: [createItem(1)], referenceNotes: '', invoiceDate: today, today, ...over,
+  }, 'purchase');
+
+  it('has its own key, apart from the sales one', () => {
+    expect(draftFormName('sales')).toBe('invoice:new');
+    expect(draftFormName('purchase')).toBe('invoice:new:purchase');
+    expect(draftKindOf('sales')).toBe('sales');
+    expect(draftKindOf('purchase')).toBe('purchase');
+    expect(draftKindOf('quotation')).toBeNull();
+  });
+
+  it('titles the notice by type; the sales title is unchanged', () => {
+    expect(keptNoticeTitle('sales')).toBe('We kept your unfinished bill');
+    expect(keptNoticeTitle('purchase')).toBe('We kept your unfinished purchase bill');
+  });
+
+  it('keeps the supplier, the lines with serials, a changed date and the Supplier Invoice #', () => {
+    const draft = purchase({
+      ledgerId: '4', items: [lineWith(1, '9', { serials: ['S1', 'S2'] })], invoiceDate: '2026-12-01', supplierInvoiceNumber: 'SUP-77',
+    });
+    expect(draft).toMatchObject({ ledgerId: '4', invoiceDate: '2026-12-01', supplierInvoiceNumber: 'SUP-77' });
+    expect(draft.lines[0].serials).toEqual(['S1', 'S2']);
+  });
+
+  it('neither keeps nor restores Reference Notes', () => {
+    expect(purchase({ ledgerId: '4', referenceNotes: 'PO 14' }).referenceNotes).toBe('');
+    const stored = { ...purchase({ ledgerId: '4', supplierInvoiceNumber: 'S' }), referenceNotes: 'PO 14' };
+    const restored = restoreNewInvoiceDraft(stored, { ledgerIds: ids('4'), productIds: ids() }, 'purchase');
+    expect(restored?.referenceNotes).toBe('');
+    expect(restoreNewInvoiceDraft({ ...stored, ledgerId: '', supplierInvoiceNumber: '' }, { ledgerIds: ids(), productIds: ids() }, 'purchase')).toBeNull();
+  });
+
+  it('brings the Supplier Invoice # back, and a draft with only that is worth restoring', () => {
+    const stored = purchase({ supplierInvoiceNumber: 'SUP-77' });
+    const restored = restoreNewInvoiceDraft(stored, { ledgerIds: ids(), productIds: ids() }, 'purchase');
+    expect(restored?.supplierInvoiceNumber).toBe('SUP-77');
+  });
+
+  it('a sales draft is the same shape as before (no supplier field)', () => {
+    expect(Object.keys(form({ ledgerId: '4' }))).toEqual(['ledgerId', 'lines', 'referenceNotes', 'invoiceDate']);
+  });
+
+  it('a typed Supplier Invoice # counts as real input on a purchase bill; the date alone does not', () => {
+    expect(hasRealInput(purchase({ supplierInvoiceNumber: 'SUP-77' }))).toBe(true);
+    expect(hasRealInput(purchase({ supplierInvoiceNumber: '  ' }))).toBe(false);
+    expect(hasRealInput(purchase({ invoiceDate: '2026-12-01' }))).toBe(false);
+    expect(hasRealInput(purchase({ ledgerId: '4' }))).toBe(true);
+    expect(hasRealInput(purchase({ items: [lineWith(1, '9')] }))).toBe(true);
+  });
+
+  describe('switching the Bill type', () => {
+    const state = (over: Partial<Parameters<typeof newInvoiceDraftFrom>[0]> = {}) => ({
+      ledgerId: '', items: [createItem(1)], referenceNotes: '', invoiceDate: today, today, ...over,
+    });
+
+    it('restores the other type only when nothing real is on screen', () => {
+      expect(restoresOnSwitch(state(), 'purchase')).toBe(true);
+      expect(restoresOnSwitch(state({ invoiceDate: '2026-12-01' }), 'sales')).toBe(true);
+      expect(restoresOnSwitch(state({ ledgerId: '4' }), 'purchase')).toBe(false);
+      expect(restoresOnSwitch(state({ items: [lineWith(1, '9')] }), 'sales')).toBe(false);
+    });
+
+    it('a Supplier Invoice # alone on a purchase bill: switching to Sales restores nothing and replaces nothing', () => {
+      expect(restoresOnSwitch(state({ supplierInvoiceNumber: 'SUP-77' }), 'purchase')).toBe(false);
+    });
+
+    it('notes alone on a sales bill count as real input; on a purchase bill they are not shown, so they do not', () => {
+      expect(restoresOnSwitch(state({ referenceNotes: 'PO 14' }), 'sales')).toBe(false);
+      expect(restoresOnSwitch(state({ referenceNotes: 'PO 14' }), 'purchase')).toBe(true);
+    });
+  });
+});
+
+describe('purchase draft wiring in the composer (#870, step 2)', () => {
+  const view = fs.readFileSync(path.resolve(__dirname, '../pages/invoices/InvoicesPageView.tsx'), 'utf8');
+  const block = (name: string) => {
+    const start = view.indexOf(`function ${name}(`);
+    expect(start, name).toBeGreaterThan(0);
+    return view.slice(start, view.indexOf('\n  }\n', start));
+  };
+
+  it('a Bill type change goes through the switch, which hides the notice and restores only on an empty screen', () => {
+    expect(block('changeVoucherType')).toContain('switchKeptDraft(draftKindOf(next));');
+    const body = block('switchKeptDraft');
+    expect(body).toContain('setKeptNotice(null);');
+    expect(body).toContain('restoresOnSwitch(draftFormState, from)');
+    expect(body).toContain('restoreKeptDraft(to, key, data, true)');
+    // What is on screen is not written to the new type until it changes.
+    expect(body).toContain('draftSavedSnapshotRef.current = newInvoiceDraftSnapshot(newInvoiceDraftFrom(draftFormState, to))');
+  });
+
+  it('the notice title comes from the notice type, and a switch back shows it again', () => {
+    expect(view).toContain('{keptNoticeTitle(keptNotice.kind)}');
+    expect(view).toContain('if (switched || !keptDraftsShown.has(shownKey))');
+  });
+
+  it('Start fresh clears only the draft of the type on screen', () => {
+    const body = block('startFresh');
+    expect(body).toContain('clearFormDraft(draftKey, localDraftStorage());');
+    expect(body).not.toContain('draftKeyFor');
+    expect(view).toContain('const draftKey = draftKeyFor(draftKind ?? \'sales\');');
+  });
+
+  it('opening the composer restores only the sales draft: the first restore uses the type on screen, Sales', () => {
+    expect(view).toContain("useState<ComposerVoucherType>('sales')");
+    expect(view).toContain("void restoreKeptDraft(draftKind ?? 'sales', draftKey, composerQuery.data, false);");
+  });
+
+  it('a purchase restore fills the Supplier Invoice # and leaves the notes alone', () => {
+    expect(view).toContain("if (kind === 'purchase') setSupplierInvoiceNumber(restored.supplierInvoiceNumber);\n      else setReferenceNotes(restored.referenceNotes);");
   });
 });

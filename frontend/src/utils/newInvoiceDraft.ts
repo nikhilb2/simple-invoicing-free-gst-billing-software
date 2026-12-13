@@ -11,6 +11,24 @@ import { createItem } from '../pages/invoices/types';
 
 /** The form key in `form_draft:<user>:<company>:<form>`. */
 export const NEW_INVOICE_DRAFT_FORM = 'invoice:new';
+/** A purchase bill has its own kept draft (#870, step 2). */
+export const NEW_PURCHASE_DRAFT_FORM = 'invoice:new:purchase';
+
+/** The two Bill types that keep a draft. Every other type keeps none. */
+export type DraftKind = 'sales' | 'purchase';
+
+export function draftKindOf(voucherType: string): DraftKind | null {
+  return voucherType === 'sales' ? 'sales' : voucherType === 'purchase' ? 'purchase' : null;
+}
+
+export function draftFormName(kind: DraftKind): string {
+  return kind === 'purchase' ? NEW_PURCHASE_DRAFT_FORM : NEW_INVOICE_DRAFT_FORM;
+}
+
+/** The notice title: the sales one is unchanged. */
+export function keptNoticeTitle(kind: DraftKind): string {
+  return kind === 'purchase' ? 'We kept your unfinished purchase bill' : 'We kept your unfinished bill';
+}
 
 export type NewInvoiceDraftLine = {
   productId: string;
@@ -28,6 +46,8 @@ export type NewInvoiceDraft = {
   referenceNotes: string;
   /** ISO date, only when the user changed it from today's. */
   invoiceDate: string | null;
+  /** Purchase drafts only: the Supplier Invoice #. */
+  supplierInvoiceNumber?: string;
 };
 
 /** The parts of the composer the draft is built from. */
@@ -36,6 +56,8 @@ export type NewInvoiceFormState = {
   items: InvoiceFormItem[];
   referenceNotes: string;
   invoiceDate: string;
+  /** Purchase bills only. */
+  supplierInvoiceNumber?: string;
   /** The date the composer opened with; a date equal to it is not a user's change. */
   today: string;
 };
@@ -53,18 +75,31 @@ function keptLine(item: InvoiceFormItem): NewInvoiceDraftLine {
 }
 
 /** A line only counts once it has an item: a typed name that is not saved is not kept. */
-export function newInvoiceDraftFrom(state: NewInvoiceFormState): NewInvoiceDraft {
-  return {
+export function newInvoiceDraftFrom(state: NewInvoiceFormState, kind: DraftKind = 'sales'): NewInvoiceDraft {
+  const draft: NewInvoiceDraft = {
     ledgerId: state.ledgerId,
     lines: state.items.filter((item) => item.productId !== '').map(keptLine),
-    referenceNotes: state.referenceNotes,
+    // Reference Notes are not shown on a purchase bill: a purchase draft never keeps them.
+    referenceNotes: kind === 'purchase' ? '' : state.referenceNotes,
     invoiceDate: state.invoiceDate && state.invoiceDate !== state.today ? state.invoiceDate : null,
   };
+  if (kind === 'purchase') draft.supplierInvoiceNumber = state.supplierInvoiceNumber ?? '';
+  return draft;
 }
 
-/** Real input: a customer, or a line with an item, or notes. The date alone never counts. */
+/**
+ * Whether a Bill type switch brings the other type's kept bill back: only when
+ * nothing real is on screen (judged as the type being left). With real input on
+ * screen nothing is restored and nothing on screen is replaced.
+ */
+export function restoresOnSwitch(state: NewInvoiceFormState, from: DraftKind): boolean {
+  return !hasRealInput(newInvoiceDraftFrom(state, from));
+}
+
+/** Real input: a customer or supplier, or a line with an item, or notes, or a Supplier Invoice #. The date alone never counts. */
 export function hasRealInput(draft: NewInvoiceDraft): boolean {
-  return draft.ledgerId !== '' || draft.lines.length > 0 || draft.referenceNotes.trim() !== '';
+  return draft.ledgerId !== '' || draft.lines.length > 0 || draft.referenceNotes.trim() !== ''
+    || (draft.supplierInvoiceNumber ?? '').trim() !== '';
 }
 
 /** Equal for two drafts exactly when the user has changed nothing between them. */
@@ -78,6 +113,7 @@ function isDraftLike(value: unknown): value is NewInvoiceDraft {
   return typeof v.ledgerId === 'string'
     && typeof v.referenceNotes === 'string'
     && (v.invoiceDate === null || typeof v.invoiceDate === 'string')
+    && (v.supplierInvoiceNumber === undefined || typeof v.supplierInvoiceNumber === 'string')
     && Array.isArray(v.lines)
     && v.lines.every((line) => line && typeof line === 'object' && typeof (line as Record<string, unknown>).productId === 'string');
 }
@@ -87,6 +123,8 @@ export type RestoredNewInvoice = {
   items: InvoiceFormItem[];
   nextItemId: number;
   referenceNotes: string;
+  /** Purchase bills only; empty otherwise. */
+  supplierInvoiceNumber: string;
   /** Null: keep today's date. */
   invoiceDate: string | null;
   droppedItems: number;
@@ -100,14 +138,16 @@ export type RestoredNewInvoice = {
 export function restoreNewInvoiceDraft(
   value: unknown,
   existing: { ledgerIds: ReadonlySet<string>; productIds: ReadonlySet<string> },
+  kind: DraftKind = 'sales',
 ): RestoredNewInvoice | null {
   if (!isDraftLike(value)) return null;
   const customerDropped = value.ledgerId !== '' && !existing.ledgerIds.has(value.ledgerId);
   const kept = value.lines.filter((line) => existing.productIds.has(line.productId));
   const droppedItems = value.lines.length - kept.length;
   const ledgerId = customerDropped ? '' : value.ledgerId;
-  const referenceNotes = value.referenceNotes;
-  if (ledgerId === '' && kept.length === 0 && referenceNotes.trim() === '') return null;
+  const referenceNotes = kind === 'purchase' ? '' : value.referenceNotes;
+  const supplierInvoiceNumber = kind === 'purchase' ? (value.supplierInvoiceNumber ?? '') : '';
+  if (ledgerId === '' && kept.length === 0 && referenceNotes.trim() === '' && supplierInvoiceNumber.trim() === '') return null;
   const items = kept.length > 0
     ? kept.map((line, index) => ({
       ...createItem(index + 1, line.productId, line.unit_price),
@@ -125,6 +165,7 @@ export function restoreNewInvoiceDraft(
     items,
     nextItemId: items.length + 1,
     referenceNotes,
+    supplierInvoiceNumber,
     invoiceDate: value.invoiceDate,
     droppedItems,
     customerDropped,

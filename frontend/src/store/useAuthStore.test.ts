@@ -106,6 +106,23 @@ describe('auth store and the native bridge', () => {
     expect(Object.keys(store).filter((key) => key.startsWith('form_draft:'))).toEqual([]);
   });
 
+  it('logout clears the kept purchase draft too (#870, step 2)', () => {
+    store['form_draft:7:3:invoice:new:purchase'] = '{}';
+
+    useAuthStore.getState().logout();
+
+    expect(Object.keys(store).filter((key) => key.startsWith('form_draft:'))).toEqual([]);
+  });
+
+  it('keeps the kept purchase draft when the server ended the session (#870, step 2)', () => {
+    store.token = 'access';
+    store['form_draft:7:3:invoice:new:purchase'] = '{}';
+
+    useAuthStore.getState().logout({ remote: false, notifyNative: false, sessionEnded: { email: 'a@example.com' } });
+
+    expect(store['form_draft:7:3:invoice:new:purchase']).toBe('{}');
+  });
+
   it('keeps the kept form drafts when the server ended the session (#870)', () => {
     store.token = 'access';
     store['form_draft:7:3:invoice:new'] = '{}';

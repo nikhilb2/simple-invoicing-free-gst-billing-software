@@ -136,7 +136,7 @@ import { allowDecimalsPayload, canEditProducts } from './allowDecimals';
 import { useAuth } from '../../context/AuthContext';
 import { useAuthStore } from '../../store/useAuthStore';
 import { clearFormDraft, formDraftKey, localDraftStorage, readFormDraft, writeFormDraft } from '../../utils/formDraft';
-import { hasRealInput, keptDraftDroppedLines, keptDraftWhen, keptNoticeStays, NEW_INVOICE_DRAFT_FORM, newInvoiceDraftFrom, newInvoiceDraftSnapshot, restoreNewInvoiceDraft, type NewInvoiceDraft } from '../../utils/newInvoiceDraft';
+import { draftFormName, draftKindOf, hasRealInput, keptDraftDroppedLines, keptDraftWhen, keptNoticeStays, keptNoticeTitle, newInvoiceDraftFrom, newInvoiceDraftSnapshot, restoresOnSwitch, restoreNewInvoiceDraft, type DraftKind, type NewInvoiceDraft } from '../../utils/newInvoiceDraft';
 import { defaultPaymentAccountId } from '../../utils/cashBank';
 import {
   billDiscountProblem,
@@ -1700,6 +1700,7 @@ export default function InvoicesPage() {
   }
 
   function changeVoucherType(next: ComposerVoucherType) {
+    switchKeptDraft(draftKindOf(next));
     setVoucherType(next);
     if (isQuotationVoucher(next) && !validUntilEditedRef.current) {
       setValidUntil(defaultValidUntil(invoiceDate));
@@ -2410,7 +2411,7 @@ export default function InvoicesPage() {
         clearFormDraft(draftKey, localDraftStorage());
         setKeptNotice(null);
         /* The form resets but may keep its customer: that alone is not a new draft. */
-        draftSavedSnapshotRef.current = newInvoiceDraftSnapshot(newInvoiceDraftFrom({ ledgerId: selectedLedgerId, items: [createItem(1)], referenceNotes: '', invoiceDate: draftToday, today: draftToday }));
+        draftSavedSnapshotRef.current = newInvoiceDraftSnapshot(newInvoiceDraftFrom({ ledgerId: selectedLedgerId, items: [createItem(1)], referenceNotes: '', invoiceDate: draftToday, supplierInvoiceNumber: '', today: draftToday }, draftKind ?? 'sales'));
       }
       resetInvoiceForm();
       await refreshInvoicesAfterMutation();
@@ -2564,17 +2565,21 @@ export default function InvoicesPage() {
      Only a plain new sales bill: an edit, a copy, a conversion or a quotation never
      reads the draft and never writes over it. */
   const draftUserId = useAuthStore((state) => state.userId);
-  const draftKey = formDraftKey(draftUserId, activeCompanyId(), NEW_INVOICE_DRAFT_FORM);
+  const draftKind = draftKindOf(voucherType);
+  const draftKeyFor = (kind: DraftKind) => formDraftKey(draftUserId, activeCompanyId(), draftFormName(kind));
+  const draftKey = draftKeyFor(draftKind ?? 'sales');
   const [draftToday] = useState(() => toIsoDate(new Date()));
   /* Once the URL has named a saved document, this composer is never a plain new bill again. */
   const draftBlockedRef = useRef(hasComposerDocumentParam(searchParams));
   useEffect(() => {
     if (hasComposerDocumentParam(searchParams)) draftBlockedRef.current = true;
   }, [searchParams]);
-  const draftEligible = voucherType === 'sales' && !openedAsQuote && !composerLocked && repeatSource === null && !draftBlockedRef.current;
-  const currentDraft: NewInvoiceDraft = newInvoiceDraftFrom({ ledgerId: selectedLedgerId, items, referenceNotes, invoiceDate, today: draftToday });
+  const draftOtherwiseEligible = !openedAsQuote && !composerLocked && repeatSource === null && !draftBlockedRef.current;
+  const draftEligible = draftKind !== null && draftOtherwiseEligible;
+  const draftFormState = { ledgerId: selectedLedgerId, items, referenceNotes, invoiceDate, supplierInvoiceNumber, today: draftToday };
+  const currentDraft: NewInvoiceDraft = newInvoiceDraftFrom(draftFormState, draftKind ?? 'sales');
   const currentDraftSnapshot = newInvoiceDraftSnapshot(currentDraft);
-  const [keptNotice, setKeptNotice] = useState<{ savedAt: number; droppedItems: number; customerDropped: boolean; snapshot: string } | null>(null);
+  const [keptNotice, setKeptNotice] = useState<{ kind: DraftKind; savedAt: number; droppedItems: number; customerDropped: boolean; snapshot: string } | null>(null);
   /* Start fresh remounts the form, so the Customer and item boxes drop the text they hold. */
   const [freshStart, setFreshStart] = useState(0);
   const draftRestoreStartedRef = useRef(false);
@@ -2582,6 +2587,8 @@ export default function InvoicesPage() {
   const [draftSettled, setDraftSettled] = useState(false);
   const draftSavedSnapshotRef = useRef(currentDraftSnapshot);
   const draftPendingRef = useRef<{ key: string; draft: NewInvoiceDraft } | null>(null);
+  /** Counts Bill type switches, so a restore that finishes after another switch is dropped. */
+  const draftSwitchRef = useRef(0);
 
   function flushDraft() {
     const pending = draftPendingRef.current;
@@ -2597,16 +2604,13 @@ export default function InvoicesPage() {
     draftRestoreStartedRef.current = false;
   }, []);
 
-  /* Restore after the customers and items have loaded: before that every line would look deleted. */
-  useEffect(() => {
-    const data = composerQuery.data;
-    if (draftRestoreStartedRef.current || !data || !draftKey) return;
-    draftRestoreStartedRef.current = true;
-    if (!draftEligible) return;
-    const kept = readFormDraft<NewInvoiceDraft>(draftKey, localDraftStorage());
+  /** Reads the kept bill of this type and puts it on screen with its notice, once the lists are loaded. */
+  async function restoreKeptDraft(kind: DraftKind, key: string, data: NonNullable<typeof composerQuery.data>, switched: boolean) {
+    const kept = readFormDraft<NewInvoiceDraft>(key, localDraftStorage());
     if (!kept) { setDraftSettled(true); return; }
     const keptWhat = kept.value;
-    void (async () => {
+    const seq = draftSwitchRef.current;
+    {
       const ledgerIds = new Set(data.ledgers.map((entry) => String(entry.id)));
       const productIds = new Set(data.products.map((entry) => String(entry.id)));
       /* Only the first 500 of each come with the page: ask for the rest by id before calling one deleted. */
@@ -2625,12 +2629,13 @@ export default function InvoicesPage() {
           productIds.add(String(product.id));
         });
       }
-      const restored = restoreNewInvoiceDraft(keptWhat, { ledgerIds, productIds });
+      const restored = restoreNewInvoiceDraft(keptWhat, { ledgerIds, productIds }, kind);
       /* The user started typing while the rest was fetched: theirs wins. */
       const waited = fetchedLedger !== null || fetchedProducts.length > 0 || data.ledgers.length >= 500 || data.products.length >= 500;
       const untouched = !waited || (!useInvoiceComposerStore.getState().selectedLedgerId && itemsRef.current.every((item) => item.productId === ''));
+      if (seq !== draftSwitchRef.current) return;
       if (!restored || !untouched) {
-        if (!restored) clearFormDraft(draftKey, localDraftStorage());
+        if (!restored) clearFormDraft(key, localDraftStorage());
         setDraftSettled(true);
         return;
       }
@@ -2640,27 +2645,58 @@ export default function InvoicesPage() {
       setItems(restored.items);
       nextItemIdRef.current = restored.nextItemId;
       setNextItemId(restored.nextItemId);
-      setReferenceNotes(restored.referenceNotes);
+      if (kind === 'purchase') setSupplierInvoiceNumber(restored.supplierInvoiceNumber);
+      else setReferenceNotes(restored.referenceNotes);
       if (restored.invoiceDate) setInvoiceDate(restored.invoiceDate);
       if (restored.ledgerId) setSelectedLedgerId(restored.ledgerId);
-      const snapshot = newInvoiceDraftSnapshot({
+      const snapshot = newInvoiceDraftSnapshot(newInvoiceDraftFrom({
         ledgerId: restored.ledgerId,
-        lines: restored.items.filter((item) => item.productId !== '').map((item) => ({
-          productId: item.productId, quantity: item.quantity, unit_price: item.unit_price, description: item.description,
-          discount_type: item.discount_type, discount_value: item.discount_value, serials: item.serials,
-        })),
+        items: restored.items,
         referenceNotes: restored.referenceNotes,
-        invoiceDate: restored.invoiceDate && restored.invoiceDate !== draftToday ? restored.invoiceDate : null,
-      });
+        invoiceDate: restored.invoiceDate ?? draftToday,
+        supplierInvoiceNumber: restored.supplierInvoiceNumber,
+        today: draftToday,
+      }, kind));
       /* The kept copy is left alone until the user changes something, so its time stays true. */
       draftSavedSnapshotRef.current = snapshot;
       setDraftSettled(true);
-      const shownKey = `${draftKey}@${kept.savedAt}`;
-      if (!keptDraftsShown.has(shownKey)) {
+      /* On a switch the notice shows again each time the kept bill comes back. */
+      const shownKey = `${key}@${kept.savedAt}`;
+      if (switched || !keptDraftsShown.has(shownKey)) {
         keptDraftsShown.add(shownKey);
-        setKeptNotice({ savedAt: kept.savedAt, droppedItems: restored.droppedItems, customerDropped: restored.customerDropped, snapshot });
+        setKeptNotice({ kind, savedAt: kept.savedAt, droppedItems: restored.droppedItems, customerDropped: restored.customerDropped, snapshot });
       }
-    })();
+    }
+  }
+
+  /**
+   * The Bill type is changing between Sales and Purchase (#870, step 2). The notice belongs
+   * to one type, so it goes. With nothing real on screen the other type's kept bill comes
+   * back (with its notice); with real input on screen nothing is restored or replaced, and
+   * what is on screen becomes the new type's draft once it changes. The kept bill of the
+   * type left stays as it is.
+   */
+  function switchKeptDraft(to: DraftKind | null) {
+    const from = draftKind;
+    if (from === null || to === null || from === to || !draftOtherwiseEligible || !draftRestoreStartedRef.current) return;
+    draftSwitchRef.current += 1;
+    flushDraft();
+    setKeptNotice(null);
+    /* What is on screen now, as the new type's draft: not written until it changes. */
+    draftSavedSnapshotRef.current = newInvoiceDraftSnapshot(newInvoiceDraftFrom(draftFormState, to));
+    const data = composerQuery.data;
+    const key = draftKeyFor(to);
+    if (!data || !key || !restoresOnSwitch(draftFormState, from)) return;
+    void restoreKeptDraft(to, key, data, true);
+  }
+
+  /* Restore after the customers and items have loaded: before that every line would look deleted. */
+  useEffect(() => {
+    const data = composerQuery.data;
+    if (draftRestoreStartedRef.current || !data || !draftKey) return;
+    draftRestoreStartedRef.current = true;
+    if (!draftEligible) return;
+    void restoreKeptDraft(draftKind ?? 'sales', draftKey, composerQuery.data, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- decided once, when the lists and the user are known
   }, [composerQuery.data, draftKey, draftEligible]);
 
@@ -2703,7 +2739,7 @@ export default function InvoicesPage() {
     customerTextRef.current = '';
     setCustomerText('');
     resetInvoiceForm();
-    draftSavedSnapshotRef.current = newInvoiceDraftSnapshot(newInvoiceDraftFrom({ ledgerId: '', items: [createItem(1)], referenceNotes: '', invoiceDate: draftToday, today: draftToday }));
+    draftSavedSnapshotRef.current = newInvoiceDraftSnapshot(newInvoiceDraftFrom({ ledgerId: '', items: [createItem(1)], referenceNotes: '', invoiceDate: draftToday, supplierInvoiceNumber: '', today: draftToday }, draftKind ?? 'sales'));
     setFreshStart((current) => current + 1);
     /* After the remount: the new Customer box only answers a request made after it exists. */
     window.setTimeout(() => setCustomerFocus((current) => ({ id: current.id + 1, open: false })), 0);
@@ -2837,11 +2873,11 @@ export default function InvoicesPage() {
             );
           })() : null}
 
-          {keptNotice && draftEligible ? (
+          {keptNotice && draftEligible && keptNotice.kind === draftKind ? (
             <div className="repeat-notice" role="status" data-testid="kept-draft-notice">
               <p className="repeat-notice__title">
                 <History size={16} aria-hidden="true" />
-                We kept your unfinished bill
+                {keptNoticeTitle(keptNotice.kind)}
               </p>
               <p className="repeat-notice__body">
                 From {keptDraftWhen(keptNotice.savedAt, Date.now())}. Check it, then tap <strong>Create invoice</strong>.
