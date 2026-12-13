@@ -57,6 +57,22 @@ async function leaveOffComposerPage(page: Page, productId: number) {
   );
 }
 
+/**
+ * Opens a saved bill, quotation or challan in the composer and waits until its first line shows
+ * the item. The item is off the composer's page, so it shows only after a chain of requests:
+ * the composer's data, the document, then the item by id (#1585). Only the item box's input
+ * counts: while the page holds no products, Line 1 is the "add first item" button, which has the
+ * same id (`FirstItemButton`), and `toHaveValue` on it fails with "Not an input element".
+ */
+async function openWithLateItem(page: Page, path: string, product: { id: number; name: string }) {
+  const itemFetched = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === `/api/products/${product.id}` && response.ok(),
+  );
+  await page.goto(path);
+  await itemFetched;
+  await expect(page.locator('input[id^="invoice-product-"]').first()).toHaveValue(product.name, { timeout: 15_000 });
+}
+
 function totals(page: Page) {
   return page.locator('.composer-totals');
 }
@@ -74,13 +90,11 @@ test.describe('Composer lines whose item is past the first 500 products (#1585)'
     });
     await leaveOffComposerPage(page, product.id);
 
-    await page.goto(`/invoices?edit=${invoice.id}`);
+    await openWithLateItem(page, `/invoices?edit=${invoice.id}`, product);
     await expect(page.getByRole('button', { name: 'Update invoice' })).toBeVisible();
-    await expect(page.locator('[id^="invoice-product-"]').first()).toHaveValue(product.name);
     await expectBillOf(page, '2,000.00', '2,360.00');
 
-    await page.goto(`/invoices?duplicate=${invoice.id}`);
-    await expect(page.locator('[id^="invoice-product-"]').first()).toHaveValue(product.name);
+    await openWithLateItem(page, `/invoices?duplicate=${invoice.id}`, product);
     await expectBillOf(page, '2,000.00', '2,360.00');
   });
 
@@ -94,12 +108,10 @@ test.describe('Composer lines whose item is past the first 500 products (#1585)'
     });
     await leaveOffComposerPage(page, product.id);
 
-    await page.goto(`/invoices?from_quotation=${quotation.id}`);
-    await expect(page.locator('[id^="invoice-product-"]').first()).toHaveValue(product.name);
+    await openWithLateItem(page, `/invoices?from_quotation=${quotation.id}`, product);
     await expectBillOf(page, '2,000.00', '2,360.00');
 
-    await page.goto(`/invoices?from_challan=${challan.id}`);
-    await expect(page.locator('[id^="invoice-product-"]').first()).toHaveValue(product.name);
+    await openWithLateItem(page, `/invoices?from_challan=${challan.id}`, product);
     await expectBillOf(page, '2,000.00', '2,360.00');
   });
 
