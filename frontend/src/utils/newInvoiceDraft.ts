@@ -1,5 +1,6 @@
 import type { InvoiceFormItem } from '../pages/invoices/types';
 import { createItem } from '../pages/invoices/types';
+import { defaultValidUntil } from './quotationDraft';
 
 /**
  * The unfinished new invoice kept for the composer (#870, step 1).
@@ -14,20 +15,41 @@ export const NEW_INVOICE_DRAFT_FORM = 'invoice:new';
 /** A purchase bill has its own kept draft (#870, step 2). */
 export const NEW_PURCHASE_DRAFT_FORM = 'invoice:new:purchase';
 
-/** The two Bill types that keep a draft. Every other type keeps none. */
-export type DraftKind = 'sales' | 'purchase';
+/** A quotation and a proforma invoice each have their own kept draft (#870, step 3). */
+export const NEW_QUOTATION_DRAFT_FORM = 'invoice:new:quotation';
+export const NEW_PROFORMA_DRAFT_FORM = 'invoice:new:proforma';
+
+/** The Bill types that keep a draft. Payment and Receipt keep none. */
+export type DraftKind = 'sales' | 'purchase' | 'quotation' | 'proforma';
 
 export function draftKindOf(voucherType: string): DraftKind | null {
-  return voucherType === 'sales' ? 'sales' : voucherType === 'purchase' ? 'purchase' : null;
+  return voucherType === 'sales' || voucherType === 'purchase' || voucherType === 'quotation' || voucherType === 'proforma'
+    ? voucherType
+    : null;
+}
+
+/** A quotation or a proforma invoice: the two kinds with a Valid until. */
+export function isOfferKind(kind: DraftKind): kind is 'quotation' | 'proforma' {
+  return kind === 'quotation' || kind === 'proforma';
 }
 
 export function draftFormName(kind: DraftKind): string {
-  return kind === 'purchase' ? NEW_PURCHASE_DRAFT_FORM : NEW_INVOICE_DRAFT_FORM;
+  switch (kind) {
+    case 'purchase': return NEW_PURCHASE_DRAFT_FORM;
+    case 'quotation': return NEW_QUOTATION_DRAFT_FORM;
+    case 'proforma': return NEW_PROFORMA_DRAFT_FORM;
+    default: return NEW_INVOICE_DRAFT_FORM;
+  }
 }
 
 /** The notice title: the sales one is unchanged. */
 export function keptNoticeTitle(kind: DraftKind): string {
-  return kind === 'purchase' ? 'We kept your unfinished purchase bill' : 'We kept your unfinished bill';
+  switch (kind) {
+    case 'purchase': return 'We kept your unfinished purchase bill';
+    case 'quotation': return 'We kept your unfinished quotation';
+    case 'proforma': return 'We kept your unfinished proforma invoice';
+    default: return 'We kept your unfinished bill';
+  }
 }
 
 export type NewInvoiceDraftLine = {
@@ -48,6 +70,12 @@ export type NewInvoiceDraft = {
   invoiceDate: string | null;
   /** Purchase drafts only: the Supplier Invoice #. */
   supplierInvoiceNumber?: string;
+  /**
+   * Quotation and proforma drafts only: the Valid until the owner picked, exactly as picked
+   * ("" is a picked blank). Null while it was left at its default, which is worked out again
+   * from the restored date.
+   */
+  validUntil?: string | null;
 };
 
 /** The parts of the composer the draft is built from. */
@@ -58,6 +86,8 @@ export type NewInvoiceFormState = {
   invoiceDate: string;
   /** Purchase bills only. */
   supplierInvoiceNumber?: string;
+  /** Quotation and proforma only: the picked Valid until, null while it is still the default. */
+  validUntil?: string | null;
   /** The date the composer opened with; a date equal to it is not a user's change. */
   today: string;
 };
@@ -84,6 +114,7 @@ export function newInvoiceDraftFrom(state: NewInvoiceFormState, kind: DraftKind 
     invoiceDate: state.invoiceDate && state.invoiceDate !== state.today ? state.invoiceDate : null,
   };
   if (kind === 'purchase') draft.supplierInvoiceNumber = state.supplierInvoiceNumber ?? '';
+  if (isOfferKind(kind)) draft.validUntil = state.validUntil ?? null;
   return draft;
 }
 
@@ -114,6 +145,7 @@ function isDraftLike(value: unknown): value is NewInvoiceDraft {
     && typeof v.referenceNotes === 'string'
     && (v.invoiceDate === null || typeof v.invoiceDate === 'string')
     && (v.supplierInvoiceNumber === undefined || typeof v.supplierInvoiceNumber === 'string')
+    && (v.validUntil === undefined || v.validUntil === null || typeof v.validUntil === 'string')
     && Array.isArray(v.lines)
     && v.lines.every((line) => line && typeof line === 'object' && typeof (line as Record<string, unknown>).productId === 'string');
 }
@@ -127,6 +159,8 @@ export type RestoredNewInvoice = {
   supplierInvoiceNumber: string;
   /** Null: keep today's date. */
   invoiceDate: string | null;
+  /** Quotation and proforma only: the picked Valid until as picked, or null for the default (worked out from the date). */
+  validUntil: string | null;
   droppedItems: number;
   customerDropped: boolean;
 };
@@ -167,9 +201,19 @@ export function restoreNewInvoiceDraft(
     referenceNotes,
     supplierInvoiceNumber,
     invoiceDate: value.invoiceDate,
+    validUntil: isOfferKind(kind) && typeof value.validUntil === 'string' ? value.validUntil : null,
     droppedItems,
     customerDropped,
   };
+}
+
+/**
+ * The Valid until a restored quotation or proforma shows: the one the owner picked, exactly
+ * as picked (even if it is in the past now); otherwise the default worked out again from
+ * the restored date, like the date itself.
+ */
+export function restoredValidUntil(restored: Pick<RestoredNewInvoice, 'validUntil' | 'invoiceDate'>, today: string): string {
+  return restored.validUntil ?? defaultValidUntil(restored.invoiceDate ?? today);
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

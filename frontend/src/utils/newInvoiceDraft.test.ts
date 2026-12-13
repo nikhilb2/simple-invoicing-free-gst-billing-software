@@ -11,8 +11,11 @@ import {
   keptNoticeStays,
   keptNoticeTitle,
   newInvoiceDraftFrom,
+  restoredValidUntil,
   restoresOnSwitch,
   restoreNewInvoiceDraft,
+  NEW_PROFORMA_DRAFT_FORM,
+  NEW_QUOTATION_DRAFT_FORM,
   type NewInvoiceDraft,
 } from './newInvoiceDraft';
 
@@ -178,7 +181,7 @@ describe('a purchase bill keeps its own draft (#870, step 2)', () => {
     expect(draftFormName('purchase')).toBe('invoice:new:purchase');
     expect(draftKindOf('sales')).toBe('sales');
     expect(draftKindOf('purchase')).toBe('purchase');
-    expect(draftKindOf('quotation')).toBeNull();
+    expect(draftKindOf('payment')).toBeNull();
   });
 
   it('titles the notice by type; the sales title is unchanged', () => {
@@ -274,11 +277,148 @@ describe('purchase draft wiring in the composer (#870, step 2)', () => {
   });
 
   it('opening the composer restores only the sales draft: the first restore uses the type on screen, Sales', () => {
-    expect(view).toContain("useState<ComposerVoucherType>('sales')");
+    expect(view).toContain("useState<ComposerVoucherType>(() => {");
+    expect(view).toContain(": 'sales';\n  });");
     expect(view).toContain("void restoreKeptDraft(draftKind ?? 'sales', draftKey, composerQuery.data, false);");
   });
 
   it('a purchase restore fills the Supplier Invoice # and leaves the notes alone', () => {
     expect(view).toContain("if (kind === 'purchase') setSupplierInvoiceNumber(restored.supplierInvoiceNumber);\n      else setReferenceNotes(restored.referenceNotes);");
+  });
+});
+
+describe('a quotation and a proforma invoice keep their own drafts (#870, step 3)', () => {
+  const existing = { ledgerIds: ids('4'), productIds: ids('9') };
+  const offer = (kind: 'quotation' | 'proforma', over = {}) => newInvoiceDraftFrom({
+    ledgerId: '4', items: [lineWith(1, '9')], referenceNotes: 'PO 14', invoiceDate: today, today, validUntil: null, ...over,
+  }, kind);
+
+  it('has a key per type, apart from the sales and purchase ones', () => {
+    expect(draftFormName('quotation')).toBe('invoice:new:quotation');
+    expect(draftFormName('proforma')).toBe('invoice:new:proforma');
+    expect(NEW_QUOTATION_DRAFT_FORM).toBe('invoice:new:quotation');
+    expect(NEW_PROFORMA_DRAFT_FORM).toBe('invoice:new:proforma');
+    expect(new Set(['sales', 'purchase', 'quotation', 'proforma'].map((kind) => draftFormName(kind as 'sales'))).size).toBe(4);
+  });
+
+  it('keeps a draft for Quotation and Proforma only, not Payment or Receipt', () => {
+    expect(draftKindOf('quotation')).toBe('quotation');
+    expect(draftKindOf('proforma')).toBe('proforma');
+    expect(draftKindOf('payment')).toBeNull();
+    expect(draftKindOf('receipt')).toBeNull();
+  });
+
+  it('titles the notice by type', () => {
+    expect(keptNoticeTitle('quotation')).toBe('We kept your unfinished quotation');
+    expect(keptNoticeTitle('proforma')).toBe('We kept your unfinished proforma invoice');
+  });
+
+  it('keeps the customer, lines, notes and a changed date', () => {
+    const draft = offer('quotation', { invoiceDate: '2026-12-01' });
+    expect(draft.ledgerId).toBe('4');
+    expect(draft.lines).toHaveLength(1);
+    expect(draft.referenceNotes).toBe('PO 14');
+    expect(draft.invoiceDate).toBe('2026-12-01');
+  });
+
+  it('keeps no Valid until while it is the default, and a picked one as picked', () => {
+    expect(offer('proforma').validUntil).toBeNull();
+    expect(offer('proforma', { validUntil: '2026-12-20' }).validUntil).toBe('2026-12-20');
+    expect(offer('quotation', { validUntil: '' }).validUntil).toBe('');
+    // Sales and purchase drafts have no such field.
+    expect('validUntil' in form({ ledgerId: '4' })).toBe(false);
+  });
+
+  it('a Valid until or a date alone is not real input', () => {
+    expect(hasRealInput(offer('quotation', { ledgerId: '', items: [createItem(1)], referenceNotes: '', validUntil: '2026-12-20', invoiceDate: '2026-12-01' }))).toBe(false);
+  });
+
+  it('restores a default Valid until from the restored date', () => {
+    const restored = restoreNewInvoiceDraft(offer('quotation', { invoiceDate: '2026-12-01' }), existing, 'quotation')!;
+    expect(restored.validUntil).toBeNull();
+    expect(restoredValidUntil(restored, today)).toBe('2026-12-31');
+  });
+
+  it('restores a default Valid until from today when the date was not changed', () => {
+    const restored = restoreNewInvoiceDraft(offer('proforma'), existing, 'proforma')!;
+    expect(restoredValidUntil(restored, today)).toBe('2027-01-11');
+  });
+
+  it('MUST: restores a picked Valid until exactly as picked, even in the past', () => {
+    const restored = restoreNewInvoiceDraft(offer('quotation', { validUntil: '2026-01-05' }), existing, 'quotation')!;
+    expect(restoredValidUntil(restored, today)).toBe('2026-01-05');
+    const blank = restoreNewInvoiceDraft(offer('quotation', { validUntil: '' }), existing, 'quotation')!;
+    expect(restoredValidUntil(blank, today)).toBe('');
+  });
+
+  it('restores the notes on an offer, unlike a purchase bill', () => {
+    expect(restoreNewInvoiceDraft(offer('quotation'), existing, 'quotation')!.referenceNotes).toBe('PO 14');
+  });
+
+  it('a sales restore never takes a Valid until from a hand-edited draft', () => {
+    const edited = { ...offer('quotation', { validUntil: '2026-12-20' }) };
+    expect(restoreNewInvoiceDraft(edited, existing, 'sales')!.validUntil).toBeNull();
+  });
+
+  it('rejects a draft whose Valid until is not text', () => {
+    expect(restoreNewInvoiceDraft({ ...offer('quotation'), validUntil: 5 }, existing, 'quotation')).toBeNull();
+  });
+
+  it('a switch between offer types follows the step 2 rule', () => {
+    const empty = { ledgerId: '', items: [createItem(1)], referenceNotes: '', invoiceDate: today, today, validUntil: null };
+    expect(restoresOnSwitch(empty, 'quotation')).toBe(true);
+    expect(restoresOnSwitch({ ...empty, ledgerId: '4' }, 'quotation')).toBe(false);
+    expect(restoresOnSwitch({ ...empty, referenceNotes: 'x' }, 'proforma')).toBe(false);
+    expect(restoresOnSwitch({ ...empty, validUntil: '2026-12-20', invoiceDate: '2026-12-02' }, 'proforma')).toBe(true);
+  });
+});
+
+describe('quotation and proforma draft wiring in the composer (#870, step 3)', () => {
+  const view = fs.readFileSync(path.resolve(__dirname, '../pages/invoices/InvoicesPageView.tsx'), 'utf8');
+  const block = (name: string) => {
+    const start = view.indexOf(`function ${name}(`);
+    expect(start, name).toBeGreaterThan(0);
+    return view.slice(start, view.indexOf('\n  }\n', start));
+  };
+
+  it('a composer opened as a quotation is no longer kept out of the draft', () => {
+    expect(view).toContain('const draftOtherwiseEligible = !composerLocked && repeatSource === null && !draftBlockedRef.current;');
+    expect(view).not.toMatch(/draftOtherwiseEligible = !openedAsQuote/);
+  });
+
+  it('opens as the type the URL names, so a sales draft is never read for it', () => {
+    expect(view).toContain("documentType === 'quotation' || documentType === 'proforma' ? documentType : 'sales'");
+  });
+
+  it('edit, duplicate, repeat and conversion stay out through the URL block and the lock', () => {
+    expect(view).toContain('const draftBlockedRef = useRef(blocksKeptDraft(searchParams));');
+    expect(view).toContain('if (blocksKeptDraft(searchParams)) draftBlockedRef.current = true;');
+    expect(view).toContain('const composerLocked = conversion !== null || challanConversion !== null || editingQuotation !== null || editingInvoiceId !== null;');
+  });
+
+  it('the notice button name is built from the same documentName as the submit button', () => {
+    expect(view).toContain('Check it, then tap <strong>Create {documentName}</strong>.');
+    expect(view).toContain("{submitting ? 'Saving...' : `${editingQuotation ? 'Update' : 'Create'} ${documentName}`}");
+  });
+
+  it('a saved quotation clears its draft', () => {
+    const body = block('submitQuotation');
+    expect(body).toContain('clearKeptDraftAfterSave();');
+    expect(block('clearKeptDraftAfterSave')).toContain('clearFormDraft(draftKey, localDraftStorage());');
+    expect(block('clearKeptDraftAfterSave')).toContain('if (!draftEligible) return;');
+  });
+
+  it('a picked Valid until is kept, and restored with the edited flag set', () => {
+    expect(view).toContain('validUntil: validUntilEditedRef.current ? validUntil : null');
+    expect(view).toContain('setValidUntil(restoredValidUntil(restored, draftToday));');
+    expect(view).toContain('validUntilEditedRef.current = restored.validUntil !== null;');
+  });
+
+  it('leaving the offer composer by navigation goes through the switch', () => {
+    expect(view).toContain("switchKeptDraft('sales');\n    setOpenedAsQuote(false);");
+  });
+
+  it('Start fresh clears only the draft of the type on screen', () => {
+    expect(block('startFresh')).not.toContain('draftKeyFor');
   });
 });

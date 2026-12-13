@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hasComposerDocumentParam, isFirstRun, opensQuotationComposer, showBillTypeRow, urlPicksBillType, voucherTypeLabel, voucherTypeOptions } from './getStarted';
+import { blocksKeptDraft, hasComposerDocumentParam, isFirstRun, opensQuotationComposer, showBillTypeRow, urlPicksBillType, voucherTypeLabel, voucherTypeOptions } from './getStarted';
 
 describe('quotation entry context', () => {
   it.each(['new=quotation', 'new=proforma', 'edit_quotation=42', 'edit_quotation='])('restricts %s to offers, including a locked edit', (query) => {
@@ -111,5 +111,22 @@ describe('voucherTypeOptions', () => {
 
   it('leaves out quotation and proforma when editing or converting', () => {
     expect(voucherTypeOptions({ firstRunChange: false, allowOffers: false }).map((o) => o.value)).toEqual(['sales', 'purchase', 'payment', 'receipt']);
+  });
+});
+
+describe('blocksKeptDraft (#870, step 3)', () => {
+  it('lets a plain URL and ?new=quotation or ?new=proforma use the kept draft', () => {
+    expect(blocksKeptDraft(new URLSearchParams(''))).toBe(false);
+    expect(blocksKeptDraft(new URLSearchParams('new=quotation'))).toBe(false);
+    expect(blocksKeptDraft(new URLSearchParams('new=proforma'))).toBe(false);
+  });
+
+  it.each(['edit', 'duplicate', 'repeat', 'edit_quotation', 'from_quotation', 'from_challan'])('blocks ?%s=1', (key) => {
+    expect(blocksKeptDraft(new URLSearchParams(`${key}=1`))).toBe(true);
+    expect(blocksKeptDraft(new URLSearchParams(`new=quotation&${key}=1`))).toBe(true);
+  });
+
+  it('blocks any other ?new= value', () => {
+    expect(blocksKeptDraft(new URLSearchParams('new=sales'))).toBe(true);
   });
 });

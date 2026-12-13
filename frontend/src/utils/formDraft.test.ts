@@ -100,6 +100,28 @@ describe('clearAllFormDrafts and the purchase draft (#870, step 2)', () => {
   });
 });
 
+describe('clearAllFormDrafts and the quotation and proforma drafts (#870, step 3)', () => {
+  it('Logout clears both new drafts along with the others', () => {
+    const storage = fakeStorage();
+    writeFormDraft(formDraftKey(7, 3, 'invoice:new'), { a: 1 }, storage);
+    writeFormDraft(formDraftKey(7, 3, 'invoice:new:quotation'), { a: 1 }, storage);
+    writeFormDraft(formDraftKey(7, 3, 'invoice:new:proforma'), { a: 1 }, storage);
+    storage.setItem('token', 'keep');
+    clearAllFormDrafts(storage);
+    expect(Array.from(storage.data.keys())).toEqual(['token']);
+  });
+
+  it('another user\'s offer drafts go, this user\'s stay', () => {
+    const storage = fakeStorage();
+    for (const user of [7, 8]) {
+      writeFormDraft(formDraftKey(user, 3, 'invoice:new:quotation'), { a: 1 }, storage);
+      writeFormDraft(formDraftKey(user, 3, 'invoice:new:proforma'), { a: 1 }, storage);
+    }
+    clearOtherUsersFormDrafts(storage, 7);
+    expect(Array.from(storage.data.keys()).sort()).toEqual(['form_draft:7:3:invoice:new:proforma', 'form_draft:7:3:invoice:new:quotation']);
+  });
+});
+
 describe('clearOtherUsersFormDrafts', () => {
   it("keeps this user's drafts in every company and removes everyone else's", () => {
     const storage = fakeStorage();

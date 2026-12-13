@@ -39,6 +39,18 @@ export function hasComposerDocumentParam(params: Pick<URLSearchParams, 'has'>): 
 }
 
 /**
+ * Whether the URL names a saved document, or a conversion, so the composer is not a plain
+ * new bill (#870). `?new=quotation` and `?new=proforma` open a plain new document and keep
+ * their own draft; `?new=` with anything else, or any other document param, does not.
+ */
+export function blocksKeptDraft(params: Pick<URLSearchParams, 'has' | 'get'>): boolean {
+  return COMPOSER_DOCUMENT_PARAMS.some((key) => {
+    if (!params.has(key)) return false;
+    return !(key === 'new' && (params.get('new') === 'quotation' || params.get('new') === 'proforma'));
+  });
+}
+
+/**
  * URL params that copy a saved bill (#1242). A copied or repeated sales bill is
  * still a new bill, so it keeps the "Bill type" row like a plain new invoice.
  */
