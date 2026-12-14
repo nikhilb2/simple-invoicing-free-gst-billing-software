@@ -169,14 +169,13 @@ export default function CataloguePage() {
       setTotal(response.data.total);
       setTotalPages(response.data.total_pages);
       setLoadFailed(false);
-    } catch (err) {
+    } catch {
       if (latestRequest.current !== requestId) return;
       setRows([]);
       setTotal(0);
       // Distinguished from an empty catalogue: the old pages showed the
       // "add your first product" onboarding CTA to users whose fetch had failed.
       setLoadFailed(true);
-      setError(getApiErrorMessage(err, 'Unable to load the catalogue'));
     } finally {
       if (latestRequest.current === requestId) {
         setLoading(false);
@@ -568,7 +567,7 @@ export default function CataloguePage() {
 
             {!loading && loadFailed ? (
               <EmptyState
-                message="The catalogue could not be loaded."
+                message="The catalogue could not be loaded. Check your internet and try again."
                 action={{ label: 'Try again', onClick: () => void loadData() }}
               />
             ) : null}

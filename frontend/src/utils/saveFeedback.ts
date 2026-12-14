@@ -6,6 +6,9 @@ import axios from 'axios';
  */
 export const SAVE_FAILED_MESSAGE = 'Couldn’t save. Check your internet and try again.';
 
+/** Said for any request that got no answer, wherever the screen has no line of its own (#1760). */
+export const NO_ANSWER_MESSAGE = 'Couldn’t connect. Check your internet and try again.';
+
 /** The request never got an answer (offline, dropped, timed out). */
 export function isNoAnswerError(error: unknown): boolean {
   return axios.isAxiosError(error) && !error.response;

@@ -1,5 +1,7 @@
 /** What each Sales list says when it is empty but the company does have bills. */
 export const FEED_EMPTY_NO_INVOICES = 'No invoices registered yet. Create your first invoice to get started.';
+/** The invoice list request got no answer: never read as an empty account (#1760). */
+export const FEED_LOAD_FAILED = 'Your bills could not be loaded. Check your internet and try again.';
 export const CHALLANS_EMPTY_NO_CHALLANS =
   'No delivery challans yet. A challan records goods sent to a customer before the bill; it takes them out of stock until you invoice or cancel it.';
 export const QUOTATIONS_EMPTY_NO_QUOTATIONS =

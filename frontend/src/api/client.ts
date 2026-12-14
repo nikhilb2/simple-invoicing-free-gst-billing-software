@@ -2,6 +2,7 @@ import axios, { AxiosRequestConfig, InternalAxiosRequestConfig } from 'axios';
 import { getSessionId } from '../lib/analytics';
 import { postToNative } from '../lib/nativeBridge';
 import { dropStaleCompanyId, getCompanySwitch, getPageCompanyId, waitForCompanySwitch } from '../lib/pageCompany';
+import { NO_ANSWER_MESSAGE } from '../utils/saveFeedback';
 import { SESSION_EXPIRED_REASON, loginPathWithNext } from '../utils/nextPath';
 
 const baseURL = import.meta.env.VITE_API_BASE_URL || '/api';
@@ -388,6 +389,12 @@ export function getApiErrorMessage(error: unknown, fallback = 'Something went wr
     // own message would only tell the user a status code.
     if (error.response) {
       return fallback;
+    }
+    // No answer at all (offline, dropped, timed out): say so in plain words, not
+    // axios's "Network Error" or "timeout of 10000ms exceeded". A cancelled request
+    // keeps its own text, which screens that ignore cancels never show.
+    if (!axios.isCancel(error)) {
+      return NO_ANSWER_MESSAGE;
     }
   }
 

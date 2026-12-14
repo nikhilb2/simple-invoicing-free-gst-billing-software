@@ -61,3 +61,18 @@ describe('CataloguePage delete refusals (issue 1650)', () => {
     expect(effect.slice(0, effect.indexOf('}, []);'))).toContain('setShowCancelled(true)');
   });
 });
+
+describe('CataloguePage when the list does not load (issue 1760)', () => {
+  const source = readFileSync(new URL('./CataloguePage.tsx', import.meta.url), 'utf8');
+  const failedLoad = source.slice(source.indexOf('setLoadFailed(true)') - 200, source.indexOf('setLoadFailed(true)') + 200);
+
+  it('speaks once, in the panel, with no toast behind it', () => {
+    expect(failedLoad).toContain('setLoadFailed(true)');
+    expect(failedLoad).not.toContain('setError(');
+  });
+
+  it('says it could not load and what to do, with Try again', () => {
+    expect(source).toContain('message="The catalogue could not be loaded. Check your internet and try again."');
+    expect(source).toContain("label: 'Try again', onClick: () => void loadData()");
+  });
+});

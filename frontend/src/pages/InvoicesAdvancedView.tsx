@@ -29,7 +29,7 @@ import ExportBillsDialog from '../components/ExportBillsDialog';
 import { quickRange, type QuickRangePreset } from '../utils/exportPeriod';
 import FirstBillEmptyState from '../components/FirstBillEmptyState';
 import { useCompanyHasInvoice } from '../features/firstInvoiceTour/useCompanyHasInvoice';
-import { FEED_EMPTY_NO_INVOICES } from '../utils/salesEmptyMessages';
+import { FEED_EMPTY_NO_INVOICES, FEED_LOAD_FAILED } from '../utils/salesEmptyMessages';
 import { isFirstRun } from '../utils/getStarted';
 
 type Breakdown = {
@@ -333,11 +333,11 @@ export default function InvoicesAdvancedView() {
     productsQuery.isLoading;
 
   const error = useMemo(() => {
-    if (invoicesQuery.error) return getApiErrorMessage(invoicesQuery.error, 'Unable to load invoices');
+    // The invoice list says its own failure in the content card (#1760).
     if (companyQuery.error) return getApiErrorMessage(companyQuery.error, 'Unable to load company profile');
     if (productsQuery.error) return getApiErrorMessage(productsQuery.error, 'Unable to load products');
     return '';
-  }, [companyQuery.error, invoicesQuery.error, productsQuery.error]);
+  }, [companyQuery.error, productsQuery.error]);
 
   const allPagesBreakdown = useMemo(() => {
     const summary = invoicesQuery.data?.summary;
@@ -646,6 +646,13 @@ export default function InvoicesAdvancedView() {
       <section className="panel invoice-feed-view__content">
         {loading ? (
           <EmptyState message="Loading invoices..." />
+        ) : invoicesQuery.error ? (
+          // Before the first-run card and "No invoices registered yet": a failed
+          // load must never look like an account with no bills (#1760).
+          <EmptyState
+            message={FEED_LOAD_FAILED}
+            action={{ label: 'Try again', onClick: () => void invoicesQuery.refetch() }}
+          />
         ) : invoices.length === 0 && isFirstRun(companyHasInvoice) ? (
           <FirstBillEmptyState onFinish={() => navigate('/invoices')} />
         ) : invoices.length === 0 ? (

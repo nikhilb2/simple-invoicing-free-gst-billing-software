@@ -3,6 +3,7 @@ import axios from 'axios';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import api, { getApiErrorDetails, getApiErrorMessage, getBlobErrorMessage, setSessionEndedHandler } from './client';
+import { NO_ANSWER_MESSAGE } from '../utils/saveFeedback';
 import { checkForCompanySwitch, forgetPageCompanyId, getCompanySwitch, getPageCompanyId, settlePageCompanyId } from '../lib/pageCompany';
 
 /* Node environment, no DOM: storage is an in-memory stub and the WebView bridge
@@ -307,9 +308,33 @@ describe('reading API errors', () => {
     });
 
     it('still reports a failure with no response at all', () => {
-      expect(getApiErrorMessage(new AxiosError('Network Error'), 'x')).toBe('Network Error');
+      expect(getApiErrorMessage(new AxiosError('Network Error', 'ERR_NETWORK'), 'x')).toBe(NO_ANSWER_MESSAGE);
       expect(getApiErrorMessage(new Error('boom'), 'x')).toBe('boom');
       expect(getApiErrorMessage('what', 'x')).toBe('x');
+    });
+  });
+
+  describe('a request that got no answer (#1760)', () => {
+    it('never shows axios\'s own text, whatever the code', async () => {
+      const network = new AxiosError('Network Error', 'ERR_NETWORK');
+      const noCode = new AxiosError('Network Error');
+      const timeout = new AxiosError('timeout of 10000ms exceeded', 'ECONNABORTED');
+      for (const error of [network, noCode, timeout]) {
+        expect(getApiErrorMessage(error, 'x')).toBe(NO_ANSWER_MESSAGE);
+        await expect(getApiErrorDetails(error, 'x')).resolves.toEqual({ message: NO_ANSWER_MESSAGE, fieldErrors: [] });
+        await expect(getBlobErrorMessage(error, 'x')).resolves.toBe(NO_ANSWER_MESSAGE);
+      }
+    });
+
+    it('leaves a cancelled request as it was', () => {
+      const cancelled = new AxiosError('canceled', 'ERR_CANCELED');
+      expect(axios.isCancel(cancelled)).toBe(false);
+      expect(getApiErrorMessage(new axios.CanceledError('canceled'), 'x')).toBe('canceled');
+    });
+
+    it('still says what the server said when it did answer', () => {
+      expect(getApiErrorMessage(failure(400, { detail: 'Pick a date range' }), 'x')).toBe('Pick a date range');
+      expect(getApiErrorMessage(failure(502, '<html>Bad gateway</html>'), 'Failed to save')).toBe('Failed to save');
     });
   });
 
