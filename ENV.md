@@ -126,7 +126,7 @@ Local backend development with local PostgreSQL.
 DATABASE_URL=postgresql://simple_user:simple_password@localhost:5432/simple_invoicing
 SECRET_KEY=dev-secret-key-change-in-production
 ALGORITHM=HS256
-ACCESS_TOKEN_EXPIRE_MINUTES=30
+ACCESS_TOKEN_EXPIRE_MINUTES=60
 DEBUG=true
 ```
 
@@ -138,8 +138,9 @@ Production backend running in Docker with remote database.
 ```env
 DATABASE_URL=postgresql://simple_user:simple_password@db:5432/simple_invoicing
 SECRET_KEY=your-secure-secret-key-here-minimum-32-chars
+SMTP_ENCRYPTION_KEY=<replace-with-a-generated-fernet-key>
 ALGORITHM=HS256
-ACCESS_TOKEN_EXPIRE_MINUTES=30
+ACCESS_TOKEN_EXPIRE_MINUTES=60
 DEBUG=false
 ```
 
@@ -147,6 +148,7 @@ DEBUG=false
 
 **Important**: 
 - Replace `SECRET_KEY` with a strong, randomly generated string (minimum 32 characters)
+- Replace the `SMTP_ENCRYPTION_KEY` placeholder with a Fernet key generated using `python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'` in an environment with the backend dependencies installed. Keep it securely backed up; changing it can make saved SMTP credentials unreadable.
 - Set `DEBUG=false` in production
 - Use strong database credentials
 
@@ -209,7 +211,14 @@ reconfigured at runtime.
 | `DATABASE_URL` | `postgresql://simple_user:simple_password@localhost:5432/simple_invoicing` | `postgresql://simple_user:simple_password@db:5432/simple_invoicing` | PostgreSQL connection string | ✓ |
 | `SECRET_KEY` | `dev-secret-key-change-in-production` | Strong random string (32+ chars) | JWT signing secret | ✓ |
 | `ALGORITHM` | `HS256` | `HS256` | JWT algorithm | ✓ |
-| `ACCESS_TOKEN_EXPIRE_MINUTES` | `30` | `30` | Token expiration time | ✓ |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | `60` | `60` | Access-token lifetime in minutes | |
+| `REFRESH_TOKEN_EXPIRE_DAYS` | `7` | `7` | Refresh-token lifetime in days | |
+| `SMTP_ENCRYPTION_KEY` | *(unset)* | Generated Fernet key | Encrypts stored SMTP credentials | Production only |
+| `MCP_API_TOKEN` | *(unset)* | *(unset)* | Optional static admin credential for MCP integration; keep it secret | |
+| `CORS_ORIGINS` | Built-in origin list | Set to the actual frontend origins | Comma-separated allowed browser origins; unset uses the built-in list | |
+| `MARKETPLACE_ALLOW_INSECURE_URL` | `false` | `false` | Permit non-HTTPS marketplace URLs when explicitly enabled | |
+| `MARKETPLACE_HTTP_TIMEOUT_SECONDS` | `15` | `15` | Marketplace request timeout in seconds | |
+| `MARKETPLACE_DEFAULT_URL` | `https://marketplace.respawn.in` | `https://marketplace.respawn.in` | Default read-only marketplace for unregistered companies; leave empty to turn off default browsing | |
 | `DEBUG` | `true` | `false` | Debug mode (detailed error messages) | ✓ |
 | `POSTHOG_PROJECT_API_KEY` | `phc_...` | `phc_...` | PostHog project key — product events are captured server-side | |
 | `POSTHOG_HOST` | `https://eu.i.posthog.com` | `https://eu.i.posthog.com` | PostHog ingestion host (`us.i.posthog.com` for US Cloud) | |
@@ -630,6 +639,7 @@ SECRET_KEY=your-generated-string-here
 
 - [ ] Backend `.env.production`:
   - [ ] `SECRET_KEY` is strong (32+ random characters)
+  - [ ] `SMTP_ENCRYPTION_KEY` is a generated Fernet key and is stored securely
   - [ ] `DEBUG=false`
   - [ ] `DATABASE_URL` points to production database
   - [ ] `ACCESS_TOKEN_EXPIRE_MINUTES` is appropriate (30-120)
@@ -687,8 +697,9 @@ __pycache__/
 ### Backend won't start
 1. Check `DATABASE_URL` is correct and database is running
 2. Check `SECRET_KEY` is set
-3. View logs: `docker-compose logs backend`
-4. Verify PostgreSQL is accessible
+3. In production, check `SMTP_ENCRYPTION_KEY` is set to a valid Fernet key, not the example placeholder
+4. View logs: `docker-compose logs backend`
+5. Verify PostgreSQL is accessible
 
 ### Database connection failed
 1. Check `POSTGRES_USER` and `POSTGRES_PASSWORD` match
