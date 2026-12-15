@@ -10,6 +10,7 @@ import ConfirmDialog from '../components/ConfirmDialog';
 import { noteDocumentLabel } from '../utils/noteDocument';
 import LedgerCombobox from '../components/LedgerCombobox';
 import StatusToasts from '../components/StatusToasts';
+import KeptDraftNotice from '../components/KeptDraftNotice';
 import EmptyState from '../components/EmptyState';
 import LoadingState from '../components/LoadingState';
 import ModalCloseButton from '../components/ModalCloseButton';
@@ -20,6 +21,7 @@ import useDebouncedValue from '../hooks/useDebouncedValue';
 import { focusAfterCancelDialog } from '../utils/creditNoteCancelFocus';
 import CreditNotesList from './credit-notes/CreditNotesList';
 import CreditNoteSerialPicker from './credit-notes/CreditNoteSerialPicker';
+import { useCreditNoteDraft } from './credit-notes/useCreditNoteDraft';
 import ReturnLineTotal from './credit-notes/ReturnLineTotal';
 import { fetchLedgerById, fetchProductById } from '../features/invoices/api';
 import { useLineProductFetch } from './invoices/lineProducts';
@@ -51,6 +53,7 @@ import formatCurrency, { formatDate, plural } from '../utils/formatting';
 import { roundMoney } from '../utils/invoiceTotals';
 import { backdatedNoteWarning, creditNoteDateChoice as nextCreditNoteDateChoice, shownCreditNoteDate } from '../utils/creditNoteDate';
 import { creditNoteInvoiceLabels } from '../utils/creditNoteInvoices';
+import { CREDIT_NOTE_NOTICE_TITLE, creditNoteSaveLabel, hasSerialTicks, type RestoredCreditNote } from '../utils/creditNoteDraft';
 import { creditNoteCancelMessage } from '../utils/creditNoteCancelMessage';
 import { creditNoteCreateBlocker } from '../utils/creditNoteCreateBlocker';
 import { billedLineAmounts, returnPreviewTotal, type BilledLine } from '../utils/creditNoteAmounts';
@@ -235,6 +238,65 @@ export default function CreditNotesPage() {
     if (queryLedgerId || queryInvoiceId) setFormOpen(true);
   }, [queryLedgerId, queryInvoiceId]);
 
+  /* An unfinished new credit note is kept in the browser (#870, step 5). */
+  const draft = useCreditNoteDraft({
+    formOpen,
+    ready: !loadingBootstrap && !invoicePreloading,
+    link: { ledgerId: queryLedgerId, invoiceId: queryInvoiceId },
+    invoices: allInvoices,
+    ledgers,
+    onLedgerFound: (ledger) => setLedgers((current) => withLedger(current, ledger)),
+    state: {
+      direction,
+      ledgerId: selectedLedgerId,
+      invoiceIds: selectedInvoiceIds,
+      noteType: creditNoteType,
+      quantities,
+      discountAmounts,
+      serialTicks,
+      reason,
+      supplierNoteNumber,
+      supplierNoteDate,
+      dateChoice: creditNoteDateChoice,
+    },
+    apply: applyKeptDraft,
+    blank: blankForm,
+  });
+
+  function applyKeptDraft(kept: RestoredCreditNote) {
+    setDirection(kept.direction);
+    setSelectedLedgerId(kept.ledgerId);
+    setSelectedInvoiceIds(kept.invoiceIds);
+    setCreditNoteType(kept.noteType);
+    setQuantities(kept.quantities);
+    setDiscountAmounts(kept.discountAmounts);
+    setReason(kept.reason);
+    setSupplierNoteNumber(kept.supplierNoteNumber);
+    setSupplierNoteDate(kept.supplierNoteDate);
+    setCreditNoteDateChoice(kept.noteDate);
+    setSerialTicks({});
+    setSerialErrors({});
+    setLineTouched({});
+    setSubmitAttempted(false);
+    setDateError(null);
+    unpickedLedgerRef.current = '';
+  }
+
+  /* Start fresh: an empty form, with the customer and bill out of the address; the dialog stays open. */
+  function blankForm() {
+    applyKeptDraft({
+      direction: 'outward', ledgerId: '', invoiceIds: [], noteType: 'return', quantities: {}, discountAmounts: {},
+      hadSerialTicks: false, reason: '', supplierNoteNumber: '', supplierNoteDate: '', noteDate: null,
+      droppedInvoices: 0, customerDropped: false,
+    });
+    if (searchParams.has('ledger') || searchParams.has('invoice')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('ledger');
+      next.delete('invoice');
+      setSearchParams(next, { replace: true });
+    }
+  }
+
   function openForm() {
     setFormOpen(true);
   }
@@ -242,6 +304,7 @@ export default function CreditNotesPage() {
   function closeForm() {
     if (submitting) return;
     setFormOpen(false);
+    draft.closing(hasSerialTicks(serialTicks));
     // The units' states are read again next time, so no tick outlives the dialog.
     setSerialTicks({});
     setSerialErrors({});
@@ -872,6 +935,7 @@ export default function CreditNotesPage() {
           ? `Supplier credit note ${supplierNoteNumber.trim()} recorded as ${response.data.credit_note_number}.`
           : `Credit note ${response.data.credit_note_number} created.`,
       );
+      draft.saved();
       setReason('');
       setSelectedInvoiceIds([]);
       resetLineAmounts();
@@ -1112,6 +1176,7 @@ export default function CreditNotesPage() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="credit-note-form-title"
+            {...draft.interactionProps}
           >
             <div className="panel__header">
               <div>
@@ -1127,10 +1192,21 @@ export default function CreditNotesPage() {
               </div>
             </div>
 
-          {loadingBootstrap ? <LoadingState message="Loading customers, invoices, and products..." /> : null}
+          {loadingBootstrap || draft.restoring ? <LoadingState message="Loading customers, invoices, and products..." /> : null}
 
-          {!loadingBootstrap ? (
+          {!loadingBootstrap && !draft.restoring ? (
             <form className="stack" onSubmit={handleSubmit} noValidate>
+              {draft.notice ? (
+                <KeptDraftNotice
+                  title={CREDIT_NOTE_NOTICE_TITLE}
+                  savedAt={draft.notice.savedAt}
+                  saveLabel={creditNoteSaveLabel(direction)}
+                  droppedItems={0}
+                  customerDropped={draft.notice.customerDropped}
+                  extraLines={draft.notice.extraLines}
+                  onStartFresh={draft.startFresh}
+                />
+              ) : null}
               <div className="field-grid">
                 <label>
                   <span>This note is for *</span>
@@ -1153,6 +1229,7 @@ export default function CreditNotesPage() {
                 <label>
                   <span>{direction === 'inward' ? 'Supplier *' : 'Customer *'}</span>
                   <LedgerCombobox
+                    key={draft.freshStart}
                     id="credit-note-ledger"
                     ledgers={ledgers}
                     value={selectedLedgerId}
@@ -1492,7 +1569,7 @@ export default function CreditNotesPage() {
                   <FilePlus2 size={16} />
                   {submitting
                     ? (direction === 'inward' ? 'Saving...' : 'Creating...')
-                    : (direction === 'inward' ? 'Save supplier credit note' : 'Create credit note')}
+                    : creditNoteSaveLabel(direction)}
                 </button>
                 <button
                   type="button"

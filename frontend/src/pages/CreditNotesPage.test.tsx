@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import CreditNotesPage, {
   clearInvoiceSearchParam,
   nextCreditNoteSearchParams,
@@ -10,6 +10,13 @@ import CreditNotesPage, {
 } from './CreditNotesPage';
 import CreditNotesList, { EMPTY_FILTERED, EMPTY_NO_NOTES } from './credit-notes/CreditNotesList';
 import type { CreditNote } from '../types/api';
+
+vi.mock('../store/useAuthStore', () => ({
+  useAuthStore: Object.assign(
+    (select: (state: { userId: number | null }) => unknown) => select({ userId: null }),
+    { getState: () => ({ token: null, logout: vi.fn() }) },
+  ),
+}));
 
 function renderPage(entry = '/credit-notes') {
   return renderToStaticMarkup(
@@ -398,5 +405,41 @@ describe('a goods return knows what already came back (issue 1600)', () => {
     expect(source).toContain("style={allReturned ? { opacity: 0.6, background: 'var(--bg-soft)' } : undefined}");
     expect(source).toContain('<strong>All returned</strong>');
     expect(source).toContain('{line.serialLine && !allReturned ? (');
+  });
+});
+
+describe('a kept unfinished credit note (#870, step 5)', () => {
+  const page = readFileSync(new URL('./CreditNotesPage.tsx', import.meta.url), 'utf8');
+  const hook = readFileSync(new URL('./credit-notes/useCreditNoteDraft.ts', import.meta.url), 'utf8');
+
+  it('puts the notice first in the form, above "This note is for", with Start fresh wired in', () => {
+    const notice = page.indexOf('<KeptDraftNotice');
+    expect(notice).toBeGreaterThan(0);
+    expect(notice).toBeLessThan(page.indexOf('This note is for *'));
+    expect(page).toContain('onStartFresh={draft.startFresh}');
+  });
+
+  it('restarts the form on Start fresh, which keeps the dialog open and takes the customer and bill out of the address', () => {
+    expect(page).toMatch(/<LedgerCombobox\s+key=\{draft\.freshStart\}/);
+    expect(page).toMatch(/function blankForm\(\) \{[\s\S]*next\.delete\('ledger'\);[\s\S]*next\.delete\('invoice'\);/);
+    expect(page).not.toMatch(/function blankForm\(\) \{[^}]*setFormOpen/);
+    expect(hook).toContain('args.blank()');
+  });
+
+  it('clears the kept draft on a saved note, and tells the draft the ticks closing drops', () => {
+    expect(page).toContain('draft.saved();');
+    expect(page).toContain('draft.closing(hasSerialTicks(serialTicks));');
+  });
+
+  it('writes nothing until the user touches the dialog, so opening and closing never replaces or clears a draft', () => {
+    expect(page).toContain('{...draft.interactionProps}');
+    expect(hook).toContain('if (!draftKey || !armed.current || !decided) return undefined;');
+    expect(hook).toContain('onPointerDownCapture: arm, onKeyDownCapture: arm, onInputCapture: arm, onChangeCapture: arm');
+  });
+
+  it('waits for the bills and any linked bill before deciding, and shows no form until it has', () => {
+    expect(page).toContain('ready: !loadingBootstrap && !invoicePreloading');
+    expect(page).toContain('{loadingBootstrap || draft.restoring ? <LoadingState');
+    expect(page).toContain('{!loadingBootstrap && !draft.restoring ? (');
   });
 });
