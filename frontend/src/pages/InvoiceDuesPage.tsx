@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { fetchCompanyProfile, fetchDueInvoicePage, fetchInvoiceById, fetchLedgers, type DueInvoiceFilters } from '../features/invoices/api';
 import type { CompanyProfile, Invoice, Ledger } from '../types/api';
@@ -20,6 +20,9 @@ import { toIsoDate } from '../utils/dateRanges';
 import DueInvoiceRow from '../components/DueInvoiceRow';
 import DuesAgeingStrip from '../components/DuesAgeingStrip';
 import LoadingState from '../components/LoadingState';
+import { LoadFailed, LoadFailedPanel } from '../components/LoadFailed';
+import { useLoadStatus } from '../hooks/useLoadStatus';
+import { loadView } from '../utils/loadStatus';
 import {
   parseInvoiceDueSort,
   type InvoiceDueSort,
@@ -73,8 +76,14 @@ export default function InvoiceDuesPage() {
   const [mode, setMode] = useState<DueFilterMode>(DEFAULT_DUE_MODE);
   const [customDays, setCustomDays] = useState(30);
   const [exactDate, setExactDate] = useState('');
-  const [loading, setLoading] = useState(true);
+  const load = useLoadStatus();
+  const { loading, failed, firstLoadFailed, reason } = loadView(load.state);
+  const { start, succeed, fail } = load;
+  // Set by a reload after a payment: the rows stay while it runs, and if it fails (#1778).
+  const keepRowsOnReload = useRef(false);
   const [error, setError] = useState('');
+  // The ledger and company requests for the filters: no toast while the first load has failed (#1778).
+  const [filtersError, setFiltersError] = useState('');
   const [previewInvoice, setPreviewInvoice] = useState<Invoice | null>(null);
   const [sendingReminders, setSendingReminders] = useState(false);
   const [showRemindersConfirm, setShowRemindersConfirm] = useState(false);
@@ -98,7 +107,7 @@ export default function InvoiceDuesPage() {
         setLedgers(ledgerList);
       } catch {
         if (!cancelled) {
-          setError('Unable to load dues page filters');
+          setFiltersError('Unable to load dues page filters');
         }
       }
     })();
@@ -110,10 +119,12 @@ export default function InvoiceDuesPage() {
 
   useEffect(() => {
     let cancelled = false;
+    const keepRows = keepRowsOnReload.current;
+    keepRowsOnReload.current = false;
 
     (async () => {
       try {
-        setLoading(true);
+        start(keepRows);
         setError('');
         const filters: DueInvoiceFilters = {
           page,
@@ -129,16 +140,16 @@ export default function InvoiceDuesPage() {
         setItems(response.items);
         setTotal(response.total);
         setTotalPages(response.total_pages);
-      } catch {
+        succeed();
+      } catch (err) {
         if (!cancelled) {
-          setItems([]);
-          setTotal(0);
-          setTotalPages(1);
-          setError('Unable to load due invoices');
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
+          // The first load shows only the message, so no toast (#1778).
+          setError(fail(err, 'Unable to load due invoices') ?? '');
+          if (!keepRows) {
+            setItems([]);
+            setTotal(0);
+            setTotalPages(1);
+          }
         }
       }
     })();
@@ -146,7 +157,7 @@ export default function InvoiceDuesPage() {
     return () => {
       cancelled = true;
     };
-  }, [dueWindow.dueDateFrom, dueWindow.dueDateTo, ledgerId, page, pageSize, search, sortOrder, refreshKey]);
+  }, [dueWindow.dueDateFrom, dueWindow.dueDateTo, ledgerId, page, pageSize, search, sortOrder, refreshKey, start, succeed, fail]);
 
   async function handlePreviewInvoice(invoiceId: number) {
     try {
@@ -163,6 +174,7 @@ export default function InvoiceDuesPage() {
     setPreviewInvoice(null);
     setRemindersSuccess('');
     setPaymentSuccess(message);
+    keepRowsOnReload.current = true;
     setRefreshKey((key) => key + 1);
   }
 
@@ -218,20 +230,43 @@ export default function InvoiceDuesPage() {
     }
   }, []);
 
+  const retry = () => setRefreshKey((key) => key + 1);
+  // A failed load is never the first-run block: the message wins (#1778).
+  const showFirstRun = firstRun && !failed;
+  const toastError = error || (firstLoadFailed ? '' : filtersError);
+  const clearToast = () => {
+    setError('');
+    setFiltersError('');
+  };
+  const hero = (
+    <section className="page-hero">
+      <div>
+        <p className="eyebrow">Invoices</p>
+        <h1 className="page-title">Dues</h1>
+        <p className="section-copy">Track overdue and upcoming invoice dues, narrow by ledger, and preview invoices before following up.</p>
+      </div>
+      {!showFirstRun && !failed ? <div className="status-chip">{plural(total, 'invoice')}</div> : null}
+    </section>
+  );
+
+  // The first load failed: the title and the message, nothing to filter, count or export (#1778).
+  if (firstLoadFailed) {
+    return (
+      <div className="page-grid">
+        {hero}
+        <StatusToasts success={paymentSuccess} error={toastError} onClearError={clearToast} onClearSuccess={() => setPaymentSuccess('')} />
+        <LoadFailedPanel page="dues" reason={reason} onRetry={retry} />
+      </div>
+    );
+  }
+
   return (
     <div className="page-grid">
-      <section className="page-hero">
-        <div>
-          <p className="eyebrow">Invoices</p>
-          <h1 className="page-title">Dues</h1>
-          <p className="section-copy">Track overdue and upcoming invoice dues, narrow by ledger, and preview invoices before following up.</p>
-        </div>
-        {!firstRun ? <div className="status-chip">{plural(total, 'invoice')}</div> : null}
-      </section>
+      {hero}
 
-      <StatusToasts success={paymentSuccess} error={error} onClearError={() => setError('')} onClearSuccess={() => setPaymentSuccess('')} />
+      <StatusToasts success={paymentSuccess} error={toastError} onClearError={clearToast} onClearSuccess={() => setPaymentSuccess('')} />
 
-      {!firstRun ? <ScopeBar
+      {!showFirstRun ? <ScopeBar
         presets={(
           <div className="scope-presets" role="group" aria-label="Due window">
             {DUE_WINDOW_OPTIONS.map((option) => (
@@ -250,7 +285,7 @@ export default function InvoiceDuesPage() {
             ))}
           </div>
         )}
-        metrics={(
+        metrics={failed ? null : (
           <>
             <Metric label="Visible outstanding" value={formatCurrency(outstandingTotal, currencyCode)} />
             <Metric label="Invoices on page" value={items.length} />
@@ -376,7 +411,7 @@ export default function InvoiceDuesPage() {
         ) : null}
       </ScopeBar> : null}
 
-      {!firstRun ? (
+      {!showFirstRun && !failed ? (
         <DuesAgeingStrip
           search={search}
           ledgerId={ledgerId}
@@ -387,13 +422,13 @@ export default function InvoiceDuesPage() {
 
       <section className="content-grid content-grid--single">
         <article className="panel stack">
-          {!firstRun ? <div className="panel__header">
+          {!showFirstRun ? <div className="panel__header">
             <div>
               <p className="eyebrow">Invoices</p>
               <h2 className="nav-panel__title">Due list</h2>
             </div>
             <div className="button-row">
-              <div className="status-chip">Page {page} of {Math.max(totalPages, 1)}</div>
+              {failed ? null : <div className="status-chip">Page {page} of {Math.max(totalPages, 1)}</div>}
               <button
                 type="button"
                 className="button button--secondary button--small"
@@ -423,15 +458,17 @@ export default function InvoiceDuesPage() {
           <div className="invoice-list">
             {loading ? (
               <LoadingState message="Loading due invoices..." />
+            ) : failed ? (
+              <LoadFailed page="dues" reason={reason} onRetry={retry} />
             ) : items.length === 0 ? (
               <EmptyOrFirstBill
-                firstRun={firstRun}
+                firstRun={showFirstRun}
                 page="dues"
                 onFinish={() => navigate('/invoices')}
                 message={DUES_EMPTY_FILTERED}
               />
             ) : null}
-            {!loading
+            {!loading && !failed
               ? items.map((invoice) => (
                   <DueInvoiceRow
                     key={invoice.id}
@@ -444,7 +481,7 @@ export default function InvoiceDuesPage() {
               : null}
           </div>
 
-          {!firstRun ? <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px' }}>
+          {!showFirstRun && !failed ? <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px' }}>
             <button
               type="button"
               className="button button--ghost"

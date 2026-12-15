@@ -29,7 +29,9 @@ import ExportBillsDialog from '../components/ExportBillsDialog';
 import { quickRange, type QuickRangePreset } from '../utils/exportPeriod';
 import FirstBillEmptyState from '../components/FirstBillEmptyState';
 import { useCompanyHasInvoice } from '../features/firstInvoiceTour/useCompanyHasInvoice';
-import { FEED_EMPTY_NO_INVOICES, FEED_LOAD_FAILED } from '../utils/salesEmptyMessages';
+import { FEED_EMPTY_NO_INVOICES } from '../utils/salesEmptyMessages';
+import { LoadFailed } from '../components/LoadFailed';
+import { loadFailureReason } from '../hooks/useLoadStatus';
 import { isFirstRun } from '../utils/getStarted';
 
 type Breakdown = {
@@ -354,6 +356,25 @@ export default function InvoicesAdvancedView() {
   }, [invoicesQuery.data?.summary, invoices]);
   const currentPageBreakdown = useMemo(() => calculateBreakdown(invoices), [invoices]);
 
+  /* The list request failed and nothing for this view is on screen: the message replaces
+     the bills, and the totals go, so a zero is never read as the answer (#1760, #1778).
+     A refresh that fails while bills are on screen keeps them (data stays) and only toasts. */
+  const feedFailed = Boolean(invoicesQuery.error) && !invoicesQuery.data;
+  const feedLoadedOnce = useRef(false);
+  const listData = invoicesQuery.data;
+  useEffect(() => {
+    if (listData) feedLoadedOnce.current = true;
+  }, [listData]);
+  const listError = invoicesQuery.error;
+  const listErrorAt = invoicesQuery.errorUpdatedAt;
+  useEffect(() => {
+    // Not for the first load: its message is enough. A later failure, whether a filter change
+    // or a background refresh, also toasts, since the message can be below the screen.
+    if (listError && feedLoadedOnce.current) {
+      setActionError(getApiErrorMessage(listError, 'Unable to load invoices'));
+    }
+  }, [listError, listErrorAt]);
+
   if (fyLoading || companyQuery.isLoading || productsQuery.isLoading) {
     return <div className="p-8 text-center">Loading...</div>;
   }
@@ -593,7 +614,7 @@ export default function InvoicesAdvancedView() {
 
         {/* Phone only: one line in place of the top summary panel and the FY label */}
         <div className="invoice-feed-view__fy-label invoice-feed-view__summary-line">
-          {invoiceFeedSummaryLine(allPagesBreakdown, activeCurrencyCode, allowAllFY ? null : activeFY?.label, isFiltered)}
+          {feedFailed ? null : invoiceFeedSummaryLine(allPagesBreakdown, activeCurrencyCode, allowAllFY ? null : activeFY?.label, isFiltered)}
         </div>
 
         {/* Product filter badge */}
@@ -634,24 +655,27 @@ export default function InvoicesAdvancedView() {
         </div>
       )}
 
-      <InvoicesTotalBreakdown
-        className="invoice-feed-breakdown--top"
-        breakdown={allPagesBreakdown}
-        currencyCode={activeCurrencyCode}
-        title="Summary of all pages"
-        note="This summary includes all invoice entries matching your current filters across every page."
-      />
+      {feedFailed ? null : (
+        <InvoicesTotalBreakdown
+          className="invoice-feed-breakdown--top"
+          breakdown={allPagesBreakdown}
+          currencyCode={activeCurrencyCode}
+          title="Summary of all pages"
+          note="This summary includes all invoice entries matching your current filters across every page."
+        />
+      )}
 
       {/* Content Area */}
       <section className="panel invoice-feed-view__content">
         {loading ? (
           <EmptyState message="Loading invoices..." />
-        ) : invoicesQuery.error ? (
+        ) : feedFailed ? (
           // Before the first-run card and "No invoices registered yet": a failed
           // load must never look like an account with no bills (#1760).
-          <EmptyState
-            message={FEED_LOAD_FAILED}
-            action={{ label: 'Try again', onClick: () => void invoicesQuery.refetch() }}
+          <LoadFailed
+            page="feed"
+            reason={loadFailureReason(invoicesQuery.error)}
+            onRetry={() => void invoicesQuery.refetch()}
           />
         ) : invoices.length === 0 && isFirstRun(companyHasInvoice) ? (
           <FirstBillEmptyState page="feed" onFinish={() => navigate('/invoices')} />
@@ -736,12 +760,14 @@ export default function InvoicesAdvancedView() {
         </div>
       )}
 
-      <InvoicesTotalBreakdown
-        breakdown={currentPageBreakdown}
-        currencyCode={activeCurrencyCode}
-        title="Summary of current visible page"
-        note="This summary is calculated only from the invoice entries visible on this page."
-      />
+      {feedFailed ? null : (
+        <InvoicesTotalBreakdown
+          breakdown={currentPageBreakdown}
+          currencyCode={activeCurrencyCode}
+          title="Summary of current visible page"
+          note="This summary is calculated only from the invoice entries visible on this page."
+        />
+      )}
 
       {/* Invoice Preview Modal */}
       {previewInvoice && (

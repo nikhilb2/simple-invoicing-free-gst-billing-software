@@ -12,6 +12,9 @@ import LedgerCombobox from '../components/LedgerCombobox';
 import StatusToasts from '../components/StatusToasts';
 import EmptyState from '../components/EmptyState';
 import LoadingState from '../components/LoadingState';
+import { LoadFailedPanel } from '../components/LoadFailed';
+import { useLoadStatus } from '../hooks/useLoadStatus';
+import { loadView } from '../utils/loadStatus';
 import ModalCloseButton from '../components/ModalCloseButton';
 import SearchInput from '../components/SearchInput';
 import { useEscapeClose } from '../hooks/useEscapeClose';
@@ -176,7 +179,13 @@ export default function CreditNotesPage() {
   directionRef.current = direction;
   const setSearchParamsRef = useRef(setSearchParams);
   setSearchParamsRef.current = setSearchParams;
-  const [loadingCreditNotes, setLoadingCreditNotes] = useState(true);
+  const load = useLoadStatus();
+  const { loading: loadingCreditNotes, failed: listFailed, firstLoadFailed, reason: failReason } = loadView(load.state);
+  const { start: startList, succeed: listLoaded, fail: listFailedWith } = load;
+  // Set by a reload after a create or a cancel: the rows stay while it runs, and if it fails (#1778).
+  const keepRowsOnReload = useRef(false);
+  // The customers, bills and products for the form: no toast while the first list load has failed.
+  const [bootstrapError, setBootstrapError] = useState('');
   const [exporting, setExporting] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [cancellingId, setCancellingId] = useState<number | null>(null);
@@ -332,7 +341,7 @@ export default function CreditNotesPage() {
         setAllInvoices(invoicesRes);
       } catch (err) {
         if (!cancelled) {
-          setError(getApiErrorMessage(err, 'Unable to load credit note workspace data'));
+          setBootstrapError(getApiErrorMessage(err, 'Unable to load credit note workspace data'));
         }
       } finally {
         if (!cancelled) {
@@ -389,10 +398,12 @@ export default function CreditNotesPage() {
 
   useEffect(() => {
     let cancelled = false;
+    const keepRows = keepRowsOnReload.current;
+    keepRowsOnReload.current = false;
 
     (async () => {
       try {
-        setLoadingCreditNotes(true);
+        startList(keepRows);
         const response = await listCreditNotes({
           page: listPage,
           page_size: pageSize,
@@ -409,13 +420,16 @@ export default function CreditNotesPage() {
         setCreditNotes(response.data.items);
         setListTotal(response.data.total);
         setListTotalPages(response.data.total_pages);
+        listLoaded();
       } catch (err) {
         if (!cancelled) {
-          setError(getApiErrorMessage(err, 'Unable to load credit notes'));
-        }
-      } finally {
-        if (!cancelled) {
-          setLoadingCreditNotes(false);
+          // The first load shows only the message, so no toast (#1778).
+          setError(listFailedWith(err, 'Unable to load credit notes') ?? '');
+          if (!keepRows) {
+            setCreditNotes([]);
+            setListTotal(0);
+            setListTotalPages(1);
+          }
         }
       }
     })();
@@ -423,7 +437,7 @@ export default function CreditNotesPage() {
     return () => {
       cancelled = true;
     };
-  }, [billFilterId, dateFrom, dateTo, directionFilter, listPage, refreshKey, debouncedSearch, statusFilter]);
+  }, [billFilterId, dateFrom, dateTo, directionFilter, listPage, refreshKey, debouncedSearch, statusFilter, startList, listLoaded, listFailedWith]);
 
   useEffect(() => {
     if (noteParamId === null) return undefined;
@@ -880,6 +894,7 @@ export default function CreditNotesPage() {
       setSupplierNoteNumber('');
       setSupplierNoteDate('');
       setCreditNoteDateChoice(null);
+      keepRowsOnReload.current = true;
       setRefreshKey((value) => value + 1);
       setFormOpen(false);
       // Returned units are back in stock: every serial list must read them again.
@@ -920,6 +935,7 @@ export default function CreditNotesPage() {
       setCreditNotes((current) => current.map((note) => note.id === creditNoteId ? response.data : note));
       setCancelTarget(null);
       setSuccess('Credit note cancelled.');
+      keepRowsOnReload.current = true;
       setRefreshKey((value) => value + 1);
       // A cancelled note's chip must leave the Invoice Feed (#1708).
       void queryClient.invalidateQueries({ queryKey: invoiceQueryKeys.all });
@@ -961,9 +977,9 @@ export default function CreditNotesPage() {
   return (
     <>
       <StatusToasts
-        error={error}
+        error={error || (firstLoadFailed ? '' : bootstrapError)}
         success={success}
-        onClearError={() => setError('')}
+        onClearError={() => { setError(''); setBootstrapError(''); }}
         onClearSuccess={() => setSuccess('')}
       />
       {gstWarnings.length > 0 ? (
@@ -982,7 +998,7 @@ export default function CreditNotesPage() {
               Money you give back to a customer when goods come back or you allow a discount after billing. Open a note to print or share it.
             </p>
           </div>
-          <div className="button-row">
+          {firstLoadFailed ? null : <div className="button-row">
             <button type="button" className="button button--primary" onClick={openForm}>
               <Plus size={14} aria-hidden="true" /> New credit note
             </button>
@@ -994,9 +1010,12 @@ export default function CreditNotesPage() {
             >
               {exporting ? 'Exporting...' : 'Export CSV'}
             </button>
-          </div>
+          </div>}
         </section>
 
+        {firstLoadFailed ? (
+          <LoadFailedPanel page="creditNotes" reason={failReason} onRetry={() => setRefreshKey((value) => value + 1)} />
+        ) : (
         <section className="content-grid content-grid--single">
           <article className="panel stack">
             <div className="chip-row" role="group" aria-label="Filter by status">
@@ -1008,7 +1027,7 @@ export default function CreditNotesPage() {
                   aria-pressed={statusFilter === value}
                   onClick={() => { setStatusFilter(value); setListPage(1); }}
                 >
-                  {label} ({count})
+                  {listFailed ? label : `${label} (${count})`}
                 </button>
               ))}
             </div>
@@ -1090,6 +1109,9 @@ export default function CreditNotesPage() {
               currencyCode={currencyCode}
               highlightId={highlightCreditNoteId}
               loading={loadingCreditNotes}
+              failed={listFailed}
+              failedReason={failReason}
+              onRetry={() => setRefreshKey((value) => value + 1)}
               hasFilters={hasFilters}
               firstRun={isFirstRun(companyHasInvoice)}
               onFinishFirstBill={() => navigate('/invoices')}
@@ -1103,6 +1125,7 @@ export default function CreditNotesPage() {
             />
           </article>
         </section>
+        )}
       </div>
 
       {formOpen ? (

@@ -2,6 +2,7 @@ import { FileText, Plus } from 'lucide-react';
 import EmptyState from '../../components/EmptyState';
 import FirstBillEmptyState from '../../components/FirstBillEmptyState';
 import LoadingState from '../../components/LoadingState';
+import { LoadFailed } from '../../components/LoadFailed';
 import Pagination from '../../components/Pagination';
 import type { CreditNote, CreditNoteType, Invoice, Ledger } from '../../types/api';
 import formatCurrency, { formatDate } from '../../utils/formatting';
@@ -24,6 +25,10 @@ type CreditNotesListProps = {
   currencyCode: string;
   highlightId: number | null;
   loading: boolean;
+  /** The list request failed: the message replaces the rows and the pager (#1778). */
+  failed?: boolean;
+  failedReason?: string | null;
+  onRetry?: () => void;
   hasFilters: boolean;
   /** The company has no bill of any kind (#1584): lead back to the composer. */
   firstRun?: boolean;
@@ -51,6 +56,9 @@ export default function CreditNotesList({
   currencyCode,
   highlightId,
   loading,
+  failed = false,
+  failedReason,
+  onRetry,
   hasFilters,
   firstRun = false,
   onFinishFirstBill,
@@ -69,11 +77,13 @@ export default function CreditNotesList({
     <>
       {loading && notes.length === 0 ? <LoadingState message="Loading credit notes..." /> : null}
 
-      {!loading && notes.length === 0 && firstRun && onFinishFirstBill ? (
+      {failed && !loading ? <LoadFailed page="creditNotes" reason={failedReason} onRetry={onRetry ?? (() => {})} /> : null}
+
+      {!loading && !failed && notes.length === 0 && firstRun && onFinishFirstBill ? (
         <FirstBillEmptyState page="creditNotes" onFinish={onFinishFirstBill} />
       ) : null}
 
-      {!loading && notes.length === 0 && !(firstRun && onFinishFirstBill) ? (
+      {!loading && !failed && notes.length === 0 && !(firstRun && onFinishFirstBill) ? (
         <EmptyState
           message={hasFilters ? EMPTY_FILTERED : EMPTY_NO_NOTES}
           action={hasFilters ? undefined : (
@@ -84,7 +94,7 @@ export default function CreditNotesList({
         />
       ) : null}
 
-      {notes.length > 0 ? (
+      {!failed && notes.length > 0 ? (
         <>
           <div className="invoice-feed-table-wrap credit-notes-table">
             <table className="invoice-feed-table" data-testid="credit-notes-table">
@@ -162,14 +172,16 @@ export default function CreditNotesList({
         </>
       ) : null}
 
-      <Pagination
-        page={page}
-        totalPages={totalPages}
-        total={total}
-        pageSize={pageSize}
-        onPageChange={onPageChange}
-        itemLabel="credit notes"
-      />
+      {failed ? null : (
+        <Pagination
+          page={page}
+          totalPages={totalPages}
+          total={total}
+          pageSize={pageSize}
+          onPageChange={onPageChange}
+          itemLabel="credit notes"
+        />
+      )}
     </>
   );
 }

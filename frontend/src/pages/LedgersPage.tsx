@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   BadgeCheck,
@@ -33,6 +33,9 @@ import LedgerCardPhoneChips from '../components/LedgerCardPhoneChips';
 import EmptyState from '../components/EmptyState';
 import { LEDGERS_EMPTY } from '../utils/salesEmptyMessages';
 import LoadingState from '../components/LoadingState';
+import { LoadFailed, LoadFailedPanel } from '../components/LoadFailed';
+import { useLoadStatus } from '../hooks/useLoadStatus';
+import { loadView } from '../utils/loadStatus';
 import PageSizeSelect, { readStoredPageSize, storePageSize } from '../components/PageSizeSelect';
 import SearchInput from '../components/SearchInput';
 import { exportLedgersCsv } from './ledgers/exports';
@@ -70,12 +73,20 @@ function balanceSide(balance: number): 'debit' | 'credit' {
   return balance < 0 ? 'credit' : 'debit';
 }
 
+const LEDGERS_INTRO =
+  'Your customers and suppliers live here, one ledger each. Open a ledger to see what they owe you (or what you owe them), their invoices and payments.';
+
 export default function LedgersPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const [ledgers, setLedgers] = useState<Ledger[]>([]);
   const [company, setCompany] = useState<CompanyProfile | null>(null);
-  const [loading, setLoading] = useState(true);
+  const load = useLoadStatus();
+  const { loading, failed, firstLoadFailed, reason } = loadView(load.state);
+  const { start, succeed, fail } = load;
+  // Set by a reload after a change (a delete): the rows stay on screen while it runs, and
+  // if it fails the rows stay too, with only a toast (#1778).
+  const keepRowsOnReload = useRef(false);
   const { isAdmin } = useAuth();
   const [deletingLedgerId, setDeletingLedgerId] = useState<number | null>(null);
   // The ledger whose delete was asked for, once its preview says what it holds.
@@ -118,10 +129,12 @@ export default function LedgersPage() {
 
   useEffect(() => {
     let cancelled = false;
+    const keepRows = keepRowsOnReload.current;
+    keepRowsOnReload.current = false;
 
     (async () => {
       try {
-        setLoading(true);
+        start(keepRows);
         setError('');
         const res = await api.get<PaginatedLedgers>('/ledgers/', {
           params: { page, page_size: pageSize, search: debouncedSearch, sort },
@@ -135,18 +148,23 @@ export default function LedgersPage() {
         setLedgers(res.data.items);
         setTotal(res.data.total);
         setTotalPages(res.data.total_pages);
+        succeed();
       } catch (err) {
         if (cancelled) return;
-        setError(getApiErrorMessage(err, 'Unable to load ledgers'));
-      } finally {
-        if (!cancelled) setLoading(false);
+        // The first load shows only the message, so no toast (#1778).
+        setError(fail(err, 'Unable to load ledgers') ?? '');
+        if (!keepRows) {
+          setLedgers([]);
+          setTotal(0);
+          setTotalPages(1);
+        }
       }
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [page, debouncedSearch, sort, pageSize, reloadKey]);
+  }, [page, debouncedSearch, sort, pageSize, reloadKey, start, succeed, fail]);
 
   // Exports every ledger the current search and sort select, not just the
   // visible page: the export pages the list endpoint itself (see ledgers/exports).
@@ -212,6 +230,7 @@ export default function LedgersPage() {
     setLedgers((current) => current.filter((l) => l.id !== ledgerId));
     setTotal((t) => t - 1);
     setSuccess(message);
+    keepRowsOnReload.current = true;
     setReloadKey((k) => k + 1);
   }
 
@@ -249,16 +268,35 @@ export default function LedgersPage() {
   const rangeStart = total === 0 ? 0 : (page - 1) * pageSize + 1;
   const rangeEnd = Math.min(page * pageSize, total);
 
+  const retry = () => setReloadKey((k) => k + 1);
+
+  // The first load failed: the title and the message, nothing to count, filter, export or create (#1778).
+  if (firstLoadFailed) {
+    return (
+      <div className="page-grid">
+        <section className="page-hero">
+          <div>
+            <p className="eyebrow">Ledgers</p>
+            <h1 className="page-title">Ledger master</h1>
+            <p className="section-copy">{LEDGERS_INTRO}</p>
+          </div>
+        </section>
+        <StatusToasts error={error} success={success} onClearError={() => setError('')} onClearSuccess={() => setSuccess('')} />
+        <LoadFailedPanel page="ledgers" reason={reason} onRetry={retry} />
+      </div>
+    );
+  }
+
   return (
     <div className="page-grid">
       <section className="page-hero">
         <div>
           <p className="eyebrow">Ledgers</p>
           <h1 className="page-title">Ledger master</h1>
-          <p className="section-copy">Your customers and suppliers live here, one ledger each. Open a ledger to see what they owe you (or what you owe them), their invoices and payments.</p>
+          <p className="section-copy">{LEDGERS_INTRO}</p>
         </div>
         <div className="page-hero__actions">
-          <div className="status-chip">{plural(total, 'ledger')} listed</div>
+          {failed ? null : <div className="status-chip">{plural(total, 'ledger')} listed</div>}
           <button
             type="button"
             className="button button--secondary"
@@ -326,7 +364,7 @@ export default function LedgersPage() {
                 <option value="balance_desc">Highest balance first</option>
               </select>
             </div>
-            {!loading && total > 0 ? (
+            {!loading && !failed && total > 0 ? (
               <p className="ledger-toolbar__count">
                 Showing <strong>{rangeStart}–{rangeEnd}</strong> of {total}
               </p>
@@ -354,7 +392,8 @@ export default function LedgersPage() {
                 </div>
               </>
             ) : null}
-            {!loading && ledgers.length === 0 && !search ? (
+            {failed ? <LoadFailed page="ledgers" reason={reason} onRetry={retry} /> : null}
+            {!loading && !failed && ledgers.length === 0 && !search ? (
               <EmptyState
                 title={LEDGERS_EMPTY.title}
                 message={LEDGERS_EMPTY.line}
@@ -365,10 +404,10 @@ export default function LedgersPage() {
                 )}
               />
             ) : null}
-            {!loading && ledgers.length === 0 && search ? (
+            {!loading && !failed && ledgers.length === 0 && search ? (
               <EmptyState message="No ledgers match your search." />
             ) : null}
-            {!loading
+            {!loading && !failed
               ? ledgers.map((ledger) => {
                   const hasBank = Boolean(ledger.bank_name || ledger.account_number || ledger.ifsc_code);
                   return (
@@ -507,7 +546,7 @@ export default function LedgersPage() {
               : null}
           </div>
 
-          {total > 0 ? (
+          {!failed && total > 0 ? (
             <div className="ledger-pagination">
               <button
                 type="button"

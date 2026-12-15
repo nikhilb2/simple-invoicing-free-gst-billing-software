@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import api, { getApiErrorMessage } from '../api/client';
+import api from '../api/client';
+import { useLoadStatus } from '../hooks/useLoadStatus';
+import { loadView } from '../utils/loadStatus';
+import { LoadFailedPanel } from '../components/LoadFailed';
 import StatusToasts from '../components/StatusToasts';
 import EmptyState from '../components/EmptyState';
 import FirstInvoiceTourOffer from '../components/FirstInvoiceTourOffer';
@@ -37,12 +40,14 @@ export default function DashboardPage() {
   const [recentInvoices, setRecentInvoices] = useState<Invoice[]>([]);
   // The list already holds whole invoices, so previewing one costs no refetch.
   const [previewInvoice, setPreviewInvoice] = useState<Invoice | null>(null);
-  const [loading, setLoading] = useState(true);
+  // Kept apart from `error`: dismissing the toast clears the error string,
+  // but a failed load must still not look like an empty business (#1778).
+  const load = useLoadStatus();
+  const { loading, failed, reason } = loadView(load.state);
+  const { start, succeed, fail } = load;
+  const [reloadKey, setReloadKey] = useState(0);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
-  // Kept apart from `error`: dismissing the toast clears the error string,
-  // but a failed load must still not look like an empty business.
-  const [loadFailed, setLoadFailed] = useState(false);
   const currencyCode = metrics?.currency_code || 'INR';
 
   useEffect(() => {
@@ -50,9 +55,8 @@ export default function DashboardPage() {
 
     async function loadDashboard() {
       try {
-        setLoading(true);
+        start();
         setError('');
-        setLoadFailed(false);
         const [metricsRes, inventoryRes, invoicesRes] = await Promise.all([
           api.get<DashboardMetrics>('/dashboard/metrics'),
           api.get<PaginatedInventoryOut>('/inventory/', {
@@ -68,14 +72,11 @@ export default function DashboardPage() {
         setMetrics(metricsRes.data);
         setLowStock(normalizeInventoryRows(inventoryRes.data));
         setRecentInvoices(invoicesRes.data.items);
+        succeed();
       } catch (err) {
         if (active) {
-          setError(getApiErrorMessage(err, 'Unable to load dashboard data'));
-          setLoadFailed(true);
-        }
-      } finally {
-        if (active) {
-          setLoading(false);
+          // The first load shows only the message, so no toast (#1778).
+          setError(fail(err, 'Unable to load dashboard data') ?? '');
         }
       }
     }
@@ -85,7 +86,7 @@ export default function DashboardPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [reloadKey, start, succeed, fail]);
 
   const skeleton = (width: string) => (
     <span className="skeleton" style={{ width, height: '38px', display: 'inline-block' }} />
@@ -174,16 +175,30 @@ export default function DashboardPage() {
     },
   ];
 
+  const hero = (
+    <section className="page-hero">
+      <div>
+        <p className="eyebrow">Overview</p>
+        <h1 className="page-title">Operations dashboard</h1>
+        <p className="section-copy">A live snapshot of revenue, receivables, and stock position.</p>
+      </div>
+      {failed ? null : <div className="status-chip">Backend synced</div>}
+    </section>
+  );
+
+  // A failed load shows the title and the message, and no figure, count or "nothing yet" (#1778).
+  if (failed) {
+    return (
+      <div className="page-grid">
+        {hero}
+        <LoadFailedPanel page="dashboard" reason={reason} onRetry={() => setReloadKey((key) => key + 1)} />
+      </div>
+    );
+  }
+
   return (
     <div className="page-grid">
-      <section className="page-hero">
-        <div>
-          <p className="eyebrow">Overview</p>
-          <h1 className="page-title">Operations dashboard</h1>
-          <p className="section-copy">A live snapshot of revenue, receivables, and stock position.</p>
-        </div>
-        <div className="status-chip">Backend synced</div>
-      </section>
+      {hero}
 
       <StatusToasts error={error} success={success} onClearError={() => setError('')} onClearSuccess={() => setSuccess('')} />
       <FYYearEndNotice onStarted={setSuccess} />
@@ -277,7 +292,7 @@ export default function DashboardPage() {
                 <div className="table-row skeleton" role="status" aria-label="Loading" style={{ height: '76px', borderColor: 'transparent' }}></div>
               </>
             ) : null}
-            {!loading && !loadFailed && lowStock.length === 0 ? (
+            {!loading && lowStock.length === 0 ? (
               <EmptyState
                 message="No inventory rows yet. Add products to track their stock."
                 action={<Link to="/products" className="button button--secondary button--small">Go to Products &amp; Stock</Link>}
@@ -331,7 +346,7 @@ export default function DashboardPage() {
                 <div className="invoice-row skeleton" role="status" aria-label="Loading" style={{ height: '88px', borderColor: 'transparent' }}></div>
               </>
             ) : null}
-            {!loading && !loadFailed && recentInvoices.length === 0 ? (
+            {!loading && recentInvoices.length === 0 ? (
               <EmptyState
                 message="No invoices yet. Create your first invoice to get started."
                 action={<Link to="/invoices" className="button button--primary button--small">Create Invoice</Link>}
