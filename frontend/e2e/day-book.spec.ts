@@ -97,3 +97,47 @@ test.describe('Day Book', () => {
     await expect(page.getByText('Period credit')).toBeVisible();
   });
 });
+
+// A payment can exist before any bill. A search that matches nothing must then read as a
+// search with no match, not as an empty page (#1778, a follow-up to #1777).
+test('Day Book with a payment but no bill: a search with no match keeps its filters and Clear filters', async ({ authedPage: page }) => {
+  await page.route('**/api/invoices/?*', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.searchParams.get('page_size') !== '1') return route.fallback();
+    return route.fulfill({ json: { items: [], total: 0, page: 1, page_size: 1, total_pages: 1 } });
+  });
+  await page.route('**/api/ledgers/day-book?*', (route) => route.fulfill({
+    json: {
+      from_date: localStartOfMonth(),
+      to_date: localToday(),
+      total_debit: 0,
+      total_credit: 500,
+      entries: [{
+        entry_id: 1,
+        entry_type: 'payment',
+        date: `${localToday()}T00:00:00`,
+        voucher_type: 'Receipt',
+        reference_number: 'PAY-1',
+        ledger_name: 'Asha Stores',
+        particulars: 'Receipt',
+        debit: 0,
+        credit: 500,
+      }],
+    },
+  }));
+  // A full load, so the "has any bill" answer comes from the route above. Wait for it: until it
+  // is in, the page is never read as a first run.
+  const noBills = page.waitForResponse((res) => {
+    const url = new URL(res.url());
+    return url.pathname === '/api/invoices/' && url.searchParams.get('page_size') === '1';
+  });
+  await page.goto('/day-book');
+  await noBills;
+  await expect(page.locator('.register__row').first()).toBeVisible();
+
+  await page.fill('#day-book-search', 'zzz');
+  await expect(page.getByText('No vouchers match these filters.')).toBeVisible();
+  await expect(page.getByText('No bills yet')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(page.locator('.register__row').first()).toBeVisible();
+});

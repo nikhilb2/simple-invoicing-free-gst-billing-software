@@ -319,11 +319,12 @@ export default function DayBookPage() {
 
   const days = useMemo(() => groupByDay(entries), [entries]);
   // A payment can exist without a bill, so the filters stay. The block shows only once the
-  // vouchers have loaded (a failed load leaves `dayBook` null) and none match (#1777).
+  // vouchers have loaded (a failed load leaves `dayBook` null) and the period has none. A search
+  // that matches nothing is not an empty page, so it counts the period's rows, not the matches.
   const showFirstBill = showFirstBillAboveFilters({
     firstRun: isFirstRun(useCompanyHasInvoice()),
     loaded: !loading && dayBook !== null,
-    rowCount: entries.length,
+    rowCount: allEntries.length,
   });
 
   async function handleDownload(format: 'pdf' | 'csv') {
