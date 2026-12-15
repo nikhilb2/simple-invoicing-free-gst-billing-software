@@ -30,21 +30,23 @@ export default function SettingsLayout({ children }: { children: React.ReactNode
   useEffect(() => {
     const nav = navRef.current;
     if (!nav || nav.scrollWidth <= nav.clientWidth) return;
-    nav.querySelector('.settings-nav__link--active, .settings-nav__back--active')
+    nav.querySelector('.settings-nav__link--active')
       ?.scrollIntoView({ inline: 'center', block: 'nearest' });
   }, [location.pathname]);
 
   return (
     <div className="settings-shell">
       <aside className="settings-nav" aria-label="Settings navigation" ref={navRef}>
-        <NavLink
-          to={SETTINGS_ROOT}
-          end
-          className={`settings-nav__back${onOverview ? ' settings-nav__back--active' : ''}`}
-        >
-          <ArrowLeft size={15} aria-hidden="true" />
-          <span>All settings</span>
-        </NavLink>
+        {!onOverview && (
+          <NavLink
+            to={SETTINGS_ROOT}
+            end
+            className="settings-nav__back"
+          >
+            <ArrowLeft size={15} aria-hidden="true" />
+            <span>All settings</span>
+          </NavLink>
+        )}
 
         {groups.map((group) => (
           <div className="settings-nav__group" key={group.id} role="group" aria-labelledby={`settings-group-${group.id}`}>

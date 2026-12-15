@@ -7721,8 +7721,7 @@ a.ledger-chip:focus-visible {
   transition: 150ms ease;
 }
 
-.settings-nav__back:hover,
-.settings-nav__back--active {
+.settings-nav__back:hover {
   color: var(--text);
   background: rgb(var(--rgb-overlay) / 0.04);
 }
