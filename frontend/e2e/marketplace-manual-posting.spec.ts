@@ -153,6 +153,9 @@ test('a posting error returned by the endpoint switches the row to retry', async
 });
 
 test('a failed request leaves the order available for another attempt', async ({ page }) => {
+  // The web font can load between the two width checks below and change the button's width,
+  // so this test stays on the fallback font.
+  await page.route(/^https:\/\/fonts\.(googleapis|gstatic)\.com\//, (route) => route.abort());
   const posting = Promise.withResolvers<void>();
   await openOrders(page, [order(1, 'sell')], {
     requestFails: true,
