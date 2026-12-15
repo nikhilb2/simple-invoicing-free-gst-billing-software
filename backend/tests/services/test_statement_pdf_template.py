@@ -204,3 +204,19 @@ class TestRunningBalance:
         assert "₹0.00 Dr" not in html
         assert "₹0.00 Cr" not in html
         assert "-₹" not in html
+
+    def test_a_period_without_entries_says_so_under_the_brought_forward_row(self):
+        html = self.render_balance(
+            period_debit=0.0, period_credit=0.0, closing_balance=1500.0, entries=[],
+        )
+        assert html.index("Balance brought forward") < html.index("No entries in this period")
+
+    def test_a_period_without_entries_or_opening_balance_says_so_once(self):
+        html = self.render_balance(
+            opening_balance=0.0, period_debit=0.0, period_credit=0.0, closing_balance=0.0, entries=[],
+        )
+        assert "Balance brought forward" not in html
+        assert html.count("No entries in this period") == 1
+
+    def test_a_period_with_entries_does_not_say_it_is_empty(self):
+        assert "No entries in this period" not in self.render_balance()

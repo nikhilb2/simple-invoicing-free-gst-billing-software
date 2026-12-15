@@ -334,6 +334,10 @@ def _build_statement_html(
           <td class=\"right\">{cr}</td>
           <td class=\"right balance-cell\">{format_balance_dr_cr(entry.balance, currency)}</td>
         </tr>"""
+    if not entries:
+        # Also under a brought-forward row, as on screen: the party owed
+        # something before, and nothing moved in this period.
+        entry_rows += '<tr><td colspan="6" style="text-align:center;color:#9ca3af;">No entries in this period</td></tr>'
 
     company_name = _e(company.name) if company else "Company"
     company_address = _e(company.address) if company else ""
@@ -596,7 +600,7 @@ def _build_statement_html(
         </tr>
       </thead>
       <tbody>
-        {entry_rows if entry_rows else '<tr><td colspan="6" style="text-align:center;color:#9ca3af;">No entries in this period</td></tr>'}
+        {entry_rows}
       </tbody>
     </table>
     <p class=\"muted balance-legend\">Dr = amount due to {company_name}. Cr = amount due to {_e(ledger.name)}.</p>
