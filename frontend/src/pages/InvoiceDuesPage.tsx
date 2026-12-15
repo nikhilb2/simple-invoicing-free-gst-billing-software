@@ -84,6 +84,7 @@ export default function InvoiceDuesPage() {
   const [error, setError] = useState('');
   // The ledger and company requests for the filters: no toast while the first load has failed (#1778).
   const [filtersError, setFiltersError] = useState('');
+  const [filtersKey, setFiltersKey] = useState(0);
   const [previewInvoice, setPreviewInvoice] = useState<Invoice | null>(null);
   const [sendingReminders, setSendingReminders] = useState(false);
   const [showRemindersConfirm, setShowRemindersConfirm] = useState(false);
@@ -115,7 +116,7 @@ export default function InvoiceDuesPage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [filtersKey]);
 
   useEffect(() => {
     let cancelled = false;
@@ -230,7 +231,14 @@ export default function InvoiceDuesPage() {
     }
   }, []);
 
-  const retry = () => setRefreshKey((key) => key + 1);
+  const retry = () => {
+    setRefreshKey((key) => key + 1);
+    // The customer filter and the currency failed along with the list: ask for them again too (#1778).
+    if (company === null) {
+      setFiltersError('');
+      setFiltersKey((key) => key + 1);
+    }
+  };
   // A failed load is never the first-run block: the message wins (#1778).
   const showFirstRun = firstRun && !failed;
   const toastError = error || (firstLoadFailed ? '' : filtersError);

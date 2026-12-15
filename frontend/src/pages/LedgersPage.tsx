@@ -117,6 +117,7 @@ export default function LedgersPage() {
   const [pageSize, setPageSize] = useState(() => readStoredPageSize('ledgers-page-size'));
   const [exporting, setExporting] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  const [companyKey, setCompanyKey] = useState(0);
   const debouncedSearch = useDebouncedValue(search, 300);
 
   useEffect(() => {
@@ -201,7 +202,7 @@ export default function LedgersPage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [companyKey]);
 
   // Ask first what the ledger holds: an empty one gets the plain confirm, one with
   // entries the warning that deleting cancels them (#1050).
@@ -268,7 +269,11 @@ export default function LedgersPage() {
   const rangeStart = total === 0 ? 0 : (page - 1) * pageSize + 1;
   const rangeEnd = Math.min(page * pageSize, total);
 
-  const retry = () => setReloadKey((k) => k + 1);
+  const retry = () => {
+    setReloadKey((k) => k + 1);
+    // The currency failed along with the list: ask for it again too (#1778).
+    if (company === null) setCompanyKey((k) => k + 1);
+  };
 
   // The first load failed: the title and the message, nothing to count, filter, export or create (#1778).
   if (firstLoadFailed) {

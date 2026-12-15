@@ -186,6 +186,7 @@ export default function CreditNotesPage() {
   const keepRowsOnReload = useRef(false);
   // The customers, bills and products for the form: no toast while the first list load has failed.
   const [bootstrapError, setBootstrapError] = useState('');
+  const [bootstrapKey, setBootstrapKey] = useState(0);
   const [exporting, setExporting] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [cancellingId, setCancellingId] = useState<number | null>(null);
@@ -353,7 +354,7 @@ export default function CreditNotesPage() {
     return () => {
       cancelled = true;
     };
-  }, [fetchInvoices]);
+  }, [fetchInvoices, bootstrapKey]);
 
   useEffect(() => {
     if (!queryInvoiceId) {
@@ -974,6 +975,15 @@ export default function CreditNotesPage() {
     }
   }
 
+  function retryList() {
+    setRefreshKey((value) => value + 1);
+    // The form's customers, bills and items failed along with the list: ask for them again too (#1778).
+    if (company === null) {
+      setBootstrapError('');
+      setBootstrapKey((value) => value + 1);
+    }
+  }
+
   return (
     <>
       <StatusToasts
@@ -1014,7 +1024,7 @@ export default function CreditNotesPage() {
         </section>
 
         {firstLoadFailed ? (
-          <LoadFailedPanel page="creditNotes" reason={failReason} onRetry={() => setRefreshKey((value) => value + 1)} />
+          <LoadFailedPanel page="creditNotes" reason={failReason} onRetry={retryList} />
         ) : (
         <section className="content-grid content-grid--single">
           <article className="panel stack">
@@ -1111,7 +1121,7 @@ export default function CreditNotesPage() {
               loading={loadingCreditNotes}
               failed={listFailed}
               failedReason={failReason}
-              onRetry={() => setRefreshKey((value) => value + 1)}
+              onRetry={retryList}
               hasFilters={hasFilters}
               firstRun={isFirstRun(companyHasInvoice)}
               onFinishFirstBill={() => navigate('/invoices')}

@@ -375,6 +375,13 @@ export default function InvoicesAdvancedView() {
     }
   }, [listError, listErrorAt]);
 
+  function retryFeed() {
+    void invoicesQuery.refetch();
+    // These failed along with the bills: ask for them again too, or their error stays (#1778).
+    if (companyQuery.isError) void companyQuery.refetch();
+    if (productsQuery.isError) void productsQuery.refetch();
+  }
+
   if (fyLoading || companyQuery.isLoading || productsQuery.isLoading) {
     return <div className="p-8 text-center">Loading...</div>;
   }
@@ -648,8 +655,8 @@ export default function InvoicesAdvancedView() {
       {/* Bills due to repeat (#1225): whatever the search and year above say. */}
       <BillsDueToRepeat currencyCode={activeCurrencyCode} />
 
-      {/* Error Message */}
-      {error && (
+      {/* Error Message. Not while the bills' own message shows: one is enough (#1778). */}
+      {error && !feedFailed && (
         <div className="invoice-feed-view__error">
           {error}
         </div>
@@ -675,7 +682,7 @@ export default function InvoicesAdvancedView() {
           <LoadFailed
             page="feed"
             reason={loadFailureReason(invoicesQuery.error)}
-            onRetry={() => void invoicesQuery.refetch()}
+            onRetry={retryFeed}
           />
         ) : invoices.length === 0 && isFirstRun(companyHasInvoice) ? (
           <FirstBillEmptyState page="feed" onFinish={() => navigate('/invoices')} />
