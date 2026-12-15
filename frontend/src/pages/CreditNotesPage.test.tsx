@@ -408,7 +408,7 @@ describe('a goods return knows what already came back (issue 1600)', () => {
   });
 });
 
-describe('a kept unfinished credit note (#870, step 5)', () => {
+describe('a kept unfinished credit note (issue 870, step 5)', () => {
   const page = readFileSync(new URL('./CreditNotesPage.tsx', import.meta.url), 'utf8');
   const hook = readFileSync(new URL('./credit-notes/useCreditNoteDraft.ts', import.meta.url), 'utf8');
 
@@ -438,8 +438,17 @@ describe('a kept unfinished credit note (#870, step 5)', () => {
   });
 
   it('waits for the bills and any linked bill before deciding, and shows no form until it has', () => {
-    expect(page).toContain('ready: !loadingBootstrap && !invoicePreloading');
+    expect(page).toContain('ready: !loadingBootstrap && !invoicePreloading && company !== null');
     expect(page).toContain('{loadingBootstrap || draft.restoring ? <LoadingState');
     expect(page).toContain('{!loadingBootstrap && !draft.restoring ? (');
+  });
+
+  it('leaves the draft alone when the lists did not load: a missing bill is not a cancelled one', () => {
+    expect(page).toContain('listsFailed: !loadingBootstrap && company === null');
+    expect(hook).toContain('restoring: args.formOpen && !decided && !args.listsFailed');
+  });
+
+  it('never goes back to "Loading" for a linked purchase bill that arrives after the lists', () => {
+    expect(page.match(/setLoadingBootstrap\(true\)/g)).toHaveLength(1);
   });
 });

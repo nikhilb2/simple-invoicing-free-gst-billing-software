@@ -37,6 +37,8 @@ type Args = {
   formOpen: boolean;
   /** The lists and any linked bill have arrived. */
   ready: boolean;
+  /** The lists did not arrive. An empty list is not "the bill was cancelled", so the draft is left alone. */
+  listsFailed: boolean;
   /** What the address names. */
   link: { ledgerId: string; invoiceId: string };
   invoices: readonly Pick<Invoice, 'id' | 'ledger_id' | 'voucher_type' | 'status'>[];
@@ -211,7 +213,7 @@ export function useCreditNoteDraft(args: Args) {
 
   return {
     /** The dialog is open but not settled yet: show the loading message, not a form that is about to change. */
-    restoring: args.formOpen && !decided,
+    restoring: args.formOpen && !decided && !args.listsFailed,
     notice: notice && draftKey ? { ...notice, extraLines: creditNoteNoticeLines(notice) } : null,
     freshStart,
     startFresh,
