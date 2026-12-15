@@ -50,7 +50,8 @@ test.describe('Payments (Receipt / Payment)', () => {
     await page.waitForTimeout(1_000);
     const receiptEntry = page.locator('.invoice-row').filter({ hasText: /receipt/i });
     await expect(receiptEntry.first()).toBeVisible({ timeout: 10_000 });
-    await expect(receiptEntry.first()).toContainText('Cr');
+    // The entry's own amount, not the running balance under it.
+    await expect(receiptEntry.first().locator('.invoice-row__price--statement > span').first()).toHaveText(/^Cr /);
 
     // 7. Receipt entries should NOT have a View button (only invoices do)
     await expect(receiptEntry.first().locator('button:has-text("View")')).toHaveCount(0);
@@ -97,7 +98,8 @@ test.describe('Payments (Receipt / Payment)', () => {
     await page.waitForTimeout(1_000);
     const paymentEntry = page.locator('.invoice-row').filter({ hasText: /payment/i });
     await expect(paymentEntry.first()).toBeVisible({ timeout: 10_000 });
-    await expect(paymentEntry.first()).toContainText('Dr');
+    // The entry's own amount, not the running balance under it.
+    await expect(paymentEntry.first().locator('.invoice-row__price--statement > span').first()).toHaveText(/^Dr /);
   });
 
   test('voucher type resets to receipt after the dialog is closed without saving', async ({ authedPage: page }) => {

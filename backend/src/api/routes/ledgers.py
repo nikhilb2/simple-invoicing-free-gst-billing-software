@@ -598,11 +598,10 @@ def _build_ledger_statement_data(
     opening_balance = round(opening_balance, 2) + 0.0
     closing_balance = round(closing_balance, 2) + 0.0
 
-    # The running balance after each entry, summed in Decimal the way the
-    # CSV does it, in the order the entries are drawn. The screen and the
-    # PDF format this figure instead of summing floats in the browser, so
-    # screen, PDF and CSV cannot disagree, and a settled account lands on
-    # a clean 0.0 rather than a float residue with the wrong side.
+    # The running balance after each entry, summed in Decimal in the
+    # order the entries are drawn. The screen, the PDF and the CSV all print
+    # this figure, so they cannot disagree, and a settled account lands on a
+    # clean 0.0 rather than a float residue with the wrong side.
     running = Decimal(str(opening_balance))
     for entry in entries:
         running += Decimal(str(entry.debit)) - Decimal(str(entry.credit))
@@ -1624,14 +1623,10 @@ def download_ledger_statement_csv(
     writer = csv.writer(csv_buffer)
     writer.writerow(["Date", "Voucher Type", "Reference", "Particulars", "Debit", "Credit", "Balance", "Dr/Cr"])
 
-    # The running balance is summed in Decimal. In floats a settled account does
-    # not come back to zero (0.10 + 0.20 - 0.30 leaves 5.5e-17), and that residue
-    # would print as "0.00 Cr".
-    balance = Decimal(str(statement_data.opening_balance))
-    writer.writerow([from_date.isoformat(), "", "", "Opening Balance", "", "", *_statement_balance_cells(balance)])
+    opening_balance = Decimal(str(statement_data.opening_balance))
+    writer.writerow([from_date.isoformat(), "", "", "Opening Balance", "", "", *_statement_balance_cells(opening_balance)])
 
     for entry in statement_data.entries:
-        balance += Decimal(str(entry.debit)) - Decimal(str(entry.credit))
         writer.writerow([
             entry.date.date().isoformat(),
             csv_text(entry.voucher_type),
@@ -1639,7 +1634,7 @@ def download_ledger_statement_csv(
             csv_text(entry.particulars),
             f"{entry.debit:.2f}" if entry.debit > 0 else "",
             f"{entry.credit:.2f}" if entry.credit > 0 else "",
-            *_statement_balance_cells(balance),
+            *_statement_balance_cells(Decimal(str(entry.balance))),
         ])
 
     writer.writerow([])

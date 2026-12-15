@@ -116,7 +116,8 @@ test.describe('Create Invoice from Ledger View', () => {
     const salesEntry = page.locator('.invoice-row').filter({ hasText: invoiceNumber });
     await expect(salesEntry.first()).toBeVisible({ timeout: 10_000 });
     // A sales invoice debits the party ledger.
-    await expect(salesEntry.first()).toContainText('Dr');
+    // The entry's own amount, not the running balance under it.
+    await expect(salesEntry.first().locator('.invoice-row__price--statement > span').first()).toHaveText(/^Dr /);
   });
 
   test('creates a purchase invoice from ledger view', async ({ authedPage: page }) => {
@@ -154,7 +155,8 @@ test.describe('Create Invoice from Ledger View', () => {
     const purchaseEntry = page.locator('.invoice-row').filter({ hasText: invoiceNumber });
     await expect(purchaseEntry.first()).toBeVisible({ timeout: 10_000 });
     // A purchase invoice credits the party ledger.
-    await expect(purchaseEntry.first()).toContainText('Cr');
+    // The entry's own amount, not the running balance under it.
+    await expect(purchaseEntry.first().locator('.invoice-row__price--statement > span').first()).toHaveText(/^Cr /);
   });
 
   test('can close modal without creating invoice', async ({ authedPage: page }) => {
