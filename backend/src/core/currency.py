@@ -16,8 +16,9 @@ def format_inr(value: float, currency: str = "INR") -> str:
     e.g. 1234567.5 -> "₹12,34,567.50". The minus sign, when present, goes in
     front of the ₹ symbol rather than between it and the digits. Any other
     currency prints its code first with Western grouping ("AED 1,234.50",
-    "-AED 500.00"), the way the app's screens write it, with a no-break space
-    so a PDF cell never splits the code from its amount.
+    "-AED 500.00"), the way the app's screens write it. The space is an
+    ordinary one on purpose: a narrow PDF cell then wraps after the code
+    instead of splitting the number.
     """
     try:
         if currency == "INR":
@@ -42,7 +43,7 @@ def format_inr(value: float, currency: str = "INR") -> str:
             return f"-{result}" if neg else result
         amount = Decimal(str(value)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         sign = "-" if amount < 0 else ""
-        return f"{sign}{currency}\u00a0{abs(amount):,.2f}"
+        return f"{sign}{currency} {abs(amount):,.2f}"
     except Exception:
         return f"{value:,.2f}"
 

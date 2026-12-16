@@ -45,7 +45,7 @@ def test_fmt_inr_zero_and_positive():
 
 
 def test_fmt_inr_non_inr_currency():
-    assert _fmt_inr(1234.5, currency="AED") == "AED\u00a01,234.50"
+    assert _fmt_inr(1234.5, currency="AED") == "AED 1,234.50"
 
 
 # --- issue #819: invoice/purchase/quotation/credit-note PDFs used Western
@@ -84,33 +84,33 @@ def test_fmt_amt_non_inr_keeps_western_grouping():
 
 # --- Currencies with no symbol of their own (AED is on the company page)
 # must not borrow the dollar sign; they print the code first, as the
-# app's screens do ("AED 1,234.50", with a no-break space). ---
+# app's screens do ("AED 1,234.50", with an ordinary space). ---
 
 
 def test_fmt_currency_aed_prints_code_not_dollar_sign():
-    assert _fmt_currency(1234567.5, "AED") == "AED\u00a01,234,567.50"
-    assert _fmt_currency(-500, "AED") == "-AED\u00a0500.00"
+    assert _fmt_currency(1234567.5, "AED") == "AED 1,234,567.50"
+    assert _fmt_currency(-500, "AED") == "-AED 500.00"
     assert "$" not in _fmt_currency(1234.5, "AED")
 
 
 def test_fmt_amt_aed_prints_code_not_dollar_sign():
-    assert _fmt_amt(1234567.5, "AED") == "AED\u00a01,234,567.50"
-    assert _fmt_amt(-500, "AED") == "-AED\u00a0500.00"
+    assert _fmt_amt(1234567.5, "AED") == "AED 1,234,567.50"
+    assert _fmt_amt(-500, "AED") == "-AED 500.00"
 
 
 def test_statement_balance_aed_prints_code_not_dollar_sign():
-    assert format_balance_dr_cr(4200, "AED") == "AED\u00a04,200.00 Dr"
-    assert format_balance_dr_cr(-2500, "AED") == "AED\u00a02,500.00 Cr"
-    assert format_balance_dr_cr(0, "AED") == "AED\u00a00.00"
+    assert format_balance_dr_cr(4200, "AED") == "AED 4,200.00 Dr"
+    assert format_balance_dr_cr(-2500, "AED") == "AED 2,500.00 Cr"
+    assert format_balance_dr_cr(0, "AED") == "AED 0.00"
 
 
 def test_fmt_currency_aed_rounding_residue_does_not_show_minus_zero():
-    assert _fmt_currency(-0.0000001, "AED") == "AED\u00a00.00"
+    assert _fmt_currency(-0.0000001, "AED") == "AED 0.00"
 
 
 def test_sales_report_pdf_writes_amounts_like_the_other_documents():
     assert sales_report_money(1234.5, "USD") == "$1,234.50"
-    assert sales_report_money(1234.5, "AED") == "AED\u00a01,234.50"
+    assert sales_report_money(1234.5, "AED") == "AED 1,234.50"
     assert sales_report_money(123456.5, "INR") == "₹1,23,456.50"
 
 
@@ -128,7 +128,7 @@ def test_money_without_symbol_strips_currency_code():
     [
         ("INR", "₹1,23,456.50", "₹1,24,456.50", "-₹1,000.00"),
         ("USD", "$123,456.50", "$124,456.50", "-$1,000.00"),
-        ("AED", "AED 123,456.50", "AED 124,456.50", "-AED 1,000.00"),
+        ("AED", "AED 123,456.50", "AED 124,456.50", "-AED 1,000.00"),
     ],
 )
 def test_day_book_pdf_writes_amounts_like_the_other_documents(currency, debit, credit, net):
