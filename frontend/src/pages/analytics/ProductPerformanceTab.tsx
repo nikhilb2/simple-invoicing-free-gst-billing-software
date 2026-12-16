@@ -152,7 +152,7 @@ export default function ProductPerformanceTab({ filters }: { filters: AnalyticsF
   });
   const report = useReportLoad(query, 'Unable to load product performance');
 
-  if (query.isLoading) {
+  if (report.loading) {
     return <div className="empty-state">Loading product performance…</div>;
   }
 

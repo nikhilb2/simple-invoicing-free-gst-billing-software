@@ -18,7 +18,8 @@ export const AnalyticsLoadContext = createContext<AnalyticsLoad>({
 });
 
 /**
- * The failure state of one report request. `failed` replaces the report with the message;
+ * The load state of one report request. `loading` is the first load, a filter change with
+ * nothing kept on screen, and Try again after a failure. `failed` replaces the report with the message;
  * `toast` is the text for the toast (none for the first load); `retry` repeats the report
  * and any customer or product list of the filters that failed with it. A page that is not
  * under the Analytics page keeps its own `own` link.
@@ -28,7 +29,12 @@ export function useReportLoad(query: UseQueryResult<unknown>, fallback: string, 
   const load = own ?? inherited;
   const queryClient = useQueryClient();
   const hasData = Boolean(query.data);
-  const view = reportLoadView({ error: query.error, hasData, loadedBefore: load.loadedOnce.current });
+  const view = reportLoadView({
+    error: query.error,
+    hasData,
+    fetching: query.isFetching,
+    loadedBefore: load.loadedOnce.current,
+  });
 
   const loaded = hasData && !query.isPlaceholderData;
   useEffect(() => {
@@ -57,6 +63,7 @@ export function useReportLoad(query: UseQueryResult<unknown>, fallback: string, 
   }, [refetch, queryClient]);
 
   return {
+    loading: view.loading,
     failed: view.failed,
     reason: loadFailureReason(query.error),
     toast: view.toasts ? toast : '',

@@ -51,7 +51,7 @@ export default function ProfitLossTab({ filters }: { filters: AnalyticsFilters }
     }
   }
 
-  if (query.isLoading) {
+  if (report.loading) {
     return <div className="empty-state">Loading profit & loss…</div>;
   }
 

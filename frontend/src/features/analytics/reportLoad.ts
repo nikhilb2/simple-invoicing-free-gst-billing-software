@@ -7,15 +7,19 @@ export type ReportLoadInput = {
   error: unknown;
   /** Report data for this view is on screen (not data kept from the previous filters). */
   hasData: boolean;
+  /** A request is under way: the first one, or a repeat after a failure. */
+  fetching: boolean;
   /** Some Analytics report has loaded before in this visit. */
   loadedBefore: boolean;
 };
 
-export function reportLoadView({ error, hasData, loadedBefore }: ReportLoadInput) {
+export function reportLoadView({ error, hasData, fetching, loadedBefore }: ReportLoadInput) {
   const errored = Boolean(error);
   // Case 3, a refresh of the same view: the report is kept, only the toast shows.
-  const failed = errored && !hasData;
+  const failed = errored && !hasData && !fetching;
   return {
+    /** Nothing to show yet. The query keeps its old error during Try again, so that counts too. */
+    loading: fetching && !hasData,
     /** The message replaces the report. */
     failed,
     /** Case 1: only the title and the message. */

@@ -44,7 +44,7 @@ export default function ProductSalesTab({ filters }: { filters: AnalyticsFilters
     }
   }
 
-  if (query.isLoading) {
+  if (report.loading) {
     return <div className="empty-state">Loading product-wise sales…</div>;
   }
 

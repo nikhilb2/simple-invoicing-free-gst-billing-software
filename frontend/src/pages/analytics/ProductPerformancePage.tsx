@@ -116,7 +116,7 @@ export default function ProductPerformancePage() {
         <div className="empty-state">
           This product doesn't exist in the current company. <Link to={backHref}>Back to all products</Link>
         </div>
-      ) : rangeError ? null : query.isLoading ? (
+      ) : rangeError ? null : report.loading ? (
         <div className="empty-state">Loading product performance…</div>
       ) : report.failed ? (
         <LoadFailedPanel page="analytics" reason={report.reason} onRetry={report.retry} />
