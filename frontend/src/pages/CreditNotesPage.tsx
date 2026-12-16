@@ -14,6 +14,7 @@ import EmptyState from '../components/EmptyState';
 import LoadingState from '../components/LoadingState';
 import { LoadFailedPanel } from '../components/LoadFailed';
 import { useLoadStatus } from '../hooks/useLoadStatus';
+import { LOAD_SAVED_NOT_REFRESHED } from '../utils/loadFailure';
 import { loadView } from '../utils/loadStatus';
 import ModalCloseButton from '../components/ModalCloseButton';
 import SearchInput from '../components/SearchInput';
@@ -425,7 +426,7 @@ export default function CreditNotesPage() {
       } catch (err) {
         if (!cancelled) {
           // The first load shows only the message, so no toast (#1778).
-          setError(listFailedWith(err, 'Unable to load credit notes') ?? '');
+          setError(listFailedWith(err, 'Unable to load credit notes', keepRows) ?? '');
           if (!keepRows) {
             setCreditNotes([]);
             setListTotal(0);
@@ -906,7 +907,7 @@ export default function CreditNotesPage() {
       next.delete('ledger');
       next.delete('invoice');
       setSearchParams(next, { replace: true });
-      setAllInvoices(await fetchInvoices());
+      await refreshBillsAfterSave();
     } catch (err) {
       const message = getApiErrorMessage(err, 'Unable to create credit note');
       // A refused serial of a line on screen shows under that line's list, which
@@ -926,6 +927,16 @@ export default function CreditNotesPage() {
     }
   }
 
+  // The bills the form offers are read again after a save that worked. If only that read fails,
+  // the toast must not read as a failed save (#1778).
+  async function refreshBillsAfterSave() {
+    try {
+      setAllInvoices(await fetchInvoices());
+    } catch {
+      setError(LOAD_SAVED_NOT_REFRESHED);
+    }
+  }
+
   async function handleCancelCreditNote(creditNoteId: number) {
     if (cancelInFlight.current) return;
     cancelInFlight.current = true;
@@ -941,7 +952,7 @@ export default function CreditNotesPage() {
       // A cancelled note's chip must leave the Invoice Feed (#1708).
       void queryClient.invalidateQueries({ queryKey: invoiceQueryKeys.all });
       setPreviewCreditNote(null);
-      setAllInvoices(await fetchInvoices());
+      await refreshBillsAfterSave();
     } catch (err) {
       setError(getApiErrorMessage(err, 'Unable to cancel credit note'));
     } finally {

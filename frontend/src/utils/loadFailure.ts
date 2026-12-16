@@ -23,6 +23,12 @@ export type LoadFailedPage = keyof typeof LOAD_FAILED_WHAT;
 /** Said when the request got no answer at all. */
 export const LOAD_FAILED_NO_ANSWER = 'Check your internet and try again.';
 
+/**
+ * The toast when a save worked and only the list read afterwards failed. "Couldn't connect"
+ * beside the success toast would read as a failed save (16 December).
+ */
+export const LOAD_SAVED_NOT_REFRESHED = 'Saved, but the list could not be refreshed. Reload the page to see the change.';
+
 /** The one button under the message. */
 export const LOAD_FAILED_RETRY = 'Try again';
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { INITIAL_LOAD, failureToasts, loadReducer, loadView, type LoadState } from './loadStatus';
-import { LOAD_FAILED_WHAT, loadFailedMessage } from './loadFailure';
+import { INITIAL_LOAD, failureToast, failureToasts, loadReducer, loadView, type LoadState } from './loadStatus';
+import { LOAD_FAILED_WHAT, LOAD_SAVED_NOT_REFRESHED, loadFailedMessage } from './loadFailure';
 
 const run = (actions: Parameters<typeof loadReducer>[1][], from: LoadState = INITIAL_LOAD) =>
   actions.reduce(loadReducer, from);
@@ -92,5 +92,28 @@ describe('loadFailedMessage', () => {
     );
     expect(loadFailedMessage(LOAD_FAILED_WHAT.dues, 'Not allowed')).toBe('Your dues could not be loaded. Not allowed.');
     expect(loadFailedMessage(LOAD_FAILED_WHAT.dues, '  ')).toContain('Check your internet and try again.');
+  });
+});
+
+describe('the toast of a refresh after a save that worked', () => {
+  const loaded = run([{ type: 'success' }]);
+  const refreshing = run([{ type: 'start', keepRows: true }], loaded);
+  const connection = 'Unable to load dues';
+
+  it('says the change is saved when only the refresh fails', () => {
+    expect(LOAD_SAVED_NOT_REFRESHED).toBe('Saved, but the list could not be refreshed. Reload the page to see the change.');
+    expect(failureToast(refreshing, true, connection)).toBe(LOAD_SAVED_NOT_REFRESHED);
+  });
+
+  it('keeps the connection text for any other failure', () => {
+    expect(failureToast(refreshing, false, connection)).toBe(connection);
+    // A filter change after the save is a plain load, not the refresh of the save.
+    const changed = run([{ type: 'start', keepRows: false }], loaded);
+    expect(failureToast(changed, true, connection)).toBe(connection);
+  });
+
+  it('gives no toast for the first load, saved or not', () => {
+    expect(failureToast(INITIAL_LOAD, true, connection)).toBeNull();
+    expect(failureToast(INITIAL_LOAD, false, connection)).toBeNull();
   });
 });

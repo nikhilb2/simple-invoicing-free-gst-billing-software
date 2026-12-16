@@ -8,6 +8,7 @@ import api, {
 } from '../api/client';
 import ConfirmDialog from './ConfirmDialog';
 import StatusToasts from './StatusToasts';
+import { markSaved } from '../utils/savedMark';
 import { useInvoiceCancelStore } from '../store/useInvoiceCancelStore';
 import { invoiceQueryKeys } from '../features/invoices/queryKeys';
 import { invoiceCancelConfirmMessage, invoiceToastMessage } from '../utils/invoiceToast';
@@ -114,6 +115,8 @@ export default function InvoiceCancelDialog() {
       setCancelError(null);
       dismissCancel();
       setSuccess(message);
+      // If only the refresh of the Invoice Feed fails, its toast says the cancel was saved (#1778).
+      markSaved();
       void queryClient.invalidateQueries({ queryKey: invoiceQueryKeys.all });
     },
     onError: (err) => {

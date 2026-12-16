@@ -153,7 +153,7 @@ export default function LedgersPage() {
       } catch (err) {
         if (cancelled) return;
         // The first load shows only the message, so no toast (#1778).
-        setError(fail(err, 'Unable to load ledgers') ?? '');
+        setError(fail(err, 'Unable to load ledgers', keepRows) ?? '');
         if (!keepRows) {
           setLedgers([]);
           setTotal(0);

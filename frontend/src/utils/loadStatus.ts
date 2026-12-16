@@ -9,6 +9,8 @@
  * - A background refresh of the same view failed (`start` with `keepRows` while rows
  *   were on screen): the rows and totals stay, and only the toast shows.
  */
+import { LOAD_SAVED_NOT_REFRESHED } from './loadFailure';
+
 export type LoadStatus = 'loading' | 'refreshing' | 'ok' | 'failed';
 
 export type LoadState = {
@@ -47,6 +49,15 @@ export function loadReducer(state: LoadState, action: LoadAction): LoadState {
 /** Whether a failure of the load now running shows a toast: never for the first load. */
 export function failureToasts(state: LoadState): boolean {
   return state.everLoaded;
+}
+
+/**
+ * The toast text for a failure of the load now running, or null for none. A refresh that
+ * follows a save that worked says so (`afterSave`); every other failure gives `connectionText`.
+ */
+export function failureToast(state: LoadState, afterSave: boolean, connectionText: string): string | null {
+  if (!failureToasts(state)) return null;
+  return afterSave && state.status === 'refreshing' ? LOAD_SAVED_NOT_REFRESHED : connectionText;
 }
 
 export function loadView(state: LoadState) {

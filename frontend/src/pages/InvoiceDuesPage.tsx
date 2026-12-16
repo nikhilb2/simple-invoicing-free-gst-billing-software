@@ -145,7 +145,7 @@ export default function InvoiceDuesPage() {
       } catch (err) {
         if (!cancelled) {
           // The first load shows only the message, so no toast (#1778).
-          setError(fail(err, 'Unable to load due invoices') ?? '');
+          setError(fail(err, 'Unable to load due invoices', keepRows) ?? '');
           if (!keepRows) {
             setItems([]);
             setTotal(0);

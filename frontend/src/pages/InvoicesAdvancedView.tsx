@@ -32,6 +32,8 @@ import { useCompanyHasInvoice } from '../features/firstInvoiceTour/useCompanyHas
 import { FEED_EMPTY_NO_INVOICES } from '../utils/salesEmptyMessages';
 import { LoadFailed } from '../components/LoadFailed';
 import { loadFailureReason } from '../hooks/useLoadStatus';
+import { LOAD_SAVED_NOT_REFRESHED } from '../utils/loadFailure';
+import { clearSavedMark, markSaved, takeSavedMark } from '../utils/savedMark';
 import { isFirstRun } from '../utils/getStarted';
 
 type Breakdown = {
@@ -74,6 +76,7 @@ export default function InvoicesAdvancedView() {
     mutationFn: ({ id }: { id: number; message: string }) => api.post(`/invoices/${id}/restore`),
     onSuccess: (_res, { message }) => {
       setActionSuccess(message);
+      markSaved();
       void queryClient.invalidateQueries({ queryKey: invoiceQueryKeys.all });
     },
     onError: (err) => setActionError(getApiErrorMessage(err, 'Unable to restore invoice')),
@@ -82,6 +85,7 @@ export default function InvoicesAdvancedView() {
   function handlePaymentRecorded(message: string) {
     setPaymentInvoice(null);
     setActionSuccess(message);
+    markSaved();
     void queryClient.invalidateQueries({ queryKey: invoiceQueryKeys.all });
   }
 
@@ -365,13 +369,19 @@ export default function InvoicesAdvancedView() {
   useEffect(() => {
     if (listData) feedLoadedOnce.current = true;
   }, [listData]);
+  // A list that loaded is not the refresh of a save that failed: the mark is spent.
+  const listUpdatedAt = invoicesQuery.dataUpdatedAt;
+  useEffect(() => {
+    clearSavedMark();
+  }, [listUpdatedAt]);
   const listError = invoicesQuery.error;
   const listErrorAt = invoicesQuery.errorUpdatedAt;
   useEffect(() => {
     // Not for the first load: its message is enough. A later failure, whether a filter change
     // or a background refresh, also toasts, since the message can be below the screen.
     if (listError && feedLoadedOnce.current) {
-      setActionError(getApiErrorMessage(listError, 'Unable to load invoices'));
+      // If a save that worked came just before, only the refresh failed: say the change is saved.
+      setActionError(takeSavedMark() ? LOAD_SAVED_NOT_REFRESHED : getApiErrorMessage(listError, 'Unable to load invoices'));
     }
   }, [listError, listErrorAt]);
 
