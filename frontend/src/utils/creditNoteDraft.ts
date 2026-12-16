@@ -43,7 +43,7 @@ export type CreditNoteDraft = {
   reason: string;
   supplierNoteNumber: string;
   supplierNoteDate: string;
-  /** ISO date, only when the user picked one. */
+  /** ISO date, only when the user picked one other than today's. */
   noteDate: string | null;
 };
 
@@ -70,6 +70,7 @@ export type CreditNoteDraftState = {
   supplierNoteDate: string;
   /** The form's date choice: null until the user picks one. */
   dateChoice: string | null;
+  today: string;
 };
 
 export function hasSerialTicks(ticks: Record<string, string[]>): boolean {
@@ -110,7 +111,7 @@ export function creditNoteDraftFrom(state: CreditNoteDraftState): CreditNoteDraf
     reason: state.reason,
     supplierNoteNumber: inward ? state.supplierNoteNumber : '',
     supplierNoteDate: inward ? state.supplierNoteDate : '',
-    noteDate: state.dateChoice ? state.dateChoice : null,
+    noteDate: state.dateChoice && state.dateChoice !== state.today ? state.dateChoice : null,
   };
 }
 

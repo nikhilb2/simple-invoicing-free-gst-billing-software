@@ -49,7 +49,7 @@ const withBill = (changed: CreditNoteDraftBill) => ({ ...existing, invoices: bil
 
 const blank: CreditNoteDraftState = {
   direction: 'outward', ledgerId: '', invoiceIds: [], invoices: bills, noteType: 'return', quantities: {}, discountAmounts: {},
-  serialTicks: {}, ticksDropped: false, reason: '', supplierNoteNumber: '', supplierNoteDate: '', dateChoice: null,
+  serialTicks: {}, ticksDropped: false, reason: '', supplierNoteNumber: '', supplierNoteDate: '', dateChoice: null, today: '2026-12-16',
 };
 const draftOf = (over: Partial<CreditNoteDraftState> = {}): CreditNoteDraft => creditNoteDraftFrom({ ...blank, ...over });
 
@@ -79,6 +79,11 @@ describe('what is kept', () => {
     expect(draftOf({ ledgerId: '4' }).noteDate).toBeNull();
     expect(draftOf({ ledgerId: '4', dateChoice: '' }).noteDate).toBeNull();
     expect(draftOf({ ledgerId: '4', dateChoice: '2026-11-30' }).noteDate).toBe('2026-11-30');
+  });
+
+  it('does not keep today as a picked date, so the form follows the clock when it comes back tomorrow', () => {
+    expect(draftOf({ ledgerId: '4', dateChoice: '2026-12-16' }).noteDate).toBeNull();
+    expect(draftOf({ ledgerId: '4', dateChoice: '2026-12-16', today: '2026-12-17' }).noteDate).toBe('2026-12-16');
   });
 
   it('keeps the line ids of the picked bills only, in one order', () => {

@@ -258,6 +258,7 @@ export default function CreditNotesPage() {
       supplierNoteNumber,
       supplierNoteDate,
       dateChoice: creditNoteDateChoice,
+      today,
     },
     apply: applyKeptDraft,
     blank: blankForm,
