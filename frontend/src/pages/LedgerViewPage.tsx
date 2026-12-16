@@ -1254,7 +1254,11 @@ export default function LedgerViewPage() {
                     id="pay-type"
                     className="input"
                     value={paymentForm.voucher_type}
-                    onChange={(e) => setPaymentForm((f) => ({ ...f, voucher_type: e.target.value as 'receipt' | 'payment' }))}
+                    onChange={(e) => {
+                      setPaymentForm((f) => ({ ...f, voucher_type: e.target.value as 'receipt' | 'payment' }));
+                      // The date error names the type.
+                      setPayProblems((p) => ({ ...p, date: undefined }));
+                    }}
                   >
                     <option value="receipt">Receipt (money received)</option>
                     <option value="payment">Payment (money paid)</option>
@@ -1427,7 +1431,11 @@ export default function LedgerViewPage() {
                     id="edit-pay-type"
                     className="input"
                     value={editPaymentForm.voucher_type}
-                    onChange={(e) => setEditPaymentForm((f) => ({ ...f, voucher_type: e.target.value as 'receipt' | 'payment' }))}
+                    onChange={(e) => {
+                      setEditPaymentForm((f) => ({ ...f, voucher_type: e.target.value as 'receipt' | 'payment' }));
+                      // The date error names the type.
+                      setEditPayProblems((p) => ({ ...p, date: undefined }));
+                    }}
                   >
                     <option value="receipt">Receipt (money received)</option>
                     <option value="payment">Payment (money paid)</option>

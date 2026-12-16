@@ -43,8 +43,6 @@ export interface PaymentFieldInput {
   voucherType: string;
   /** Cash & Bank says "The date" for both types. */
   plainDateWording?: boolean;
-  /** An empty date is a problem (the Cash & Bank field was `required`). */
-  requireDate?: boolean;
   /** Editing: the date the entry has now. The server only checks a date that was changed. */
   storedDate?: string | null;
   now?: Date;
@@ -57,8 +55,9 @@ export function paymentFieldProblems(input: PaymentFieldInput): PaymentFieldProb
   if (!(input.amount > 0)) problems.amount = AMOUNT_NOT_POSITIVE;
   else if (Math.abs(input.amount * 100 - Math.round(input.amount * 100)) > 1e-6) problems.amount = AMOUNT_TOO_PRECISE;
 
+  // A half-typed date reads as empty too; the server answers either with its raw "valid datetime" text.
   if (!input.date) {
-    if (input.requireDate) problems.date = DATE_REQUIRED;
+    problems.date = DATE_REQUIRED;
     return problems;
   }
   if (input.voucherType === 'opening_balance') return problems;

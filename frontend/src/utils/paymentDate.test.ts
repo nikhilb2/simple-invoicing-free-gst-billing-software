@@ -63,9 +63,9 @@ describe('paymentFieldProblems: the date (#1809)', () => {
     expect(paymentFieldProblems({ ...base, date: '2026-12-26T10:00', storedDate }).date).toBe(RECEIPT_DATE_AFTER_TODAY);
   });
 
-  it('asks for an empty date only where the field was required', () => {
-    expect(paymentFieldProblems({ ...base, date: '', requireDate: true }).date).toBe(DATE_REQUIRED);
-    expect(paymentFieldProblems({ ...base, date: '' }).date).toBeUndefined();
+  it('asks for a date that is empty or half typed, on every form', () => {
+    expect(paymentFieldProblems({ ...base, date: '' }).date).toBe(DATE_REQUIRED);
+    expect(paymentFieldProblems({ ...base, date: '', plainDateWording: true, storedDate: '2026-12-01' }).date).toBe(DATE_REQUIRED);
   });
 });
 

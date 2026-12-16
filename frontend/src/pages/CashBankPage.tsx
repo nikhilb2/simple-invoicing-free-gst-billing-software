@@ -294,7 +294,6 @@ export default function CashBankPage() {
       date: entryForm.date,
       voucherType: entryForm.entryType === 'debit' ? 'payment' : 'receipt',
       plainDateWording: true,
-      requireDate: true,
       // The server only checks a date that was changed: an old entry saves with its date as it is.
       storedDate: editingEntry?.date,
     });
