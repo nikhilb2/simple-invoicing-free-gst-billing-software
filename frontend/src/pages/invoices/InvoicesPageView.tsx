@@ -3625,7 +3625,7 @@ export default function InvoicesPage() {
             </p>
           ) : null}
 
-          <form key={freshStart} ref={composerFormRef} className="stack" noValidate onSubmit={handleSubmitInvoice} onInvalidCapture={fieldErrors.onInvalidCapture} onPointerDownCapture={markComposerTouched} onKeyDownCapture={markComposerTouched} onInputCapture={markComposerTouched}>
+          <form key={freshStart} ref={composerFormRef} className="stack" noValidate onSubmit={handleSubmitInvoice} onInvalidCapture={fieldErrors.onInvalidCapture} onPointerDownCapture={markComposerTouched} onKeyDownCapture={markComposerTouched} onInput={markComposerTouched}>
             {/* Each block is built once and placed in one of two spots (#1800). The top
                 blocks carry keys, so a different order moves them instead of remounting. */}
             {topBlocks}

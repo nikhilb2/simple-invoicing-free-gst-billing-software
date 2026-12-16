@@ -28,7 +28,12 @@ export function nextComposerOrder(
   return isFirstRun(hasInvoice) && !touched ? 'first-bill' : 'today';
 }
 
-/** Holds the order for this visit. `markTouched` goes on the form's tap, key and input handlers (not focus: Customer takes focus on its own). */
+/**
+ * Holds the order for this visit. `markTouched` goes on the form's tap, key and input handlers (not
+ * focus: Customer takes focus on its own). Use `onInput`, never `onInputCapture`: a state change in
+ * the capture phase re-renders the form before the field's own onChange, which puts the old value
+ * back and loses what autofill or dictation entered.
+ */
 export function useComposerOrder(input: { plain: boolean; hasInvoice: boolean | null | undefined }) {
   const [touched, setTouched] = useState(false);
   const [order, setOrder] = useState<ComposerOrder>('today');

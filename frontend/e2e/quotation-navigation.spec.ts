@@ -79,8 +79,8 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
     await expect(page.locator('.status-chip', { hasText: /invoices? listed/ })).toHaveCount(0);
     await expect(page.getByTestId('composer-next-step')).toContainText('Your first bill needs 2 things: a customer and an item.');
     await page.getByTestId('invoice-bill-type-row').getByRole('button', { name: 'Change', exact: true }).click();
-    // After Change the order stays and the dropdown is where the row was.
-    expect(await top(page.locator('#invoice-voucher-type'))).toBeGreaterThan(items);
+    // After Change the order stays and the dropdown is where the row was. The page has scrolled, so measure both again.
+    expect(await top(page.locator('#invoice-voucher-type'))).toBeGreaterThan(await top(page.locator('#invoice-product-1')));
     await expect(page.locator('#invoice-voucher-type')).toBeFocused();
   });
 

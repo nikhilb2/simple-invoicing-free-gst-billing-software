@@ -37,7 +37,9 @@ describe('the composer order (#1800)', () => {
   it('marks the form touched on a tap, a key or an input, not on focus', () => {
     expect(page).toContain('onPointerDownCapture={markComposerTouched}');
     expect(page).toContain('onKeyDownCapture={markComposerTouched}');
-    expect(page).toContain('onInputCapture={markComposerTouched}');
+    // The bubble phase: in the capture phase the re-render loses the typed value (see composerOrder.ts).
+    expect(page).toContain('onInput={markComposerTouched}');
+    expect(page).not.toContain('onInputCapture={markComposerTouched}');
     expect(page).not.toContain('onFocusCapture={markComposerTouched}');
   });
 
