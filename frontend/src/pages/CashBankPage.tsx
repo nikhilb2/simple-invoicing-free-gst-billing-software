@@ -8,6 +8,9 @@ import { useCompanyHasInvoice } from '../features/firstInvoiceTour/useCompanyHas
 import { isFirstRun } from '../utils/getStarted';
 import { showFirstBillAboveFilters } from '../utils/firstBillBlock';
 import StatusToasts from '../components/StatusToasts';
+import { LoadFailed, LoadFailedPanel } from '../components/LoadFailed';
+import { useLoadStatus } from '../hooks/useLoadStatus';
+import { loadView } from '../utils/loadStatus';
 import ScopeBar, { Metric } from '../components/ScopeBar';
 import DateRangePresets from '../components/DateRangePresets';
 import type { CompanyAccount, CompanyProfile, Ledger, Payment, PaymentCreate, PaymentUpdate } from '../types/api';
@@ -44,11 +47,14 @@ export default function CashBankPage() {
   const [payments, setPayments] = useState<Payment[]>([]);
   const [ledgers, setLedgers] = useState<Ledger[]>([]);
   const [selectedAccountId, setSelectedAccountId] = useState<string>('');
-  const [loading, setLoading] = useState(true);
+  const load = useLoadStatus();
+  /* `failed` is apart from `error`, which a person can dismiss, so a dismissed toast never
+     turns a failed load into "no entries" (#1777, #1778). */
+  const { loading, failed: loadFailed, firstLoadFailed, reason } = loadView(load.state);
+  const { start, succeed, fail } = load;
+  // The newest request wins: a slow answer to an older period never overwrites a newer one.
+  const latestRequest = useRef(0);
   const [error, setError] = useState('');
-  /* Whether the register could not be loaded. Apart from `error`, which a person can
-     dismiss, so a dismissed message never turns a failed load into "no entries" (#1777). */
-  const [loadFailed, setLoadFailed] = useState(false);
   const [success, setSuccess] = useState('');
   const companyHasInvoice = useCompanyHasInvoice();
   /* Citation deep link: /cash-bank?payment_id=12. The register only ever shows
@@ -101,11 +107,13 @@ export default function CashBankPage() {
     if (firstActive) setSelectedAccountId(String(firstActive.id));
   }, [accounts, deepLinkPinned, selectedAccountId]);
 
-  async function loadData() {
+  // `afterSave` is the read that follows an entry or an activation that worked: the rows stay
+  // while it runs, and if only it fails, the toast says the change is saved (#1778).
+  const loadData = useCallback(async (afterSave = false) => {
+    const request = ++latestRequest.current;
     try {
-      setLoading(true);
+      start(afterSave);
       setError('');
-      setLoadFailed(false);
 
       const [accountsResponse, paymentsResponse, ledgersResponse, companyResponse] = await Promise.all([
         api.get<CompanyAccount[]>('/company-accounts/', { params: { include_inactive: true } }),
@@ -114,22 +122,23 @@ export default function CashBankPage() {
         api.get<CompanyProfile>('/company/'),
       ]);
 
+      if (request !== latestRequest.current) return;
       setAccounts(accountsResponse.data);
       setPayments(paymentsResponse.data);
       setLedgers(ledgersResponse);
       setCompany(companyResponse.data);
+      succeed();
     } catch (err) {
-      setPayments([]);
-      setLoadFailed(true);
-      setError(getApiErrorMessage(err, 'Unable to load cash & bank register'));
-    } finally {
-      setLoading(false);
+      if (request !== latestRequest.current) return;
+      // The first load shows only the message, so no toast.
+      setError(fail(err, 'Unable to load cash & bank register', afterSave) ?? '');
+      if (!afterSave) setPayments([]);
     }
-  }
+  }, [start, succeed, fail]);
 
   useEffect(() => {
     void loadData();
-  }, [period.fromDate, period.toDate]);
+  }, [period.fromDate, period.toDate, loadData]);
 
   useEffect(() => {
     if (deepLinkPinned) return;
@@ -187,7 +196,7 @@ export default function CashBankPage() {
       setError('');
       await api.put<CompanyAccount>(`/company-accounts/${selectedAccount.id}`, { is_active: true });
       setSuccess('Account activated.');
-      await loadData();
+      await loadData(true);
     } catch (err) {
       setError(getApiErrorMessage(err, 'Unable to activate account'));
     } finally {
@@ -310,7 +319,7 @@ export default function CashBankPage() {
       setShowEntryModal(false);
       setEditingEntry(null);
       resetEntryForm();
-      await loadData();
+      await loadData(true);
     } catch (err) {
       setError(getApiErrorMessage(err, 'Unable to save entry'));
     } finally {
@@ -326,7 +335,7 @@ export default function CashBankPage() {
       setError('');
       await api.delete(`/payments/${entryId}`);
       setSuccess('Entry deleted');
-      await loadData();
+      await loadData(true);
     } catch (err) {
       setError(getApiErrorMessage(err, 'Unable to delete entry'));
     }
@@ -359,6 +368,10 @@ export default function CashBankPage() {
     rowCount: accountEntries.length,
   });
 
+  function retry() {
+    void loadData();
+  }
+
   return (
     <div className="page-grid">
       <section className="page-hero">
@@ -368,16 +381,18 @@ export default function CashBankPage() {
           <p className="section-copy">Track account-wise receipts, payments, and available balance in one register.</p>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          {showFirstBill ? null : <div className="status-chip">{plural(accountEntries.length, 'entry', 'entries')}</div>}
-          <button
-            type="button"
-            className="button button--primary"
-            onClick={() => navigate('/cash-bank/accounts')}
-            title="Add or manage cash and bank accounts"
-            aria-label="Manage Accounts"
-          >
-            Manage Account
-          </button>
+          {showFirstBill || loadFailed ? null : <div className="status-chip">{plural(accountEntries.length, 'entry', 'entries')}</div>}
+          {firstLoadFailed ? null : (
+            <button
+              type="button"
+              className="button button--primary"
+              onClick={() => navigate('/cash-bank/accounts')}
+              title="Add or manage cash and bank accounts"
+              aria-label="Manage Accounts"
+            >
+              Manage Account
+            </button>
+          )}
         </div>
       </section>
 
@@ -394,6 +409,11 @@ export default function CashBankPage() {
         onClearSuccess={() => setSuccess('')}
       />
 
+      {/* The first load failed: the title and the message, nothing to filter, count or add (#1778). */}
+      {firstLoadFailed ? <LoadFailedPanel page="cashBank" reason={reason} onRetry={retry} /> : null}
+
+      {firstLoadFailed ? null : (
+      <>
       <ScopeBar
         presets={(
           <DateRangePresets
@@ -402,7 +422,7 @@ export default function CashBankPage() {
             fy={activeFY}
           />
         )}
-        metrics={(
+        metrics={loadFailed ? null : (
           <>
             <Metric
               label="Available balance"
@@ -509,10 +529,11 @@ export default function CashBankPage() {
 
           <div className="invoice-list">
             {loading ? <div className="empty-state">Loading account register...</div> : null}
-            {!loading && accountEntries.length === 0 && !showFirstBill ? (
+            {loadFailed ? <LoadFailed page="cashBank" reason={reason} onRetry={retry} /> : null}
+            {!loading && !loadFailed && accountEntries.length === 0 && !showFirstBill ? (
               <div className="empty-state">No entries found for selected filters.</div>
             ) : null}
-            {!loading
+            {!loading && !loadFailed
               ? accountEntries.map((entry, idx) => (
                   <div
                     key={`${entry.id}-${idx}`}
@@ -566,6 +587,8 @@ export default function CashBankPage() {
           </div>
         </article>
       </section>
+      </>
+      )}
 
       {showEntryModal ? (
         <div className="modal-overlay" role="dialog" aria-modal="true" onClick={() => setShowEntryModal(false)}>

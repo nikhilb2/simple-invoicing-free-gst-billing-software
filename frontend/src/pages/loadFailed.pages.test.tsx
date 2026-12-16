@@ -8,6 +8,7 @@ import LedgersPage from './LedgersPage';
 import InvoiceDuesPage from './InvoiceDuesPage';
 import CreditNotesPage from './CreditNotesPage';
 import DayBookPage from './DayBookPage';
+import CashBankPage from './CashBankPage';
 import CreditNotesList from './credit-notes/CreditNotesList';
 import { FIRST_INVOICE_QUERY_KEY } from '../features/firstInvoiceTour/tourSteps';
 import { activeCompanyId } from '../utils/getStarted';
@@ -117,6 +118,14 @@ const pages: PageCase[] = [
     gone: ['0 vouchers', '₹0.00', 'No vouchers found', 'No vouchers match', 'Period debit', 'Period credit', 'Export PDF', 'No bills yet', 'Finish your first bill'],
     filters: ['id="day-book-from"', 'id="day-book-to"', 'id="day-book-voucher-type"', 'id="day-book-search"'],
   },
+  {
+    name: 'Cash & Bank',
+    Page: CashBankPage,
+    what: LOAD_FAILED_WHAT.cashBank,
+    title: 'Cash &amp; Bank',
+    gone: ['0 entries', '₹0.00', 'No entries found', 'Available balance', 'Opening balance', 'Manage Account', 'Add Entry', 'No bills yet', 'Finish your first bill'],
+    filters: ['id="cash-bank-account"', 'id="cash-bank-from"', 'id="cash-bank-to"'],
+  },
 ];
 
 beforeEach(() => {
@@ -151,7 +160,7 @@ describe.each(pages)('$name when the server does not answer (issue 1778)', ({ Pa
     const html = render(Page);
     expect(html).toContain(loadFailedMessage(what));
     expect(html.match(/>Try again<\/button>/g)).toHaveLength(1);
-    for (const text of gone.filter((g) => !['Create ledger', 'New credit note', 'Send reminders to all', 'Export CSV', 'Export PDF'].includes(g))) {
+    for (const text of gone.filter((g) => !['Create ledger', 'New credit note', 'Send reminders to all', 'Export CSV', 'Export PDF', 'Manage Account'].includes(g))) {
       expect(html).not.toContain(text);
     }
     for (const filter of filters) expect(html).toContain(filter);
