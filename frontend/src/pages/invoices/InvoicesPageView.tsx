@@ -138,7 +138,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useAuthStore } from '../../store/useAuthStore';
 import KeptDraftNotice from '../../components/KeptDraftNotice';
 import { clearFormDraft, formDraftKey, localDraftStorage, readFormDraft, writeFormDraft } from '../../utils/formDraft';
-import { draftFormName, draftKindOf, hasRealInput, keptNoticeStays, isOfferKind, keptNoticeTitle, newInvoiceDraftFrom, newInvoiceDraftSnapshot, restoredValidUntil, restoresOnSwitch, restoreNewInvoiceDraft, switchesComposer, type DraftKind, type NewInvoiceDraft } from '../../utils/newInvoiceDraft';
+import { draftFormName, draftKindOf, draftIsKept, hasRealInput, keptNoticeStays, isOfferKind, keptNoticeTitle, newInvoiceDraftFrom, newInvoiceDraftSnapshot, restoredValidUntil, restoresOnSwitch, restoreNewInvoiceDraft, switchesComposer, type DraftKind, type NewInvoiceDraft } from '../../utils/newInvoiceDraft';
 import { defaultPaymentAccountId } from '../../utils/cashBank';
 import {
   billDiscountProblem,
@@ -1703,8 +1703,10 @@ export default function InvoicesPage() {
   }
 
   function changeVoucherType(next: ComposerVoucherType) {
+    /* The line under Bill type is about the last change only (#1810). */
+    setKeptTypeLine(null);
     /* A cleared form already has today's Valid until: the date on screen was the bill's. */
-    const cleared = switchKeptDraft(draftKindOf(next));
+    const cleared = switchKeptDraft(draftKindOf(next), true);
     setVoucherType(next);
     if (!cleared && isQuotationVoucher(next) && !validUntilEditedRef.current) {
       setValidUntil(defaultValidUntil(invoiceDate));
@@ -1936,6 +1938,7 @@ export default function InvoicesPage() {
 
   /** The bill is saved: the kept copy of it is done with (#870). Never from an edit or a copy. */
   function clearKeptDraftAfterSave() {
+    setKeptTypeLine(null);
     if (!draftEligible) return;
     draftPendingRef.current = null;
     clearFormDraft(draftKey, localDraftStorage());
@@ -2276,6 +2279,7 @@ export default function InvoicesPage() {
 
         await api.post<Payment>('/payments/', payload);
         setSuccess('Payment voucher created successfully.');
+        setKeptTypeLine(null);
         resetInvoiceForm();
       } catch (err) {
         setError(getApiErrorMessage(err, 'Unable to create payment voucher'));
@@ -2593,6 +2597,8 @@ export default function InvoicesPage() {
   const emptyDraftForm = { ledgerId: '', items: [createItem(1)], referenceNotes: '', invoiceDate: draftToday, supplierInvoiceNumber: '', validUntil: null, today: draftToday };
   const currentDraft: NewInvoiceDraft = newInvoiceDraftFrom(draftFormState, draftKind ?? 'sales');
   const currentDraftSnapshot = newInvoiceDraftSnapshot(currentDraft);
+  /** #1810: the Bill type change that emptied a form which is kept; shown under Bill type. */
+  const [keptTypeLine, setKeptTypeLine] = useState<{ from: DraftKind; companyId: string | null } | null>(null);
   const [keptNotice, setKeptNotice] = useState<{ kind: DraftKind; savedAt: number; droppedItems: number; customerDropped: boolean; snapshot: string } | null>(null);
   /* Start fresh remounts the form, so the Customer and item boxes drop the text they hold. */
   const [freshStart, setFreshStart] = useState(0);
@@ -2695,13 +2701,21 @@ export default function InvoicesPage() {
    * form is cleared, and the destination's own kept draft comes back, or the form stays empty.
    * Returns whether the form was cleared.
    */
-  function switchKeptDraft(to: DraftKind | null): boolean {
+  function switchKeptDraft(to: DraftKind | null, announce = false): boolean {
     const from = draftKind;
     if (from === null || to === null || from === to || !draftOtherwiseEligible || !draftRestoreStartedRef.current) return false;
     draftSwitchRef.current += 1;
     flushDraft();
     setKeptNotice(null);
     const otherComposer = switchesComposer(from, to);
+    /* Judged before the form is cleared, and on what the browser really holds after the write above:
+       with storage blocked, a draft that was never written or a type whose kept copy differs, nothing is said. */
+    if (otherComposer && announce) {
+      const stored = readFormDraft<NewInvoiceDraft>(draftKey, localDraftStorage());
+      if (draftIsKept(newInvoiceDraftFrom(draftFormState, from), stored?.value)) {
+        setKeptTypeLine({ from, companyId: activeCompanyId() });
+      }
+    }
     if (otherComposer) clearComposerForm();
     /* What is on screen now, as the new type's draft: not written until it changes. */
     draftSavedSnapshotRef.current = newInvoiceDraftSnapshot(newInvoiceDraftFrom(otherComposer ? emptyDraftForm : draftFormState, to));
@@ -2827,21 +2841,27 @@ export default function InvoicesPage() {
   const createInvoiceQuiet = isNewSalesInvoice && isFirstRun(companyHasInvoice) && noItemYet;
 
   /* Bill type, Invoice date and the rest of the header, each built once. */
+  const typeOptions = voucherTypeOptions({
+    openedAsQuote,
+    firstRunChange: billTypeChanged && isFirstRun(companyHasInvoice) && !urlPicksDocument && !composerLocked,
+    allowOffers: !editingInvoiceId && !conversion && !challanConversion,
+  });
+  /* The name is the option's own in the list now on screen; a type the list does not offer (a composer opened as a quotation) cannot be gone back to, so nothing is said. */
+  const keptTypeLabel = keptTypeLine && draftEligible && keptTypeLine.companyId === activeCompanyId()
+    ? typeOptions.find((option) => option.value === keptTypeLine.from)?.label
+    : undefined;
   const billTypeBlock = billTypeRow ? (
     <BillTypeRow onChange={() => setBillTypeChanged(true)} />
   ) : (
     <VoucherTypeSelect
       openedAsQuote={openedAsQuote}
       afterChange={billTypeChanged}
+      keptLine={keptTypeLine && keptTypeLabel ? { kind: keptTypeLine.from, label: keptTypeLabel } : null}
       value={voucherType}
       disabled={composerLocked}
       onChange={(value) => changeVoucherType(value as ComposerVoucherType)}
     >
-      {voucherTypeOptions({
-        openedAsQuote,
-        firstRunChange: billTypeChanged && isFirstRun(companyHasInvoice) && !urlPicksDocument && !composerLocked,
-        allowOffers: !editingInvoiceId && !conversion && !challanConversion,
-      }).map((option) => (
+      {typeOptions.map((option) => (
         <option key={option.value} value={option.value}>{option.label}</option>
       ))}
     </VoucherTypeSelect>

@@ -361,8 +361,11 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
     await expect(page.locator('#invoice-ledger')).toHaveValue('');
     await expect(quantity).not.toHaveValue('3');
     await expect(page.getByText(/We kept your unfinished/)).toHaveCount(0);
+    // #1810: one line says the bill is kept and how to get it back; it is gone after the next change.
+    await expect(page.locator('#invoice-voucher-type-kept')).toHaveText(/^Your unfinished bill is kept\. Change this back to Sales( invoice)? to see it\.$/);
     // Back to Sales: the bill comes back with its notice, and no stored draft was lost.
     await selector.selectOption('sales');
+    await expect(page.locator('#invoice-voucher-type-kept')).toHaveText('');
     await expect(page.getByText('We kept your unfinished bill', { exact: true })).toBeVisible();
     await expect(quantity).toHaveValue('3');
     await expect.poll(kept).toEqual({ 'invoice:new': ['3'], 'invoice:new:proforma': ['7'] });

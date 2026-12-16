@@ -3,8 +3,10 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createItem } from '../pages/invoices/types';
 import {
+  draftIsKept,
   hasRealInput,
   keptDraftDroppedLines,
+  keptTypeNoun,
   keptDraftWhen,
   draftFormName,
   draftKindOf,
@@ -17,6 +19,7 @@ import {
   switchesComposer,
   NEW_PROFORMA_DRAFT_FORM,
   NEW_QUOTATION_DRAFT_FORM,
+  type DraftKind,
   type NewInvoiceDraft,
 } from './newInvoiceDraft';
 
@@ -256,7 +259,7 @@ describe('purchase draft wiring in the composer (#870, step 2)', () => {
   };
 
   it('a Bill type change goes through the switch, which hides the notice and restores only on an empty screen', () => {
-    expect(block('changeVoucherType')).toContain('switchKeptDraft(draftKindOf(next));');
+    expect(block('changeVoucherType')).toContain('switchKeptDraft(draftKindOf(next), true);');
     const body = block('switchKeptDraft');
     expect(body).toContain('setKeptNotice(null);');
     expect(body).toContain('restoresOnSwitch(draftFormState, from)');
@@ -499,7 +502,93 @@ describe('an offer and a bill are two composers (#1763)', () => {
 
   it('a Bill type change that clears the form keeps its own default Valid until', () => {
     const body = block('changeVoucherType');
-    expect(body).toContain('const cleared = switchKeptDraft(draftKindOf(next));');
+    expect(body).toContain('const cleared = switchKeptDraft(draftKindOf(next), true);');
     expect(body).toContain('if (!cleared && isQuotationVoucher(next) && !validUntilEditedRef.current)');
+  });
+});
+
+describe('what the line under Bill type may claim (#1810)', () => {
+  const real = () => newInvoiceDraftFrom({ ledgerId: '7', items: [lineWith(1, '3')], referenceNotes: '', invoiceDate: today, today }, 'sales');
+  const stored = (draft: NewInvoiceDraft) => JSON.parse(JSON.stringify(draft)) as unknown;
+
+  it('names the form as a bill, a quotation or a proforma', () => {
+    expect(['sales', 'purchase', 'quotation', 'proforma'].map((kind) => keptTypeNoun(kind as DraftKind)))
+      .toEqual(['bill', 'bill', 'quotation', 'proforma']);
+  });
+
+  it('is only asked between an offer and a bill: Sales and Purchase keep the lines on the form', () => {
+    expect(switchesComposer('sales', 'purchase')).toBe(false);
+    expect(switchesComposer('proforma', 'quotation')).toBe(false);
+    expect(switchesComposer('sales', 'quotation')).toBe(true);
+    expect(switchesComposer('quotation', 'sales')).toBe(true);
+  });
+
+  it('is kept when the browser holds exactly what is on screen', () => {
+    expect(draftIsKept(real(), stored(real()))).toBe(true);
+  });
+
+  it('is not kept when nothing real was on the form', () => {
+    const empty = form();
+    expect(draftIsKept(empty, stored(empty))).toBe(false);
+    const dateOnly = newInvoiceDraftFrom({ ledgerId: '', items: [createItem(1)], referenceNotes: '', invoiceDate: '2026-12-20', today }, 'sales');
+    expect(draftIsKept(dateOnly, stored(dateOnly))).toBe(false);
+  });
+
+  it('is not kept when storage holds nothing, or an older or broken copy', () => {
+    expect(draftIsKept(real(), null)).toBe(false);
+    expect(draftIsKept(real(), undefined)).toBe(false);
+    expect(draftIsKept(real(), { nonsense: true })).toBe(false);
+    const older = { ...real(), ledgerId: '8' };
+    expect(draftIsKept(real(), stored(older))).toBe(false);
+  });
+});
+
+describe('the line under Bill type in the composer (#1810)', () => {
+  const view = fs.readFileSync(path.resolve(__dirname, '../pages/invoices/InvoicesPageView.tsx'), 'utf8');
+  const block = (name: string) => {
+    const start = view.indexOf(`function ${name}(`);
+    expect(start, name).toBeGreaterThan(0);
+    return view.slice(start, view.indexOf('\n  }\n', start));
+  };
+
+  it('is cleared on every Bill type change, and only a change that goes through the switch can set it', () => {
+    const body = block('changeVoucherType');
+    expect(body.indexOf('setKeptTypeLine(null);')).toBeGreaterThan(0);
+    expect(body.indexOf('setKeptTypeLine(null);')).toBeLessThan(body.indexOf('switchKeptDraft(draftKindOf(next), true)'));
+    expect(view.match(/switchKeptDraft\(/g)).toHaveLength(3); // the definition, the change and the page leave
+    expect(view).toContain("switchKeptDraft('sales');\n    setOpenedAsQuote(false);");
+  });
+
+  it('is judged on what was on screen and in storage before the form is cleared, and only between an offer and a bill', () => {
+    const body = block('switchKeptDraft');
+    const flush = body.indexOf('flushDraft();');
+    const read = body.indexOf('readFormDraft<NewInvoiceDraft>(draftKey, localDraftStorage())');
+    const judge = body.indexOf('draftIsKept(newInvoiceDraftFrom(draftFormState, from), stored?.value)');
+    const set = body.indexOf('setKeptTypeLine({ from, companyId: activeCompanyId() })');
+    const clear = body.indexOf('if (otherComposer) clearComposerForm();');
+    expect(flush).toBeGreaterThan(0);
+    expect(flush).toBeLessThan(read);
+    expect(read).toBeLessThan(judge);
+    expect(judge).toBeLessThan(set);
+    expect(set).toBeLessThan(clear);
+    expect(body).toContain('if (otherComposer && announce) {');
+  });
+
+  it('goes away on a save of a bill, a quotation or a payment', () => {
+    expect(block('clearKeptDraftAfterSave').indexOf('setKeptTypeLine(null);')).toBeLessThan(block('clearKeptDraftAfterSave').indexOf('if (!draftEligible) return;'));
+    expect(view).toContain("setSuccess('Payment voucher created successfully.');\n        setKeptTypeLine(null);");
+    expect(view.match(/clearKeptDraftAfterSave\(\);/g)).toHaveLength(2);
+  });
+
+  it('is shown only for this company, on an eligible form, under the option\'s own name, in the one Bill type block both layouts use', () => {
+    expect(view).toContain('keptTypeLine && draftEligible && keptTypeLine.companyId === activeCompanyId()');
+    expect(view).toContain('typeOptions.find((option) => option.value === keptTypeLine.from)?.label');
+    expect(view).toContain('keptLine={keptTypeLine && keptTypeLabel ? { kind: keptTypeLine.from, label: keptTypeLabel } : null}');
+    expect(view.split('<VoucherTypeSelect').length - 1).toBe(1);
+    const start = view.indexOf('const topBlocks = firstBillOrder');
+    const first = view.slice(start, view.indexOf('    : [\n', start));
+    const normal = view.slice(view.indexOf('    : [\n      <div key="bill-type"'), view.indexOf('    ];', start));
+    expect(first).toContain('{billTypeBlock}');
+    expect(normal).toContain('{billTypeBlock}');
   });
 });

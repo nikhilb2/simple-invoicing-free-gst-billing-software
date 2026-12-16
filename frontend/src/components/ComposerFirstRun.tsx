@@ -5,12 +5,15 @@ import { voucherTypeLabel } from '../utils/getStarted';
 import { showComposerSubmitHint } from '../features/firstInvoiceTour/tourSteps';
 import { plural } from '../utils/formatting';
 import { isQuotationVoucher, type ComposerVoucherType } from '../utils/quotationDraft';
+import { keptTypeNoun, type DraftKind } from '../utils/newInvoiceDraft';
 
 /** Invoice totals belong only to the invoice composer; phones already hide them. */
 export function ComposerInvoiceCount({ voucherType, total }: { voucherType: ComposerVoucherType; total: number }) {
   if (isQuotationVoucher(voucherType)) return null;
   return <div className="status-chip composer-hide-phone">{plural(total, 'invoice')} listed</div>;
 }
+
+const KEPT_LINE_ID = 'invoice-voucher-type-kept';
 
 /** Under the dropdown after "Change" on a first run. */
 export const BILL_TYPE_HINT = 'Purchase: a bill you got from a supplier. Quotation and proforma: offers, not bills.';
@@ -39,11 +42,14 @@ export function BillTypeRow({ onChange }: { onChange: () => void }) {
 export function VoucherTypeSelect({
   openedAsQuote = false,
   afterChange,
+  keptLine = null,
   children,
   ...select
 }: {
   openedAsQuote?: boolean;
   afterChange: boolean;
+  /** #1810: the form this change emptied is kept; `label` is the option's name in the list. */
+  keptLine?: { kind: DraftKind; label: string } | null;
   children: ReactNode;
   value: string;
   disabled: boolean;
@@ -62,12 +68,22 @@ export function VoucherTypeSelect({
         className="select"
         value={select.value}
         disabled={select.disabled}
-        aria-describedby={afterChange ? 'invoice-voucher-type-hint' : undefined}
+        aria-describedby={keptLine ? KEPT_LINE_ID : afterChange ? 'invoice-voucher-type-hint' : undefined}
         onChange={(event) => select.onChange(event.target.value)}
       >
         {children}
       </select>
-      {afterChange ? <p className="field-hint" id="invoice-voucher-type-hint">{BILL_TYPE_HINT}</p> : null}
+      {afterChange && !keptLine ? <p className="field-hint" id="invoice-voucher-type-hint">{BILL_TYPE_HINT}</p> : null}
+      {/* Always on the page, so a screen reader hears it fill in; empty, it takes no room (.field-hint--live:empty). */}
+      <p className="field-hint field-hint--live" id={KEPT_LINE_ID} role="status" aria-live="polite">
+        {keptLine ? (
+          <>
+            {`Your unfinished ${keptTypeNoun(keptLine.kind)} is kept. Change this back to `}
+            <strong>{keptLine.label}</strong>
+            {' to see it.'}
+          </>
+        ) : null}
+      </p>
     </div>
   );
 }

@@ -45,7 +45,7 @@ describe('VoucherTypeSelect', () => {
     expect(html.match(/<option /g)).toHaveLength(2);
     expect(html).not.toContain('Payment');
     expect(html).not.toContain('Receipt');
-    expect(html).not.toContain('field-hint');
+    expect(html).not.toContain('class="field-hint"');
   });
 
   it('keeps the document selector disabled on a saved quotation', () => {
@@ -81,7 +81,7 @@ describe('VoucherTypeSelect', () => {
     const html = render(false);
     expect(html).toContain('>Bill type</label>');
     expect(html).not.toContain('Voucher type');
-    expect(html).not.toContain('field-hint');
+    expect(html).not.toContain('class="field-hint"');
   });
 });
 
@@ -170,5 +170,42 @@ describe('ComposerSubmitHint', () => {
 
   it('hides when it is not a new sales invoice, such as an edit, a quotation, a purchase, a payment or a receipt', () => {
     expect(render({ isNewSalesInvoice: false })).toBe('');
+  });
+});
+
+describe('VoucherTypeSelect: the kept-form line under Bill type (issue 1810)', () => {
+  const render = (props: { keptLine?: { kind: 'sales' | 'purchase' | 'quotation' | 'proforma'; label: string } | null; afterChange?: boolean; value?: string }) => renderToStaticMarkup(
+    <VoucherTypeSelect afterChange={props.afterChange ?? false} keptLine={props.keptLine} value={props.value ?? 'quotation'} disabled={false} onChange={noop}>
+      <option value="quotation">Quotation</option>
+    </VoucherTypeSelect>,
+  );
+
+  it.each([
+    ['sales', 'Sales', 'Your unfinished bill is kept. Change this back to <strong>Sales</strong> to see it.'],
+    ['sales', 'Sales invoice', 'Your unfinished bill is kept. Change this back to <strong>Sales invoice</strong> to see it.'],
+    ['purchase', 'Purchase', 'Your unfinished bill is kept. Change this back to <strong>Purchase</strong> to see it.'],
+    ['quotation', 'Quotation', 'Your unfinished quotation is kept. Change this back to <strong>Quotation</strong> to see it.'],
+    ['proforma', 'Proforma invoice', 'Your unfinished proforma is kept. Change this back to <strong>Proforma invoice</strong> to see it.'],
+  ] as const)('says the %s form (%s) is kept, with the option name in bold', (kind, label, text) => {
+    const html = render({ keptLine: { kind, label } });
+    expect(html).toContain(text);
+    expect(html).toContain('class="field-hint field-hint--live"');
+    expect(html.indexOf('<select')).toBeLessThan(html.indexOf(text));
+  });
+
+  it('is a status element that is already on the page when it is empty, so it is announced when it fills', () => {
+    const empty = render({});
+    expect(empty).toContain('id="invoice-voucher-type-kept" role="status" aria-live="polite"></p>');
+    expect(empty).not.toContain('aria-describedby');
+    const filled = render({ keptLine: { kind: 'sales', label: 'Sales' } });
+    expect(filled).toContain('id="invoice-voucher-type-kept" role="status" aria-live="polite">Your unfinished bill');
+    expect(filled).toContain('aria-describedby="invoice-voucher-type-kept"');
+  });
+
+  it('takes the place of the Purchase / Quotation hint while it shows', () => {
+    const html = render({ keptLine: { kind: 'sales', label: 'Sales' }, afterChange: true });
+    expect(html).not.toContain(BILL_TYPE_HINT);
+    expect(html).not.toContain('id="invoice-voucher-type-hint"');
+    expect(render({ afterChange: true })).toContain(BILL_TYPE_HINT);
   });
 });

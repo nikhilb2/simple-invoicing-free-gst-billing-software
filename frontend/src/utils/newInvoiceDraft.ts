@@ -61,6 +61,15 @@ export function keptNoticeTitle(kind: DraftKind): string {
   }
 }
 
+/** What the line under Bill type calls the form left (#1810): a bill, a quotation or a proforma. */
+export function keptTypeNoun(kind: DraftKind): string {
+  switch (kind) {
+    case 'quotation': return 'quotation';
+    case 'proforma': return 'proforma';
+    default: return 'bill';
+  }
+}
+
 export type NewInvoiceDraftLine = {
   productId: string;
   quantity: string;
@@ -140,6 +149,16 @@ export function restoresOnSwitch(state: NewInvoiceFormState, from: DraftKind): b
 export function hasRealInput(draft: NewInvoiceDraft): boolean {
   return draft.ledgerId !== '' || draft.lines.length > 0 || draft.referenceNotes.trim() !== ''
     || (draft.supplierInvoiceNumber ?? '').trim() !== '';
+}
+
+/**
+ * Whether the form on screen is really kept: it has real input, and what the browser holds under
+ * its Bill type is exactly it. Read after the pending write, so a change made a moment ago counts;
+ * blocked storage, a write that never happened or a different kept form say no (#1810).
+ */
+export function draftIsKept(onScreen: NewInvoiceDraft, stored: unknown): boolean {
+  return hasRealInput(onScreen) && isDraftLike(stored)
+    && newInvoiceDraftSnapshot(stored) === newInvoiceDraftSnapshot(onScreen);
 }
 
 /** Equal for two drafts exactly when the user has changed nothing between them. */
