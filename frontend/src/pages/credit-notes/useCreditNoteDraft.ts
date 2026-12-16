@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { fetchLedgerById } from '../../features/invoices/api';
 import { useAuthStore } from '../../store/useAuthStore';
-import type { Invoice, Ledger } from '../../types/api';
+import type { Ledger } from '../../types/api';
 import {
   NEW_CREDIT_NOTE_DRAFT_FORM,
   creditNoteDraftFrom,
@@ -13,6 +13,7 @@ import {
   restoreCreditNoteDraft,
   serialTickCount,
   type CreditNoteDraft,
+  type CreditNoteDraftBill,
   type CreditNoteDraftState,
   type RestoredCreditNote,
 } from '../../utils/creditNoteDraft';
@@ -31,7 +32,10 @@ import { activeCompanyId } from '../../utils/getStarted';
  * drop a cancelled bill, untick a bill with nothing left to return, and so on).
  */
 
-type Notice = { savedAt: number; droppedInvoices: number; customerDropped: boolean; hadSerialTicks: boolean };
+type Notice = { savedAt: number } & Pick<
+  RestoredCreditNote,
+  'droppedInvoices' | 'editedInvoices' | 'customerDropped' | 'hadSerialTicks'
+>;
 
 type Args = {
   formOpen: boolean;
@@ -41,10 +45,10 @@ type Args = {
   listsFailed: boolean;
   /** What the address names. */
   link: { ledgerId: string; invoiceId: string };
-  invoices: readonly Pick<Invoice, 'id' | 'ledger_id' | 'voucher_type' | 'status'>[];
+  invoices: readonly CreditNoteDraftBill[];
   ledgers: readonly Pick<Ledger, 'id'>[];
   onLedgerFound: (ledger: Ledger) => void;
-  state: Omit<CreditNoteDraftState, 'ticksDropped'>;
+  state: Omit<CreditNoteDraftState, 'ticksDropped' | 'invoices'>;
   /** Puts the restored form in. */
   apply: (restored: RestoredCreditNote) => void;
   /** Empties the form and takes the customer and bill out of the address. */
@@ -66,7 +70,7 @@ export function useCreditNoteDraft(args: Args) {
     if (args.state.invoiceIds.length === 0 || args.state.noteType === 'discount') setTicksDropped(false);
   }, [args.state.invoiceIds.length, args.state.noteType]);
 
-  const current: CreditNoteDraft = creditNoteDraftFrom({ ...args.state, ticksDropped });
+  const current: CreditNoteDraft = creditNoteDraftFrom({ ...args.state, invoices: args.invoices, ticksDropped });
   const snapshot = creditNoteDraftSnapshot(current);
   /* A tick is a change too, though the draft keeps only that there were ticks. */
   const signature = `${snapshot}#${ticked}`;
@@ -153,12 +157,19 @@ export function useCreditNoteDraft(args: Args) {
         setNotice({
           savedAt: keptDraft.savedAt,
           droppedInvoices: restored.droppedInvoices,
+          editedInvoices: restored.editedInvoices,
           customerDropped: restored.customerDropped,
           hadSerialTicks: restored.hadSerialTicks,
         });
       } else if (decision === 'notice-current') {
         linkWon.current = false;
-        setNotice({ savedAt: keptDraft?.savedAt ?? Date.now(), droppedInvoices: 0, customerDropped: false, hadSerialTicks: now.current.hadSerialTicks });
+        setNotice({
+          savedAt: keptDraft?.savedAt ?? Date.now(),
+          droppedInvoices: 0,
+          editedInvoices: 0,
+          customerDropped: false,
+          hadSerialTicks: now.current.hadSerialTicks,
+        });
       } else {
         linkWon.current = Boolean(now.args.link.ledgerId || now.args.link.invoiceId);
         setNotice(null);

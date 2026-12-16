@@ -1,4 +1,5 @@
-import type { CreditNoteDirection, Invoice } from '../types/api';
+import type { CreditNoteDirection, Invoice, InvoiceItem } from '../types/api';
+import { leftToReturn } from './creditNoteReturns';
 
 /**
  * The unfinished New credit note kept for the form (#870, step 5).
@@ -8,6 +9,11 @@ import type { CreditNoteDirection, Invoice } from '../types/api';
  * a unit's state can change: only the fact that there were ticks is, so the notice can say
  * "Tick the serial numbers again." A serial line's quantity is the number of ticks, so it
  * comes back empty.
+ *
+ * Typed amounts are kept by line id, and editing a bill gives every line a new id. So each
+ * bill's line ids are kept too: a bill whose ids changed is left out and the notice says so.
+ * Putting it back would start every line at all that is left, so "return 2 of 10" would
+ * come back as 10.
  */
 
 /** The form key in `form_draft:<user>:<company>:<form>`. */
@@ -26,6 +32,8 @@ export type CreditNoteDraft = {
   /** The customer or supplier, as the form's id string ('' while nobody is picked). */
   ledgerId: string;
   invoiceIds: number[];
+  /** The line ids each bill had, by bill id, to notice an edit. The first drafts had none: their bills are left out. */
+  invoiceLines?: Record<string, number[]>;
   noteType: 'return' | 'discount';
   /** What the user typed, by `<invoice id>:<line id>`. An untouched line is not here: it follows what is left. */
   quantities: Record<string, string>;
@@ -39,11 +47,18 @@ export type CreditNoteDraft = {
   noteDate: string | null;
 };
 
+/** What the draft reads of a bill in the form's list. */
+export type CreditNoteDraftBill = Pick<Invoice, 'id' | 'ledger_id' | 'voucher_type' | 'status'> & {
+  items: Pick<InvoiceItem, 'id' | 'quantity' | 'returned_quantity' | 'serial_numbers'>[];
+};
+
 /** The parts of the form the draft is built from. */
 export type CreditNoteDraftState = {
   direction: CreditNoteDirection;
   ledgerId: string;
   invoiceIds: number[];
+  /** The form's list of bills, for the line ids of the ones picked. */
+  invoices: readonly CreditNoteDraftBill[];
   noteType: 'return' | 'discount';
   quantities: Record<string, string>;
   discountAmounts: Record<string, string>;
@@ -74,6 +89,10 @@ function ofInvoices(values: Record<string, string>, invoiceIds: readonly number[
   return Object.fromEntries(entries);
 }
 
+function lineIds(bill: CreditNoteDraftBill): number[] {
+  return bill.items.map((item) => item.id).sort((a, b) => a - b);
+}
+
 export function creditNoteDraftFrom(state: CreditNoteDraftState): CreditNoteDraft {
   const invoiceIds = [...state.invoiceIds].sort((a, b) => a - b);
   const inward = state.direction === 'inward';
@@ -81,6 +100,9 @@ export function creditNoteDraftFrom(state: CreditNoteDraftState): CreditNoteDraf
     direction: state.direction,
     ledgerId: state.ledgerId,
     invoiceIds,
+    invoiceLines: Object.fromEntries(
+      state.invoices.filter((bill) => invoiceIds.includes(bill.id)).map((bill) => [String(bill.id), lineIds(bill)]),
+    ),
     noteType: state.noteType,
     quantities: ofInvoices(state.quantities, invoiceIds),
     discountAmounts: ofInvoices(state.discountAmounts, invoiceIds),
@@ -96,7 +118,7 @@ export function creditNoteDraftFrom(state: CreditNoteDraftState): CreditNoteDraf
  * Real input: a customer or supplier, a bill, a note or a supplier's number. The kind of
  * note, the direction and the date alone never count, so an untouched form keeps nothing.
  */
-export function hasRealCreditNoteInput(draft: CreditNoteDraft): boolean {
+export function hasRealCreditNoteInput(draft: Pick<CreditNoteDraft, 'ledgerId' | 'invoiceIds' | 'reason' | 'supplierNoteNumber'>): boolean {
   return draft.ledgerId !== '' || draft.invoiceIds.length > 0 || draft.reason.trim() !== '' || draft.supplierNoteNumber.trim() !== '';
 }
 
@@ -110,13 +132,23 @@ function isStringMap(value: unknown): value is Record<string, string> {
     && Object.values(value as Record<string, unknown>).every((entry) => typeof entry === 'string');
 }
 
+function isIdList(value: unknown): value is number[] {
+  return Array.isArray(value) && value.every((id) => typeof id === 'number' && Number.isFinite(id));
+}
+
+function isLineMap(value: unknown): value is Record<string, number[]> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+    && Object.values(value as Record<string, unknown>).every(isIdList);
+}
+
 export function isCreditNoteDraft(value: unknown): value is CreditNoteDraft {
   if (!value || typeof value !== 'object') return false;
   const v = value as Record<string, unknown>;
   const text = (field: unknown) => typeof field === 'string';
   return (v.direction === 'outward' || v.direction === 'inward')
     && text(v.ledgerId)
-    && Array.isArray(v.invoiceIds) && v.invoiceIds.every((id) => typeof id === 'number' && Number.isFinite(id))
+    && isIdList(v.invoiceIds)
+    && (v.invoiceLines === undefined || isLineMap(v.invoiceLines))
     && (v.noteType === 'return' || v.noteType === 'discount')
     && isStringMap(v.quantities)
     && isStringMap(v.discountAmounts)
@@ -180,32 +212,47 @@ export type RestoredCreditNote = {
   noteDate: string | null;
   /** Bills left out because they were cancelled since. */
   droppedInvoices: number;
+  /** Bills left out because they were edited since, so the typed amounts no longer belong to a line. */
+  editedInvoices: number;
   customerDropped: boolean;
 };
 
-type BillRef = Pick<Invoice, 'id' | 'ledger_id' | 'voucher_type' | 'status'>;
+/** Why a kept bill can't come back, or null when it can. */
+function takenOffReason(draft: CreditNoteDraft, bill: CreditNoteDraftBill | undefined): 'cancelled' | 'edited' | null {
+  const voucherType = draft.direction === 'inward' ? 'purchase' : 'sales';
+  if (!bill || bill.status !== 'active' || bill.voucher_type !== voucherType) return 'cancelled';
+  /* Only an edit moves a bill to another customer. */
+  if (String(bill.ledger_id) !== draft.ledgerId) return 'edited';
+  if (lineIds(bill).join() !== draft.invoiceLines?.[String(bill.id)]?.join()) return 'edited';
+  return null;
+}
 
 /**
  * The form the draft makes now. A customer who no longer exists, or a bill that was
- * cancelled since, is left out and counted so the notice can say so. A quantity above
+ * cancelled or edited since, is left out and counted so the notice can
+ * say so. With no customer there are no bills, and nothing to say about them. A quantity above
  * what is left to return stays as typed: the form's own line error shows. Null when
  * nothing is left to show.
  */
 export function restoreCreditNoteDraft(
   value: unknown,
-  existing: { ledgerIds: ReadonlySet<string>; invoices: readonly BillRef[] },
+  existing: { ledgerIds: ReadonlySet<string>; invoices: readonly CreditNoteDraftBill[] },
 ): RestoredCreditNote | null {
   if (!isCreditNoteDraft(value)) return null;
   const customerDropped = value.ledgerId !== '' && !existing.ledgerIds.has(value.ledgerId);
   const ledgerId = customerDropped ? '' : value.ledgerId;
-  const voucherType = value.direction === 'inward' ? 'purchase' : 'sales';
-  const live = new Set(
-    existing.invoices
-      .filter((bill) => bill.status === 'active' && bill.voucher_type === voucherType && String(bill.ledger_id) === ledgerId)
-      .map((bill) => bill.id),
-  );
-  const invoiceIds = customerDropped ? [] : value.invoiceIds.filter((id) => live.has(id));
-  const droppedInvoices = customerDropped ? 0 : value.invoiceIds.length - invoiceIds.length;
+  const billById = new Map(existing.invoices.map((bill) => [bill.id, bill]));
+  const kept: CreditNoteDraftBill[] = [];
+  const takenOff = { cancelled: 0, edited: 0 };
+  for (const id of ledgerId === '' ? [] : value.invoiceIds) {
+    const bill = billById.get(id);
+    const reason = takenOffReason(value, bill);
+    if (reason) takenOff[reason] += 1;
+    else if (bill) kept.push(bill);
+  }
+  const invoiceIds = kept.map((bill) => bill.id);
+  /* Only a line that has serial numbers, with some left to return, can be ticked again. */
+  const canTick = kept.some((bill) => bill.items.some((item) => (item.serial_numbers?.length ?? 0) > 0 && leftToReturn(item) > 0));
   const restored: RestoredCreditNote = {
     direction: value.direction,
     ledgerId,
@@ -213,26 +260,34 @@ export function restoreCreditNoteDraft(
     noteType: value.noteType,
     quantities: ofInvoices(value.quantities, invoiceIds),
     discountAmounts: ofInvoices(value.discountAmounts, invoiceIds),
-    hadSerialTicks: value.noteType === 'return' && value.hadSerialTicks && invoiceIds.length > 0,
+    hadSerialTicks: value.noteType === 'return' && value.hadSerialTicks && canTick,
     reason: value.reason,
     supplierNoteNumber: value.direction === 'inward' ? value.supplierNoteNumber : '',
     supplierNoteDate: value.direction === 'inward' ? value.supplierNoteDate : '',
     noteDate: value.noteDate || null,
-    droppedInvoices,
+    droppedInvoices: takenOff.cancelled,
+    editedInvoices: takenOff.edited,
     customerDropped,
   };
-  const asDraft = creditNoteDraftFrom({ ...restored, serialTicks: {}, ticksDropped: false, dateChoice: restored.noteDate });
-  return hasRealCreditNoteInput(asDraft) ? restored : null;
+  return hasRealCreditNoteInput(restored) ? restored : null;
 }
 
-/** "1 invoice was taken off: it was cancelled." Nothing when none was. */
-export function creditNoteDroppedLines(droppedInvoices: number): string[] {
-  if (droppedInvoices === 1) return ['1 invoice was taken off: it was cancelled.'];
-  if (droppedInvoices > 1) return [`${droppedInvoices} invoices were taken off: they were cancelled.`];
-  return [];
+type TakenOffCounts = Pick<RestoredCreditNote, 'droppedInvoices' | 'editedInvoices'>;
+
+function takenOffLine(count: number, one: string, many: string): string[] {
+  if (count === 0) return [];
+  return [count === 1 ? `1 invoice was taken off: ${one}.` : `${count} invoices were taken off: ${many}.`];
+}
+
+/** "1 invoice was taken off: it was cancelled.", one line for each reason that applies. */
+export function creditNoteTakenOffLines(kept: TakenOffCounts): string[] {
+  return [
+    ...takenOffLine(kept.droppedInvoices, 'it was cancelled', 'they were cancelled'),
+    ...takenOffLine(kept.editedInvoices, 'it was edited after you picked it', 'they were edited after you picked them'),
+  ];
 }
 
 /** The lines under the notice's body, after the customer line the shared notice adds itself. */
-export function creditNoteNoticeLines(kept: { droppedInvoices: number; hadSerialTicks: boolean }): string[] {
-  return [...creditNoteDroppedLines(kept.droppedInvoices), ...(kept.hadSerialTicks ? [CREDIT_NOTE_SERIAL_LINE] : [])];
+export function creditNoteNoticeLines(kept: TakenOffCounts & { hadSerialTicks: boolean }): string[] {
+  return [...creditNoteTakenOffLines(kept), ...(kept.hadSerialTicks ? [CREDIT_NOTE_SERIAL_LINE] : [])];
 }

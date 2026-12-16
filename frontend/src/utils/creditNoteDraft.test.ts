@@ -18,6 +18,7 @@ import {
   linkMatchesCreditNoteDraft,
   restoreCreditNoteDraft,
   type CreditNoteDraft,
+  type CreditNoteDraftBill,
   type CreditNoteDraftState,
 } from './creditNoteDraft';
 import { clearAllFormDrafts, clearFormDraft, FORM_DRAFT_MAX_AGE_MS, formDraftKey, readFormDraft, writeFormDraft, type ListableStorage } from './formDraft';
@@ -36,13 +37,20 @@ function fakeStorage(): ListableStorage & { data: Map<string, string> } {
   };
 }
 
+const line = (id: number, over: Partial<CreditNoteDraftBill['items'][number]> = {}) => ({ id, quantity: 4, returned_quantity: 0, ...over });
+const bill = (
+  id: number, ledger_id: number, voucher_type: 'sales' | 'purchase' = 'sales', status: 'active' | 'cancelled' = 'active', items = [line(1), line(2)],
+): CreditNoteDraftBill => ({ id, ledger_id, voucher_type, status, items });
+const bills = [bill(5, 4), bill(6, 4), bill(7, 4, 'sales', 'cancelled'), bill(8, 4, 'purchase')];
+const existing = { ledgerIds: new Set(['4']), invoices: bills };
+/** The same list with one bill as it is now. */
+const withBill = (changed: CreditNoteDraftBill) => ({ ...existing, invoices: bills.map((entry) => (entry.id === changed.id ? changed : entry)) });
+
 const blank: CreditNoteDraftState = {
-  direction: 'outward', ledgerId: '', invoiceIds: [], noteType: 'return', quantities: {}, discountAmounts: {},
+  direction: 'outward', ledgerId: '', invoiceIds: [], invoices: bills, noteType: 'return', quantities: {}, discountAmounts: {},
   serialTicks: {}, ticksDropped: false, reason: '', supplierNoteNumber: '', supplierNoteDate: '', dateChoice: null,
 };
 const draftOf = (over: Partial<CreditNoteDraftState> = {}): CreditNoteDraft => creditNoteDraftFrom({ ...blank, ...over });
-const bill = (id: number, ledger_id: number, voucher_type: 'sales' | 'purchase' = 'sales', status: 'active' | 'cancelled' = 'active') => ({ id, ledger_id, voucher_type, status });
-const existing = { ledgerIds: new Set(['4']), invoices: [bill(5, 4), bill(6, 4), bill(7, 4, 'sales', 'cancelled'), bill(8, 4, 'purchase')] };
 
 describe('what is kept', () => {
   it('uses its own key, one per user and company', () => {
@@ -70,6 +78,11 @@ describe('what is kept', () => {
     expect(draftOf({ ledgerId: '4' }).noteDate).toBeNull();
     expect(draftOf({ ledgerId: '4', dateChoice: '' }).noteDate).toBeNull();
     expect(draftOf({ ledgerId: '4', dateChoice: '2026-11-30' }).noteDate).toBe('2026-11-30');
+  });
+
+  it('keeps the line ids of the picked bills only, in one order', () => {
+    const draft = draftOf({ ledgerId: '4', invoiceIds: [6, 5], invoices: [bill(5, 4, 'sales', 'active', [line(12), line(11)]), bill(6, 4), bill(9, 4)] });
+    expect(draft.invoiceLines).toEqual({ 5: [11, 12], 6: [1, 2] });
   });
 
   it('leaves the supplier number and date out of a customer note', () => {
@@ -128,10 +141,10 @@ describe('restoring (acceptance 1: a quantity of 2 comes back as 2)', () => {
     expect(restored?.quantities).toEqual({ '5:1': '2' });
     expect(restored).toMatchObject({ ledgerId: '4', invoiceIds: [5], droppedInvoices: 0, customerDropped: false });
     // The form fills in what is left when a bill is chosen; a kept value is never overwritten, even an emptied one.
-    const line = { quantityKey: '5:1', serialLine: false, item: { quantity: 4, returned_quantity: 0 } };
-    expect(withLeftDefaults(restored!.quantities, [line])['5:1']).toBe('2');
-    expect(withLeftDefaults({ '5:1': '' }, [line])['5:1']).toBe('');
-    expect(withLeftDefaults({}, [line])['5:1']).toBe('4');
+    const formLine = { quantityKey: '5:1', serialLine: false, item: { quantity: 4, returned_quantity: 0 } };
+    expect(withLeftDefaults(restored!.quantities, [formLine])['5:1']).toBe('2');
+    expect(withLeftDefaults({ '5:1': '' }, [formLine])['5:1']).toBe('');
+    expect(withLeftDefaults({}, [formLine])['5:1']).toBe('4');
   });
 
   it('keeps a discount amount, the reason and the supplier note of a supplier note', () => {
@@ -185,9 +198,96 @@ describe('restoring (acceptance 1: a quantity of 2 comes back as 2)', () => {
   });
 });
 
+/** What the page puts in the quantity boxes after a restore: an untouched line starts at all that is left. */
+function shownQuantities(restored: { invoiceIds: number[]; quantities: Record<string, string> }, invoices: readonly CreditNoteDraftBill[]) {
+  return withLeftDefaults(restored.quantities, invoices
+    .filter((entry) => restored.invoiceIds.includes(entry.id))
+    .flatMap((entry) => entry.items.map((item) => ({ quantityKey: `${entry.id}:${item.id}`, serialLine: false, item }))));
+}
+
+describe('a kept bill that was edited since (its lines have new ids)', () => {
+  const tenSold = bill(5, 4, 'sales', 'active', [line(1, { quantity: 10 })]);
+  const edited = bill(5, 4, 'sales', 'active', [line(31, { quantity: 10 })]);
+  const editedLine = '1 invoice was taken off: it was edited after you picked it.';
+  const kept = draftOf({ ledgerId: '4', invoiceIds: [5], invoices: [tenSold], quantities: { '5:1': '2' }, reason: 'Torn' });
+
+  it('"return 2 of 10" never comes back as 10: the bill is left out and the notice says so', () => {
+    expect(shownQuantities(restoreCreditNoteDraft(kept, withBill(tenSold))!, [tenSold])).toEqual({ '5:1': '2' });
+    const restored = restoreCreditNoteDraft(kept, withBill(edited))!;
+    expect(shownQuantities(restored, [edited])).toEqual({});
+    expect(restored).toMatchObject({ ledgerId: '4', invoiceIds: [], editedInvoices: 1, droppedInvoices: 0, reason: 'Torn' });
+    expect(creditNoteNoticeLines(restored)).toEqual([editedLine]);
+  });
+
+  it('a discount note does not lose the amounts without saying so', () => {
+    const discount = draftOf({ ledgerId: '4', invoiceIds: [5, 6], noteType: 'discount', discountAmounts: { '5:1': '40', '6:1': '15' } });
+    const restored = restoreCreditNoteDraft(discount, withBill(edited))!;
+    expect(restored).toMatchObject({ invoiceIds: [6], discountAmounts: { '6:1': '15' } });
+    expect(creditNoteNoticeLines(restored)).toEqual([editedLine]);
+  });
+
+  it('a line added or taken away counts as an edit', () => {
+    const two = draftOf({ ledgerId: '4', invoiceIds: [5], quantities: { '5:1': '2' } });
+    const withLines = (...ids: number[]) => restoreCreditNoteDraft(two, withBill(bill(5, 4, 'sales', 'active', ids.map((id) => line(id)))))!;
+    expect(withLines(1, 2, 3).editedInvoices).toBe(1);
+    expect(withLines(1).editedInvoices).toBe(1);
+    expect(withLines(2, 1)).toMatchObject({ editedInvoices: 0, invoiceIds: [5] });
+  });
+
+  it('a bill nobody typed an amount on is left out too', () => {
+    const untouched = draftOf({ ledgerId: '4', invoiceIds: [5], invoices: [tenSold] });
+    expect(restoreCreditNoteDraft(untouched, withBill(edited))).toMatchObject({ invoiceIds: [], editedInvoices: 1 });
+  });
+
+  it('a bill moved to another customer was edited, not cancelled', () => {
+    const restored = restoreCreditNoteDraft(kept, withBill({ ...edited, ledger_id: 9 }))!;
+    expect(creditNoteNoticeLines(restored)).toEqual([editedLine]);
+  });
+
+  it('asks for the serial numbers again only when a bill that has some came back', () => {
+    const serialBill = (id: number, lineId: number) => bill(id, 4, 'sales', 'active', [line(lineId, { serial_numbers: ['A1', 'A2'] })]);
+    const ticked = draftOf({ ledgerId: '4', invoiceIds: [5, 6], invoices: [serialBill(5, 1), bill(6, 4)], serialTicks: { '5:1': ['A1'] } });
+    expect(creditNoteNoticeLines(restoreCreditNoteDraft(ticked, withBill(serialBill(5, 1)))!)).toEqual([CREDIT_NOTE_SERIAL_LINE]);
+    expect(creditNoteNoticeLines(restoreCreditNoteDraft(ticked, withBill(serialBill(5, 31)))!)).toEqual([editedLine]);
+  });
+
+  it('says it with the plural for two or more, after the cancelled line', () => {
+    const three = draftOf({ ledgerId: '4', invoiceIds: [5, 6, 7] });
+    const now = { ...existing, invoices: [edited, bill(6, 4, 'sales', 'active', [line(32)])] };
+    expect(creditNoteNoticeLines(restoreCreditNoteDraft(three, now)!)).toEqual([
+      '1 invoice was taken off: it was cancelled.',
+      '2 invoices were taken off: they were edited after you picked them.',
+    ]);
+  });
+
+  it('a draft saved before the line ids were kept comes back without its bills, never as a full return', () => {
+    const old: Partial<CreditNoteDraft> = { ...kept };
+    delete old.invoiceLines;
+    const restored = restoreCreditNoteDraft(old, withBill(edited))!;
+    expect(restored).toMatchObject({ ledgerId: '4', reason: 'Torn', invoiceIds: [], quantities: {}, editedInvoices: 1 });
+    expect(shownQuantities(restored, [edited])).toEqual({});
+    // A reload has the bill in the address: the draft must still be the one that opens, not the link's full return.
+    expect(isCreditNoteDraft(old) && creditNoteOpenDecision({
+      link: { ledgerId: '4', invoiceId: '5' }, stored: old, formHasInput: true, formIsUntouchedLink: true,
+    })).toBe('restore');
+  });
+
+  it('a kept bill with no line ids of its own is left out, and broken line ids are not a draft', () => {
+    expect(restoreCreditNoteDraft({ ...kept, invoiceLines: {} }, withBill(tenSold))).toMatchObject({ invoiceIds: [], editedInvoices: 1 });
+    expect(isCreditNoteDraft({ ...kept, invoiceLines: { 5: 'x' } })).toBe(false);
+  });
+
+  it('with the customer typed over and nobody picked, the bills go without a false reason', () => {
+    const restored = restoreCreditNoteDraft(draftOf({ ledgerId: '', invoiceIds: [5], reason: 'Torn' }), existing)!;
+    expect(restored.invoiceIds).toEqual([]);
+    expect(creditNoteNoticeLines(restored)).toEqual([]);
+  });
+});
+
 describe('serial lines (acceptance 5)', () => {
   const serialLine = { quantityKey: '5:1', serialLine: true, invoiceId: 5, invoiceItemId: 1 };
-  const restored = restoreCreditNoteDraft(draftOf({ ledgerId: '4', invoiceIds: [5], serialTicks: { '5:1': ['A1', 'A2'] } }), existing)!;
+  const serialExisting = withBill(bill(5, 4, 'sales', 'active', [line(1, { serial_numbers: ['A1', 'A2', 'A3', 'A4'] }), line(2)]));
+  const restored = restoreCreditNoteDraft(draftOf({ ledgerId: '4', invoiceIds: [5], serialTicks: { '5:1': ['A1', 'A2'] } }), serialExisting)!;
 
   it('brings the bill back with nothing ticked and an empty quantity', () => {
     expect(restored.invoiceIds).toEqual([5]);
@@ -198,18 +298,18 @@ describe('serial lines (acceptance 5)', () => {
   it('has the serial line in the notice only when the draft had ticks', () => {
     expect(creditNoteNoticeLines(restored)).toEqual([CREDIT_NOTE_SERIAL_LINE]);
     expect(CREDIT_NOTE_SERIAL_LINE).toBe('Tick the serial numbers again.');
-    const without = restoreCreditNoteDraft(draftOf({ ledgerId: '4', invoiceIds: [5] }), existing)!;
+    const without = restoreCreditNoteDraft(draftOf({ ledgerId: '4', invoiceIds: [5] }), serialExisting)!;
     expect(creditNoteNoticeLines(without)).toEqual([]);
   });
 
   it('puts the cancelled-bill line before the serial line', () => {
-    const both = restoreCreditNoteDraft(draftOf({ ledgerId: '4', invoiceIds: [5, 7], serialTicks: { '5:1': ['A1'] } }), existing)!;
+    const both = restoreCreditNoteDraft(draftOf({ ledgerId: '4', invoiceIds: [5, 7], serialTicks: { '5:1': ['A1'] } }), serialExisting)!;
     expect(creditNoteNoticeLines(both)).toEqual(['1 invoice was taken off: it was cancelled.', CREDIT_NOTE_SERIAL_LINE]);
   });
 
   it('drops the serial line when the bill that had the ticks is gone, or the note became a discount', () => {
-    expect(creditNoteNoticeLines(restoreCreditNoteDraft(draftOf({ ledgerId: '4', invoiceIds: [7], reason: 'x', ticksDropped: true }), existing)!)).toEqual(['1 invoice was taken off: it was cancelled.']);
-    expect(restoreCreditNoteDraft(draftOf({ ledgerId: '4', invoiceIds: [5], noteType: 'discount', ticksDropped: true }), existing)!.hadSerialTicks).toBe(false);
+    expect(creditNoteNoticeLines(restoreCreditNoteDraft(draftOf({ ledgerId: '4', invoiceIds: [7], reason: 'x', ticksDropped: true }), serialExisting)!)).toEqual(['1 invoice was taken off: it was cancelled.']);
+    expect(restoreCreditNoteDraft(draftOf({ ledgerId: '4', invoiceIds: [5], noteType: 'discount', ticksDropped: true }), serialExisting)!.hadSerialTicks).toBe(false);
   });
 });
 
