@@ -9,6 +9,8 @@ import InvoiceDuesPage from './InvoiceDuesPage';
 import CreditNotesPage from './CreditNotesPage';
 import DayBookPage from './DayBookPage';
 import CashBankPage from './CashBankPage';
+import TaxLedgerPage from './TaxLedgerPage';
+import TdsReportPage from './TdsReportPage';
 import CreditNotesList from './credit-notes/CreditNotesList';
 import { FIRST_INVOICE_QUERY_KEY } from '../features/firstInvoiceTour/tourSteps';
 import { activeCompanyId } from '../utils/getStarted';
@@ -75,6 +77,8 @@ type PageCase = {
   gone: string[];
   /** What the filters are, kept when a change fails. */
   filters: string[];
+  /** The page shows its first-bill block before it requests anything, so a failed load never meets first run. */
+  gated?: boolean;
 };
 
 const pages: PageCase[] = [
@@ -126,15 +130,32 @@ const pages: PageCase[] = [
     gone: ['0 entries', '₹0.00', 'No entries found', 'Available balance', 'Opening balance', 'Manage Account', 'Add Entry', 'No bills yet', 'Finish your first bill'],
     filters: ['id="cash-bank-account"', 'id="cash-bank-from"', 'id="cash-bank-to"'],
   },
+  {
+    name: 'Tax ledger',
+    Page: TaxLedgerPage,
+    what: LOAD_FAILED_WHAT.taxLedger,
+    title: '>Tax ledger</h1>',
+    gone: ['0 rows', '₹0.00', 'No tax entries found', 'Period totals', 'GST payable', 'Taxable value', 'GSTR-1 filing', 'Export PDF'],
+    filters: ['id="tax-ledger-from"', 'id="tax-ledger-to"', 'id="tax-ledger-voucher-type"', 'id="tax-ledger-gst-rate"'],
+    gated: true,
+  },
+  {
+    name: 'TDS',
+    Page: TdsReportPage,
+    what: LOAD_FAILED_WHAT.tds,
+    title: '>TDS</h1>',
+    gone: ['0 rows', '₹0.00', 'No TDS recorded', 'TDS receivable', 'Export CSV', 'No bills yet', 'Finish your first bill'],
+    filters: ['id="tds-tax-year"', 'id="tds-quarter"', 'aria-label="TDS report"'],
+  },
 ];
 
 beforeEach(() => {
   status = { status: 'loading', everLoaded: false, reason: null };
 });
 
-describe.each(pages)('$name when the server does not answer (issue 1778)', ({ Page, what, title, gone, filters }) => {
+describe.each(pages)('$name when the server does not answer (issue 1778)', ({ Page, what, title, gone, filters, gated }) => {
   it('case 1, the first load fails: the title and one message with Try again, nothing else', () => {
-    for (const hasInvoice of [true, false, undefined]) {
+    for (const hasInvoice of gated ? [true] : [true, false, undefined]) {
       status = firstLoadFailed();
       const html = render(Page, hasInvoice);
       expect(html).toContain(title);
@@ -160,7 +181,7 @@ describe.each(pages)('$name when the server does not answer (issue 1778)', ({ Pa
     const html = render(Page);
     expect(html).toContain(loadFailedMessage(what));
     expect(html.match(/>Try again<\/button>/g)).toHaveLength(1);
-    for (const text of gone.filter((g) => !['Create ledger', 'New credit note', 'Send reminders to all', 'Export CSV', 'Export PDF', 'Manage Account'].includes(g))) {
+    for (const text of gone.filter((g) => !['Create ledger', 'New credit note', 'Send reminders to all', 'Export CSV', 'Export PDF', 'Manage Account', 'GSTR-1 filing', 'TDS receivable'].includes(g))) {
       expect(html).not.toContain(text);
     }
     for (const filter of filters) expect(html).toContain(filter);
@@ -180,7 +201,7 @@ describe.each(pages)('$name when the server does not answer (issue 1778)', ({ Pa
     expect(html).not.toContain('could not be loaded');
   });
 
-  it('a failed load is not first run: the message wins over the first-bill block', () => {
+  it.skipIf(gated)('a failed load is not first run: the message wins over the first-bill block', () => {
     status = changeFailed();
     const html = render(Page, false);
     expect(html).toContain('could not be loaded');

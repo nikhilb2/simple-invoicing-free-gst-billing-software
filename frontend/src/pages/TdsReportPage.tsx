@@ -7,6 +7,9 @@ import { showFirstBillAboveFilters } from '../utils/firstBillBlock';
 import { getApiErrorMessage } from '../api/client';
 import EmptyState from '../components/EmptyState';
 import LoadingState from '../components/LoadingState';
+import { LoadFailed, LoadFailedPanel } from '../components/LoadFailed';
+import { useLoadStatus } from '../hooks/useLoadStatus';
+import { loadView } from '../utils/loadStatus';
 import ScopeBar from '../components/ScopeBar';
 import StatusToasts from '../components/StatusToasts';
 import Tabs, { TabPanel } from '../components/Tabs';
@@ -74,7 +77,11 @@ export default function TdsReportPage() {
   const [taxYear, setTaxYear] = useState(() => currentTaxYear());
   const [quarter, setQuarter] = useState<number | null>(null);
   const [report, setReport] = useState<TdsReport | null>(null);
-  const [loading, setLoading] = useState(true);
+  const load = useLoadStatus();
+  const { loading, failed, firstLoadFailed, reason } = loadView(load.state);
+  const { start, succeed, fail } = load;
+  // Try again bumps this to repeat the report request (#1778).
+  const [reloadKey, setReloadKey] = useState(0);
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -83,22 +90,23 @@ export default function TdsReportPage() {
     let cancelled = false;
     (async () => {
       try {
-        setLoading(true);
+        start();
         setError('');
         const data = await fetchTdsReport(kind, { taxYear, quarter });
-        if (!cancelled) setReport(data);
+        if (cancelled) return;
+        setReport(data);
+        succeed();
       } catch (err) {
         if (cancelled) return;
         setReport(null);
-        setError(getApiErrorMessage(err, 'Unable to load TDS report'));
-      } finally {
-        if (!cancelled) setLoading(false);
+        // The first load shows only the message, so no toast (#1778).
+        setError(fail(err, 'Unable to load TDS report') ?? '');
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [kind, taxYear, quarter]);
+  }, [kind, taxYear, quarter, reloadKey, start, succeed, fail]);
 
   function selectTab(id: TdsKind) {
     setSearchParams(id === 'receivable' ? {} : { tab: id }, { replace: true });
@@ -147,6 +155,10 @@ export default function TdsReportPage() {
     rowCount: rows.length,
   });
 
+  function retry() {
+    setReloadKey((key) => key + 1);
+  }
+
   return (
     <div className="page-grid">
       <section className="page-hero">
@@ -155,7 +167,7 @@ export default function TdsReportPage() {
           <h1 className="page-title">TDS</h1>
           <p className="section-copy">{COPY[kind]}</p>
         </div>
-        {showFirstBill ? null : (
+        {showFirstBill || failed ? null : (
           <div className="page-hero__aside">
             <div className="status-chip">{plural(rows.length, 'row')}</div>
           </div>
@@ -175,6 +187,11 @@ export default function TdsReportPage() {
         onClearSuccess={() => setSuccess('')}
       />
 
+      {/* The first load failed: the title and the message, nothing to filter or export (#1778). */}
+      {firstLoadFailed ? <LoadFailedPanel page="tds" reason={reason} onRetry={retry} /> : null}
+
+      {firstLoadFailed ? null : (
+      <>
       <Tabs tabs={TABS} value={kind} onChange={selectTab} label="TDS report" />
 
       <ScopeBar
@@ -219,6 +236,7 @@ export default function TdsReportPage() {
 
       <TabPanel id={kind}>
         {loading ? <LoadingState message="Loading TDS report..." /> : null}
+        {failed ? <LoadFailed page="tds" reason={reason} onRetry={retry} /> : null}
         {!loading && report && rows.length === 0 && !showFirstBill ? (
           <EmptyState message="No TDS recorded for this tax year and quarter." />
         ) : null}
@@ -313,6 +331,8 @@ export default function TdsReportPage() {
           </div>
         ) : null}
       </TabPanel>
+      </>
+      )}
     </div>
   );
 }

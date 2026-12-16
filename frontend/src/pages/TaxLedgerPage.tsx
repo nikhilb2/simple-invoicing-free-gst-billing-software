@@ -11,6 +11,9 @@ import { usePaperChoice } from '../hooks/usePaperChoice';
 import ScopeBar from '../components/ScopeBar';
 import DateRangePresets from '../components/DateRangePresets';
 import LoadingState from '../components/LoadingState';
+import { LoadFailed, LoadFailedPanel } from '../components/LoadFailed';
+import { useLoadStatus } from '../hooks/useLoadStatus';
+import { loadView } from '../utils/loadStatus';
 import { useFY } from '../context/FYContext';
 import useDebouncedValue from '../hooks/useDebouncedValue';
 import type {
@@ -30,8 +33,8 @@ function defaultDateRange() {
   return { fromDate: toIsoDate(firstDay), toDate: toIsoDate(today) };
 }
 
-/** `rows` is left out when no row count applies, which shows no chip. */
-function TaxLedgerHero({ rows }: { rows?: number }) {
+/** `rows` is left out when no row count applies, which shows no chip. `bare` is the title alone (the first load failed). */
+function TaxLedgerHero({ rows, bare = false }: { rows?: number; bare?: boolean }) {
   return (
     <section className="page-hero">
       <div>
@@ -41,6 +44,7 @@ function TaxLedgerHero({ rows }: { rows?: number }) {
           Track SGST, CGST &amp; IGST debit and credit across every voucher in the period.
         </p>
       </div>
+      {bare ? null : (
       <div className="page-hero__aside">
         {rows === undefined ? null : <div className="status-chip">{plural(rows, 'row')}</div>}
         {/* Filing used to be the second half of this page. It has its own
@@ -49,6 +53,7 @@ function TaxLedgerHero({ rows }: { rows?: number }) {
           GSTR-1 filing
         </Link>
       </div>
+      )}
     </section>
   );
 }
@@ -77,7 +82,12 @@ function TaxLedgerReport() {
   const [gstRate, setGstRate] = useState('');
   const [taxLedger, setTaxLedger] = useState<TaxLedger | null>(null);
   const [company, setCompany] = useState<CompanyProfile | null>(null);
-  const [loading, setLoading] = useState(true);
+  const load = useLoadStatus();
+  const { loading, failed, firstLoadFailed, reason } = loadView(load.state);
+  const { start, succeed, fail } = load;
+  // Try again bumps these to repeat the ledger and the currency request (#1778).
+  const [reloadKey, setReloadKey] = useState(0);
+  const [companyKey, setCompanyKey] = useState(0);
   const [downloading, setDownloading] = useState<'pdf' | 'csv' | null>(null);
 
   const activeCurrencyCode = company?.currency_code || 'INR';
@@ -123,14 +133,14 @@ function TaxLedgerReport() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [companyKey]);
 
   useEffect(() => {
     let cancelled = false;
 
     (async () => {
       try {
-        setLoading(true);
+        start();
         setError('');
         const response = await api.get<TaxLedger>('/ledgers/tax-ledger/', {
           params: {
@@ -142,19 +152,19 @@ function TaxLedgerReport() {
         });
         if (cancelled) return;
         setTaxLedger(response.data);
+        succeed();
       } catch (err) {
         if (cancelled) return;
         setTaxLedger(null);
-        setError(getApiErrorMessage(err, 'Unable to load tax ledger'));
-      } finally {
-        if (!cancelled) setLoading(false);
+        // The first load shows only the message, so no toast (#1778).
+        setError(fail(err, 'Unable to load tax ledger') ?? '');
       }
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [period.fromDate, period.toDate, voucherType, numericGstRate]);
+  }, [period.fromDate, period.toDate, voucherType, numericGstRate, reloadKey, start, succeed, fail]);
 
   /* Follow the financial year by its dates, not its object, so a refetch of
      the same year changes nothing. Dates picked before the year first arrives
@@ -207,13 +217,19 @@ function TaxLedgerReport() {
     }
   }
 
+  function retry() {
+    setReloadKey((key) => key + 1);
+    // The currency failed along with the ledger: ask for it again too (#1778).
+    if (company === null) setCompanyKey((key) => key + 1);
+  }
+
   // ═══════════════════════════════════════════════════════════════════════
   //  Render
   // ═══════════════════════════════════════════════════════════════════════
 
   return (
     <div className="page-grid">
-      <TaxLedgerHero rows={entries.length} />
+      <TaxLedgerHero rows={failed ? undefined : entries.length} bare={firstLoadFailed} />
 
       <StatusToasts
         error={error}
@@ -222,6 +238,11 @@ function TaxLedgerReport() {
         onClearSuccess={() => setSuccess('')}
       />
 
+      {/* The first load failed: the title and the message, nothing to filter, count or export (#1778). */}
+      {firstLoadFailed ? <LoadFailedPanel page="taxLedger" reason={reason} onRetry={retry} /> : null}
+
+      {firstLoadFailed ? null : (
+      <>
       <TaxLedgerFilters
         period={period}
         setPeriod={setPeriodByUser}
@@ -236,6 +257,7 @@ function TaxLedgerReport() {
         activeCurrencyCode={activeCurrencyCode}
         taxLedger={taxLedger}
         activeFY={activeFY}
+        failed={failed}
       />
 
       <section className="panel stack">
@@ -251,11 +273,12 @@ function TaxLedgerReport() {
         {loading ? (
           <LoadingState message="Loading tax ledger..." />
         ) : null}
-        {!loading && (!taxLedger || taxLedger.entries.length === 0) ? (
+        {failed ? <LoadFailed page="taxLedger" reason={reason} onRetry={retry} /> : null}
+        {!loading && !failed && (!taxLedger || taxLedger.entries.length === 0) ? (
           <div className="empty-state">No tax entries found for this filter.</div>
         ) : null}
 
-        {!loading && entries.length > 0 ? (
+        {!loading && !failed && entries.length > 0 ? (
           <div
             ref={scrollContainerRef}
             className="table-wrap tax-ledger-scroll"
@@ -369,6 +392,8 @@ function TaxLedgerReport() {
           </div>
         ) : null}
       </section>
+      </>
+      )}
     </div>
   );
 }
@@ -391,6 +416,7 @@ function TaxLedgerFilters({
   activeCurrencyCode,
   taxLedger,
   activeFY,
+  failed,
 }: {
   period: { fromDate: string; toDate: string };
   setPeriod: React.Dispatch<React.SetStateAction<{ fromDate: string; toDate: string }>>;
@@ -405,6 +431,8 @@ function TaxLedgerFilters({
   activeCurrencyCode: string;
   taxLedger: TaxLedger | null;
   activeFY: { start_date: string; end_date: string } | null;
+  /** The ledger could not be loaded: no totals, so a zero is never read as the answer (#1778). */
+  failed: boolean;
 }) {
   const totals = taxLedger?.totals;
 
@@ -491,6 +519,7 @@ function TaxLedgerFilters({
         </div>
       </ScopeBar>
 
+      {failed ? null : (
       <article className="panel stack">
         <div className="panel__header">
           <div>
@@ -563,13 +592,16 @@ function TaxLedgerFilters({
           </div>
         </div>
       </article>
+      )}
 
+      {failed ? null : (
       <TaxLiabilityPanel
         liability={taxLedger?.liability ?? null}
         voucherType={voucherType}
         gstRate={gstRate}
         currency={activeCurrencyCode}
       />
+      )}
     </>
   );
 }
