@@ -11954,16 +11954,13 @@ a.ledger-chip:focus-visible {
   margin-bottom: 20px;
 }
 
-.eway-small-bill-notice__text {
-  margin: 0;
-  font-size: 0.9rem;
-}
-
 .eway-small-bill-notice__close {
   width: fit-content;
   min-width: 96px;
   min-height: 44px;
   align-self: flex-start;
+  /* Same edge as .in-app-notice__copy: the ghost border is too faint here. */
+  border-color: rgb(var(--rgb-info) / 0.8);
 }
 
 @media (max-width: 720px) {

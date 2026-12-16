@@ -643,11 +643,11 @@ def test_threshold_warning_at_the_limit_and_one_rupee_above(db_session, invoice,
 
 def test_threshold_warning_uses_the_interstate_limit(db_session, invoice, invoice_items, company, buyer, product_with_hsn):
     company.eway_local_threshold = 10
-    company.eway_interstate_threshold = 75000
+    company.eway_interstate_threshold = 100000
     invoice.igst_amount = Decimal("180.00")
     db_session.flush()
     result = pre_check(invoice, company, buyer, invoice_items, {product_with_hsn.id: product_with_hsn})
-    assert result.threshold_warning.startswith("They are usually for goods worth more than ₹75,000.00.")
+    assert result.threshold_warning.startswith("They are usually for goods worth more than ₹1,00,000.00.")
 
 
 def test_default_thresholds_follow_rule_138():

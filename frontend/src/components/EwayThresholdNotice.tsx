@@ -21,7 +21,7 @@ export default function EwayThresholdNotice({ text, isChallan, onClose }: Props)
   return (
     <div className="marketplace-note marketplace-note--emphasis in-app-notice eway-small-bill-notice" data-testid="eway-small-bill-notice">
       <strong className="in-app-notice__title">{ewayThresholdTitle(isChallan)}</strong>
-      <span className="eway-small-bill-notice__text">{text}</span>
+      <span>{text}</span>
       <button type="button" className="button button--ghost button--small eway-small-bill-notice__close" onClick={onClose}>
         Close
       </button>

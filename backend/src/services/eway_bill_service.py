@@ -14,6 +14,7 @@ from typing import Optional
 
 from sqlalchemy.orm import Session
 
+from src.core.currency import format_inr
 from src.core.eway_bill_codes import (
     AIR_MODE,
     CHALLAN_PURPOSE_SUB_SUPPLY,
@@ -419,11 +420,11 @@ def pre_check(
     # Rule 138(1) applies to a consignment "exceeding" the limit.
     if invoice_value <= threshold_value:
         # The frontend shows the title ("This bill probably doesn’t need an E-Way Bill.");
-        # this is the sentence under it. Amounts keep the ₹ format used before.
+        # this is the sentence under it.
         bill = "challan" if is_challan else "bill"
         threshold_warning = (
-            f"They are usually for goods worth more than ₹{threshold_value:,.2f}. "
-            f"This {bill} is ₹{invoice_value:,.2f}."
+            f"They are usually for goods worth more than {format_inr(threshold_value)}. "
+            f"This {bill} is {format_inr(invoice_value)}."
         )
 
     blocking_missing = {"seller_pincode", "buyer_pincode", "buyer_state_code"}
