@@ -31,8 +31,11 @@ import { fetchOutstandingInvoices, fetchLedgerAddresses, createLedgerAddress, up
 import { dueBadgeLabel, formatInvoiceDateLabel } from '../utils/invoiceDueDate.ts';
 import EmptyState from '../components/EmptyState';
 import LedgerPhoneLinks from '../components/LedgerPhoneLinks';
-import { toIsoDate, toLocalDateTimeInput } from '../utils/dateRanges';
+import { toIsoDate } from '../utils/dateRanges';
 import { defaultPaymentAccountId } from '../utils/cashBank';
+import { defaultPaymentDateInput, firstProblemField, paymentFieldProblems, type PaymentFieldProblems } from '../utils/paymentDate';
+import { PaymentAmountField, PaymentDateField } from '../components/PaymentFields';
+import { revealFieldError } from './catalogue/productFormRules';
 
 function defaultDateRange() {
   const today = new Date();
@@ -46,7 +49,7 @@ function createDefaultPaymentForm(ledgerId: number, accountId: number | null = n
     voucher_type: 'receipt',
     amount: 0,
     account_id: accountId,
-    date: toLocalDateTimeInput(new Date()),
+    date: defaultPaymentDateInput(),
     mode: '',
     reference: '',
     notes: '',
@@ -59,7 +62,7 @@ function createDefaultEditPaymentForm(): PaymentUpdate {
     voucher_type: 'receipt',
     amount: 0,
     account_id: null,
-    date: toLocalDateTimeInput(new Date()),
+    date: defaultPaymentDateInput(),
     mode: '',
     reference: '',
     notes: '',
@@ -159,6 +162,9 @@ export default function LedgerViewPage() {
     setShowPaymentForm(false);
     setEditingPayment(null);
   }, []));
+  // Amount and Date problems found on save, shown under the fields (#1809); a field's clears when it changes.
+  const [payProblems, setPayProblems] = useState<PaymentFieldProblems>({});
+  const [editPayProblems, setEditPayProblems] = useState<PaymentFieldProblems>({});
   const [editPaymentForm, setEditPaymentForm] = useState<PaymentUpdate>(() => createDefaultEditPaymentForm());
   const [editOutstandingInvoices, setEditOutstandingInvoices] = useState<OutstandingInvoice[]>([]);
   const [loadingEditOutstandingInvoices, setLoadingEditOutstandingInvoices] = useState(false);
@@ -546,8 +552,15 @@ export default function LedgerViewPage() {
 
   async function handleSubmitPayment(e: React.FormEvent) {
     e.preventDefault();
-    if (paymentForm.amount <= 0) {
-      setError('Amount must be greater than 0');
+    const problems = paymentFieldProblems({
+      amount: paymentForm.amount,
+      date: paymentForm.date ?? '',
+      voucherType: paymentForm.voucher_type ?? 'receipt',
+    });
+    const firstId = firstProblemField(problems, { amount: 'pay-amount', date: 'pay-date' });
+    if (firstId) {
+      setPayProblems(problems);
+      window.setTimeout(() => revealFieldError(firstId), 0);
       return;
     }
     const allocationError = validateAllocations(paymentForm.invoice_allocations, paymentForm.amount);
@@ -583,6 +596,7 @@ export default function LedgerViewPage() {
     try {
       setError('');
       const res = await api.get<Payment>(`/payments/${paymentId}`);
+      setEditPayProblems({});
       setEditingPayment(res.data);
       setEditPaymentForm({
         voucher_type: res.data.voucher_type,
@@ -621,8 +635,17 @@ export default function LedgerViewPage() {
   async function handleUpdatePayment(e: React.FormEvent) {
     e.preventDefault();
     if (!editingPayment) return;
-    if ((editPaymentForm.amount ?? 0) <= 0) {
-      setError('Amount must be greater than 0');
+    const problems = paymentFieldProblems({
+      amount: editPaymentForm.amount ?? 0,
+      date: editPaymentForm.date ?? '',
+      voucherType: editPaymentForm.voucher_type ?? editingPayment.voucher_type,
+      // The server only checks a date that was changed: an old entry saves with its date as it is.
+      storedDate: editingPayment.date,
+    });
+    const firstId = firstProblemField(problems, { amount: 'edit-pay-amount', date: 'edit-pay-date' });
+    if (firstId) {
+      setEditPayProblems(problems);
+      window.setTimeout(() => revealFieldError(firstId), 0);
       return;
     }
     const editAllocationError = validateAllocations(editPaymentForm.invoice_allocations, editPaymentForm.amount ?? 0);
@@ -725,7 +748,7 @@ export default function LedgerViewPage() {
             <button
               type="button"
               className="button button--primary split-button__main"
-              onClick={() => setShowPaymentForm(true)}
+              onClick={() => { setPayProblems({}); setShowPaymentForm(true); }}
               title="Record receipt or payment"
               aria-label="Record Receipt / Payment"
             >
@@ -1224,7 +1247,7 @@ export default function LedgerViewPage() {
                 <h2 className="nav-panel__title">Record Receipt / Payment</h2>
                 <ModalCloseButton onClick={() => setShowPaymentForm(false)} label="Close payment dialog" />
               </div>
-              <form onSubmit={(e) => void handleSubmitPayment(e)} className="stack">
+              <form onSubmit={(e) => void handleSubmitPayment(e)} className="stack" noValidate>
                 <div className="field">
                   <label htmlFor="pay-type">Type</label>
                   <select
@@ -1237,19 +1260,12 @@ export default function LedgerViewPage() {
                     <option value="payment">Payment (money paid)</option>
                   </select>
                 </div>
-                <div className="field">
-                  <label htmlFor="pay-amount">Amount</label>
-                  <input
-                    id="pay-amount"
-                    className="input"
-                    type="number"
-                    min="0.01"
-                    step="0.01"
-                    value={paymentForm.amount || ''}
-                    onChange={(e) => setPaymentForm((f) => ({ ...f, amount: parseFloat(e.target.value) || 0 }))}
-                    required
-                  />
-                </div>
+                <PaymentAmountField
+                  id="pay-amount"
+                  value={paymentForm.amount ?? 0}
+                  error={payProblems.amount}
+                  onChange={(amount) => { setPaymentForm((f) => ({ ...f, amount })); setPayProblems((p) => ({ ...p, amount: undefined })); }}
+                />
                 <div className="field">
                   <label htmlFor="pay-account">Account</label>
                   <select
@@ -1266,17 +1282,15 @@ export default function LedgerViewPage() {
                     ))}
                   </select>
                 </div>
-                <div className="field">
-                  <label htmlFor="pay-date">Date</label>
-                  <input
-                    id="pay-date"
-                    className="input"
-                    type="datetime-local"
-                    value={paymentForm.date}
-                    onChange={(e) => setPaymentForm((f) => ({ ...f, date: e.target.value }))}
-                  />
+                <PaymentDateField
+                  id="pay-date"
+                  type="datetime-local"
+                  value={paymentForm.date ?? ''}
+                  error={payProblems.date}
+                  onChange={(date) => { setPaymentForm((f) => ({ ...f, date })); setPayProblems((p) => ({ ...p, date: undefined })); }}
+                >
                   <FYDateWarning date={paymentForm.date} outcome="The payment will still be recorded." />
-                </div>
+                </PaymentDateField>
                 <div className="field">
                   <label htmlFor="pay-mode">Mode</label>
                   <select
@@ -1406,7 +1420,7 @@ export default function LedgerViewPage() {
                 <h2 className="nav-panel__title">Edit payment{editingPayment.payment_number ? ` ${editingPayment.payment_number}` : ''}</h2>
                 <ModalCloseButton onClick={() => setEditingPayment(null)} label="Close edit payment" />
               </div>
-              <form onSubmit={(e) => void handleUpdatePayment(e)} className="stack">
+              <form onSubmit={(e) => void handleUpdatePayment(e)} className="stack" noValidate>
                 <div className="field">
                   <label htmlFor="edit-pay-type">Type</label>
                   <select
@@ -1419,19 +1433,12 @@ export default function LedgerViewPage() {
                     <option value="payment">Payment (money paid)</option>
                   </select>
                 </div>
-                <div className="field">
-                  <label htmlFor="edit-pay-amount">Amount</label>
-                  <input
-                    id="edit-pay-amount"
-                    className="input"
-                    type="number"
-                    min="0.01"
-                    step="0.01"
-                    value={editPaymentForm.amount || ''}
-                    onChange={(e) => setEditPaymentForm((f) => ({ ...f, amount: parseFloat(e.target.value) || 0 }))}
-                    required
-                  />
-                </div>
+                <PaymentAmountField
+                  id="edit-pay-amount"
+                  value={editPaymentForm.amount ?? 0}
+                  error={editPayProblems.amount}
+                  onChange={(amount) => { setEditPaymentForm((f) => ({ ...f, amount })); setEditPayProblems((p) => ({ ...p, amount: undefined })); }}
+                />
                 <div className="field">
                   <label htmlFor="edit-pay-account">Account</label>
                   <select
@@ -1448,17 +1455,15 @@ export default function LedgerViewPage() {
                     ))}
                   </select>
                 </div>
-                <div className="field">
-                  <label htmlFor="edit-pay-date">Date</label>
-                  <input
-                    id="edit-pay-date"
-                    className="input"
-                    type="datetime-local"
-                    value={editPaymentForm.date}
-                    onChange={(e) => setEditPaymentForm((f) => ({ ...f, date: e.target.value }))}
-                  />
+                <PaymentDateField
+                  id="edit-pay-date"
+                  type="datetime-local"
+                  value={editPaymentForm.date ?? ''}
+                  error={editPayProblems.date}
+                  onChange={(date) => { setEditPaymentForm((f) => ({ ...f, date })); setEditPayProblems((p) => ({ ...p, date: undefined })); }}
+                >
                   <FYDateWarning date={editPaymentForm.date} outcome="The payment will still be saved." />
-                </div>
+                </PaymentDateField>
                 <div className="field">
                   <label htmlFor="edit-pay-mode">Mode</label>
                   <select

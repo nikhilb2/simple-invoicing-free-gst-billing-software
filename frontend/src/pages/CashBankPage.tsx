@@ -22,6 +22,9 @@ import { paymentChangePermission } from '../utils/authRole';
 import { useFY } from '../context/FYContext';
 import { useEscapeClose } from '../hooks/useEscapeClose';
 import { deepLinkClass, numericParam, useDeepLinkScroll } from '../utils/deepLink';
+import { defaultPaymentDateInput, firstProblemField, paymentFieldProblems, type PaymentFieldProblems } from '../utils/paymentDate';
+import { PaymentAmountField, PaymentDateField } from '../components/PaymentFields';
+import { revealFieldError } from './catalogue/productFormRules';
 
 function defaultDateRange() {
   const today = new Date();
@@ -87,9 +90,11 @@ export default function CashBankPage() {
   const [entryForm, setEntryForm] = useState({
     entryType: 'debit' as 'debit' | 'credit',
     amount: 0,
-    date: toIsoDate(new Date()),
+    date: defaultPaymentDateInput('date'),
     description: '',
   });
+  // Amount and Date problems found on save, shown under the fields (#1809); a field's clears when it changes.
+  const [entryProblems, setEntryProblems] = useState<PaymentFieldProblems>({});
 
   const activeCurrencyCode = company?.currency_code || 'INR';
 
@@ -236,9 +241,10 @@ export default function CashBankPage() {
     setEntryForm({
       entryType: 'debit',
       amount: 0,
-      date: toIsoDate(new Date()),
+      date: defaultPaymentDateInput('date'),
       description: '',
     });
+    setEntryProblems({});
   }
 
   function openCreateEntryModal() {
@@ -271,6 +277,7 @@ export default function CashBankPage() {
       date: payment.date.slice(0, 10),
       description: payment.notes || '',
     });
+    setEntryProblems({});
     setShowEntryModal(true);
   }
 
@@ -282,8 +289,19 @@ export default function CashBankPage() {
       setError('Select an account to add entry');
       return;
     }
-    if (entryForm.amount <= 0) {
-      setError('Amount must be greater than 0');
+    const problems = paymentFieldProblems({
+      amount: entryForm.amount,
+      date: entryForm.date,
+      voucherType: entryForm.entryType === 'debit' ? 'payment' : 'receipt',
+      plainDateWording: true,
+      requireDate: true,
+      // The server only checks a date that was changed: an old entry saves with its date as it is.
+      storedDate: editingEntry?.date,
+    });
+    const firstId = firstProblemField(problems, { amount: 'entry-amount', date: 'entry-date' });
+    if (firstId) {
+      setEntryProblems(problems);
+      window.setTimeout(() => revealFieldError(firstId), 0);
       return;
     }
 
@@ -599,7 +617,7 @@ export default function CashBankPage() {
                 <ModalCloseButton onClick={() => setShowEntryModal(false)} label="Close entry dialog" />
               </div>
 
-              <form onSubmit={(event) => void handleSubmitEntry(event)} className="stack">
+              <form onSubmit={(event) => void handleSubmitEntry(event)} className="stack" noValidate>
                 <div className="field">
                   <label htmlFor="entry-type">Type</label>
                   <select
@@ -616,37 +634,26 @@ export default function CashBankPage() {
                   </select>
                 </div>
 
-                <div className="field">
-                  <label htmlFor="entry-amount">Amount</label>
-                  <input
-                    id="entry-amount"
-                    className="input"
-                    type="number"
-                    min="0.01"
-                    step="0.01"
-                    value={entryForm.amount || ''}
-                    onChange={(event) => setEntryForm((current) => ({
-                      ...current,
-                      amount: parseFloat(event.target.value) || 0,
-                    }))}
-                    required
-                  />
-                </div>
+                <PaymentAmountField
+                  id="entry-amount"
+                  value={entryForm.amount}
+                  error={entryProblems.amount}
+                  onChange={(amount) => {
+                    setEntryForm((current) => ({ ...current, amount }));
+                    setEntryProblems((p) => ({ ...p, amount: undefined }));
+                  }}
+                />
 
-                <div className="field">
-                  <label htmlFor="entry-date">Date</label>
-                  <input
-                    id="entry-date"
-                    className="input"
-                    type="date"
-                    value={entryForm.date}
-                    onChange={(event) => setEntryForm((current) => ({
-                      ...current,
-                      date: event.target.value,
-                    }))}
-                    required
-                  />
-                </div>
+                <PaymentDateField
+                  id="entry-date"
+                  type="date"
+                  value={entryForm.date}
+                  error={entryProblems.date}
+                  onChange={(date) => {
+                    setEntryForm((current) => ({ ...current, date }));
+                    setEntryProblems((p) => ({ ...p, date: undefined }));
+                  }}
+                />
 
                 <div className="field">
                   <label htmlFor="entry-description">Description</label>

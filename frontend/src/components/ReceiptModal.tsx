@@ -15,7 +15,8 @@ import FYDateWarning from './FYDateWarning';
 import PaymentModeAccount from './PaymentModeAccount';
 import { useEscapeClose } from '../hooks/useEscapeClose';
 import { useDialogFocus } from '../hooks/useDialogFocus';
-import { toLocalDateTimeInput } from '../utils/dateRanges';
+import { defaultPaymentDateInput, firstProblemField, paymentFieldProblems, type PaymentFieldProblems } from '../utils/paymentDate';
+import { PaymentDateField } from './PaymentFields';
 import { endOfIndiaTodayInput } from '../utils/invoiceRepeat';
 import { accountForPaymentMode, defaultPaymentAccountId } from '../utils/cashBank';
 import { activeCompanyId } from '../utils/getStarted';
@@ -137,7 +138,7 @@ export default function ReceiptModal({
       voucher_type: 'receipt',
       amount: prefilled,
       account_id: null,
-      date: toLocalDateTimeInput(new Date()),
+      date: defaultPaymentDateInput(),
       mode: isSheet ? readLastPaymentMode(companyId) : '',
       reference: '',
       notes: '',
@@ -150,6 +151,8 @@ export default function ReceiptModal({
   const [amountText, setAmountText] = useState(() => (form.amount > 0 ? String(form.amount) : ''));
   const [amountErrorText, setAmountErrorText] = useState('');
   const [formError, setFormError] = useState('');
+  // The whole form's Amount and Date problems found on save, under the fields (#1809).
+  const [fullProblems, setFullProblems] = useState<PaymentFieldProblems>({});
   const [showDetails, setShowDetails] = useState(false);
   const [showDate, setShowDate] = useState(false);
   const [showOtherBills, setShowOtherBills] = useState(false);
@@ -360,8 +363,11 @@ export default function ReceiptModal({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (form.amount <= 0) {
-      onError('Amount must be greater than 0');
+    const problems = paymentFieldProblems({ amount: form.amount, date: form.date ?? '', voucherType: 'receipt' });
+    const firstId = firstProblemField(problems, { amount: 'rcpt-amount', date: 'rcpt-date' });
+    if (firstId) {
+      setFullProblems(problems);
+      window.setTimeout(() => revealFieldError(firstId), 0);
       return;
     }
     const tdsError = validateTdsAllocations(form.invoice_allocations, outstandingInvoices);
@@ -755,7 +761,7 @@ export default function ReceiptModal({
             </div>
             <ModalCloseButton onClick={onClose} label="Close record receipt" />
           </div>
-          <form onSubmit={(e) => void handleSubmit(e)} className="stack">
+          <form onSubmit={(e) => void handleSubmit(e)} className="stack" noValidate>
             <div className="field">
               <label htmlFor="rcpt-amount">Amount *</label>
               <input
@@ -766,9 +772,16 @@ export default function ReceiptModal({
                 min="0.01"
                 step="0.01"
                 value={form.amount || ''}
-                onChange={(e) => setForm((f) => ({ ...f, amount: parseFloat(e.target.value) || 0 }))}
-                required
+                onChange={(e) => {
+                  setForm((f) => ({ ...f, amount: parseFloat(e.target.value) || 0 }));
+                  setFullProblems((p) => ({ ...p, amount: undefined }));
+                }}
+                aria-invalid={fullProblems.amount ? true : undefined}
+                aria-describedby={fullProblems.amount ? 'rcpt-amount-error' : undefined}
               />
+              {fullProblems.amount ? (
+                <small id="rcpt-amount-error" className="field-error" role="alert">{fullProblems.amount}</small>
+              ) : null}
             </div>
             <div className="field">
               <label htmlFor="rcpt-account">Account</label>
@@ -786,18 +799,18 @@ export default function ReceiptModal({
                 ))}
               </select>
             </div>
-            <div className="field">
-              <label htmlFor="rcpt-date">Date</label>
-              <input
-                id="rcpt-date"
-                className="input"
-                type="datetime-local"
-                max={endOfIndiaTodayInput()}
-                value={form.date}
-                onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))}
-              />
+            <PaymentDateField
+              id="rcpt-date"
+              type="datetime-local"
+              value={form.date ?? ''}
+              error={fullProblems.date}
+              onChange={(date) => {
+                setForm((f) => ({ ...f, date }));
+                setFullProblems((p) => ({ ...p, date: undefined }));
+              }}
+            >
               <FYDateWarning date={form.date} outcome="The receipt will still be recorded." />
-            </div>
+            </PaymentDateField>
             <div className="field">
               <label htmlFor="rcpt-mode">Mode</label>
               <select

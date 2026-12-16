@@ -169,13 +169,21 @@ test.describe('Payments (Receipt / Payment)', () => {
     const modal = page.locator('.modal-overlay');
     await expect(modal).toBeVisible({ timeout: 5_000 });
 
-    // 3. Try to submit with zero amount — HTML5 validation should prevent it
+    // 3. Try to submit with zero amount — our own check refuses it, under the field
     await modal.locator('#pay-amount').fill('0');
     await modal.locator('button:has-text("Save")').click();
-
-    // The form has min="0.01" so the browser validation prevents submission.
-    // Verify modal is still open (form was not submitted).
+    await expect(modal.locator('#pay-amount-error')).toHaveText('Amount must be greater than 0');
+    await expect(modal.locator('#pay-amount')).toHaveAttribute('aria-invalid', 'true');
     await expect(modal).toBeVisible();
+
+    // A date after today is refused under the Date field, with no request (#1809)
+    await modal.locator('#pay-amount').fill('100');
+    await modal.locator('#pay-date').fill('2099-01-01T10:00');
+    await modal.locator('button:has-text("Save")').click();
+    await expect(modal.locator('#pay-date-error')).toContainText('The receipt date can’t be after today.');
+    await expect(modal.locator('#pay-date')).toHaveAttribute('aria-invalid', 'true');
+    await modal.locator('#pay-date').fill('2020-01-01T10:00');
+    await expect(modal.locator('#pay-date-error')).toHaveCount(0);
 
     // 4. Modal should still be open
     await expect(modal).toBeVisible();

@@ -73,6 +73,13 @@ describe('ReceiptModal without a bill', () => {
     expect(textOf(html)).toContain('Save Receipt');
     expect(html).not.toContain('scope-preset--tap');
   });
+
+  test('has no browser pop-ups, and stops the date at today in India (issue 1809)', () => {
+    const html = render({ invoiceId: undefined, invoiceNumber: undefined, amountDue: undefined });
+    expect(html).toMatch(/<form[^>]*novalidate=""/);
+    expect(html).toMatch(/<input[^>]*id="rcpt-date"[^>]*max="\d{4}-\d{2}-\d{2}T23:59"/);
+    expect(html).not.toMatch(/<input[^>]*id="rcpt-amount"[^>]*required/);
+  });
 });
 
 describe('Save waits for the bill (issue 1170)', () => {
