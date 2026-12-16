@@ -72,6 +72,7 @@ import { createQuotation, fetchConversionDraft, fetchQuotationById, updateQuotat
 import { quotationQueryKeys } from '../../features/quotations/queryKeys';
 import { convertDeliveryChallan, fetchChallanConversionDraft } from '../../features/deliveryChallans/api';
 import { deliveryChallanQueryKeys } from '../../features/deliveryChallans/queryKeys';
+import { useComposerOrder } from '../../utils/composerOrder';
 import { activeCompanyId, blocksKeptDraft, hasComposerDocumentParam, isFirstRun, opensQuotationComposer, showBillTypeRow, urlPicksBillType, voucherTypeOptions } from '../../utils/getStarted';
 import { challanQuantityNotes, challanReferenceText, readChallanAlreadyInvoiced } from '../../utils/challanConversion';
 import {
@@ -510,7 +511,7 @@ export default function InvoicesPage() {
      a sheet is open over the composer, and not while a save is running. */
   useEffect(() => registerAction('save_invoice', () => {
     if (document.querySelector('[aria-modal="true"]')) return;
-    const button = composerFormRef.current?.querySelector<HTMLButtonElement>('.composer-submit > .button--primary');
+    const button = composerFormRef.current?.querySelector<HTMLButtonElement>('.composer-submit > .button');
     if (button && !button.disabled) button.click();
   }), [registerAction]);
 
@@ -1336,7 +1337,7 @@ export default function InvoicesPage() {
     if (!first) return;
     const phone = window.matchMedia('(max-width: 767px)').matches;
     /* The strip pushed the button down; bring it back before going to the field. */
-    if (!phone) composerFormRef.current?.querySelector('.composer-submit > .button--primary')?.scrollIntoView({ block: 'nearest' });
+    if (!phone) composerFormRef.current?.querySelector('.composer-submit > .button')?.scrollIntoView({ block: 'nearest' });
     first.scrollIntoView({ block: phone ? 'center' : 'nearest', behavior: 'smooth' });
     const serialLine = first.classList.contains('serial-line');
     if (serialLine) {
@@ -2811,9 +2812,609 @@ export default function InvoicesPage() {
   const isNewSalesInvoice = !isQuote && voucherType === 'sales' && isDefaultEntryTitle;
   /* First bill only (#1706): beside Create invoice, unless a reason it can't
      be created yet is showing in the bar instead. */
-  const showSubmitHint = showComposerSubmitHint({ isNewSalesInvoice, hasInvoice: companyHasInvoice, submitReason });
+  const showSubmitHint = showComposerSubmitHint({ isNewSalesInvoice, hasInvoice: companyHasInvoice, submitReason, hasProduct: Boolean(composerQuery.data) && products.length > 0 });
   const pickerItem = pickerItemId !== null ? items.find((item) => item.id === pickerItemId) ?? null : null;
   const pickerProduct = pickerItem ? findProduct(Number(pickerItem.productId)) : undefined;
+
+  const composerOrderPlain = !urlPicksDocument && !composerLocked && !openedAsQuote;
+  const { order: composerOrder, markTouched: markComposerTouched } = useComposerOrder({ plain: composerOrderPlain, hasInvoice: companyHasInvoice });
+  /* First bill (#1800): Customer, Items, then Bill type and Invoice date. */
+  const firstBillOrder = composerOrder === 'first-bill';
+  /* The header goes with the order, so it does not move under a finger either. Quotations keep theirs. */
+  const firstBillHeader = firstBillOrder && !isQuote;
+  const noItemYet = Boolean(composerQuery.data) && products.length === 0;
+  /* The buttons follow the first-bill facts, not the order: a form someone has touched keeps its order, but not a Create invoice that cannot work yet. */
+  const createInvoiceQuiet = isNewSalesInvoice && isFirstRun(companyHasInvoice) && noItemYet;
+
+  /* Bill type, Invoice date and the rest of the header, each built once. */
+    const billTypeBlock = billTypeRow ? (
+      <BillTypeRow onChange={() => setBillTypeChanged(true)} />
+    ) : (
+      <VoucherTypeSelect
+        openedAsQuote={openedAsQuote}
+        afterChange={billTypeChanged}
+        value={voucherType}
+        disabled={composerLocked}
+        onChange={(value) => changeVoucherType(value as ComposerVoucherType)}
+      >
+        {voucherTypeOptions({
+          openedAsQuote,
+          firstRunChange: billTypeChanged && isFirstRun(companyHasInvoice) && !urlPicksDocument && !composerLocked,
+          allowOffers: !editingInvoiceId && !conversion && !challanConversion,
+        }).map((option) => (
+          <option key={option.value} value={option.value}>{option.label}</option>
+        ))}
+      </VoucherTypeSelect>
+    );
+
+  const customerBlock = (
+      <div className="field">
+        <label htmlFor="invoice-ledger">{counterparty.label}</label>
+        <LedgerCombobox
+          id="invoice-ledger"
+          ledgers={ledgers}
+          value={selectedLedgerId}
+          onChange={(ledgerId, ledger) => (ledger ? pickCustomer(ledger) : setSelectedLedgerId(ledgerId))}
+          required
+          requiredMessage={counterparty.missingMessage}
+          emptyPlaceholder={counterparty.emptyPlaceholder}
+          keepEnabledWhenEmpty
+          onCreateNew={openCustomerSheetFromBox}
+          onOpenChange={setCustomerListOpen}
+          noun={counterparty.noun}
+          emptyHint={counterparty.firstHint}
+          focusOnce={focusCustomer}
+          focusRequest={customerFocus}
+          onTextChange={changeCustomerText}
+          onLeaveUnpicked={(text) => runAfterPress('customer', () => void checkTypedCustomer(text, true))}
+          deferLeave={(fn) => runAfterPress('customer', fn)}
+          onUnpick={unpickCustomer}
+        />
+        {selectedLedger?.gst ? <p className="field-hint composer-show-phone composer-ledger-gstin">GSTIN {selectedLedger.gst}</p> : null}
+        {fieldErrors.errors['invoice-ledger'] && customerIssue ? (
+          <CustomerNotice
+            boxId="invoice-ledger"
+            problem={customerIssue}
+            noun={counterparty.noun}
+            missingMessage={counterparty.missingMessage}
+            onAdd={openCustomerSheetFromBox}
+            onFocusBox={() => setCustomerFocus((current) => ({ id: current.id + 1, open: true }))}
+          />
+        ) : null}
+        {composerQuery.data && ledgers.length === 0 && !customerListOpen ? <FirstCustomerHint /> : null}
+        {placeOfSupplyShown === 'line' ? (
+          <PlaceOfSupplyLine
+            code={placeOfSupply}
+            interstate={composerInterstateSupply}
+            onChange={() => {
+              setPlaceOfSupplyChangeFor(selectedLedgerId);
+              setFocusTargetId('invoice-place-of-supply');
+            }}
+          />
+        ) : null}
+      </div>
+  );
+
+    const placeOfSupplyBlock = placeOfSupplyShown === 'field' ? (
+      <PlaceOfSupplyField
+        id="invoice-place-of-supply"
+        value={placeOfSupply}
+        onChange={(code) => {
+          // A state picked by hand: no lookup still running may replace it, and the hint goes.
+          lastPlaceLookupsRef.current.cancel();
+          placeOfSupplyChoiceRef.current = { ledgerId: selectedLedgerId, code };
+          setLastBillPlace(null);
+          setPlaceOfSupplyChoice({ ledgerId: selectedLedgerId, code });
+          // The field stays while it is in use, even when set back to the default.
+          setPlaceOfSupplyChangeFor(selectedLedgerId);
+        }}
+        warning={placeOfSupplyWarning}
+        hint={showsLastBillHint(lastBillPlace, placeOfSupplyChoice, selectedLedgerId) ? LAST_BILL_PLACE_OF_SUPPLY_HINT : null}
+      />
+    ) : null;
+
+  const dateBlock = (
+      <div className="field">
+        <label htmlFor="invoice-date">{isQuote ? (voucherType === 'proforma' ? 'Proforma date' : 'Quotation date') : 'Invoice date'}</label>
+        <input
+          id="invoice-date"
+          className="input"
+          type="date"
+          value={invoiceDate}
+          onChange={(event) => changeDocumentDate(event.target.value)}
+          required
+        />
+        <FieldError id="invoice-date" errors={fieldErrors.errors} />
+        <FYDateWarning date={invoiceDate} outcome={`The ${documentName} will still be created.`} />
+      </div>
+  );
+
+    const salesPersonBlock = salesPersonShown ? (
+      <div className="field">
+        <label htmlFor="invoice-sales-person">
+          Sales person <span className="field-label__optional">(optional)</span>
+        </label>
+        <select
+          id="invoice-sales-person"
+          className="select"
+          value={salesPersonValue}
+          onChange={(event) => setSalesPersonPick(event.target.value)}
+        >
+          {salesPersonOptions.map((option) => (
+            <option key={option.value || 'none'} value={option.value}>{option.label}</option>
+          ))}
+        </select>
+        {salesPersonsQuery.data && salesPersonOptions.length === 1 ? (
+          <small className="field-hint">
+            {canManageSalesPersons(companyRole ?? userRole) ? (
+              <>{noSalesPersonsHint(companyRole ?? userRole)} <Link className="link-button" to="/settings/sales-persons">Add them in Settings</Link></>
+            ) : noSalesPersonsHint(companyRole ?? userRole)}
+          </small>
+        ) : null}
+      </div>
+    ) : null;
+
+    const validUntilBlock = isQuote ? (
+      <div className="field">
+        <label htmlFor="quotation-valid-until">Valid until</label>
+        <input
+          id="quotation-valid-until"
+          className="input"
+          type="date"
+          value={validUntil}
+          min={invoiceDate || undefined}
+          onChange={(event) => {
+            validUntilEditedRef.current = true;
+            setValidUntil(event.target.value);
+          }}
+        />
+        <p className="muted-text" style={{ marginBottom: 0 }}>Leave blank if it does not expire.</p>
+      </div>
+    ) : null;
+
+    const paymentBlock = voucherType === 'payment' ? (
+      <div className="field-grid" key="payment">
+        <div className="field">
+          <label htmlFor="payment-account">Account</label>
+          <select
+            id="payment-account"
+            className="select"
+            value={selectedPaymentAccountId}
+            onChange={(event) => setSelectedPaymentAccountId(event.target.value)}
+          >
+            <option value="">Unallocated</option>
+            {companyAccounts.map((account) => (
+              <option key={account.id} value={account.id}>
+                {account.display_name} ({account.account_type})
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor="payment-mode">Payment mode</label>
+          <select
+            id="payment-mode"
+            className="select"
+            value={paymentMode}
+            onChange={(event) => setPaymentMode(event.target.value)}
+          >
+            <option value="cash">Cash</option>
+            <option value="cheque">Cheque</option>
+            <option value="upi">UPI</option>
+            <option value="other">Other</option>
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor="payment-reference">Reference #</label>
+          <input
+            id="payment-reference"
+            className="input"
+            type="text"
+            value={paymentReference}
+            onChange={(event) => setPaymentReference(event.target.value)}
+            placeholder="Cheque no. or UPI transaction ID"
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="payment-amount">Amount</label>
+          <input
+            id="payment-amount"
+            className="input"
+            type="number"
+            step="0.01"
+            min="0.01"
+            value={paymentAmount}
+            onChange={(event) => setPaymentAmount(event.target.value)}
+            placeholder="0.00"
+            required
+          />
+          <FieldError id="payment-amount" errors={fieldErrors.errors} />
+        </div>
+      </div>
+    ) : null;
+
+    const linesBlock = voucherType !== 'payment' && voucherType !== 'receipt' ? (
+      <div className="stack composer-lines" key="lines">
+        {/* Only the price-entry mode is said here, and only when it is on (#1214):
+            the checkbox and "Update stock" are under More options, and a new
+            product is made from the picker's "+ Add new item". */}
+        <div className="line-items__header">
+          <p className="eyebrow" style={{ margin: 0 }}>Items</p>
+          {taxInclusive ? (
+            <PricesIncludeGstNote
+              onChange={() => {
+                openMoreOptions();
+                setTaxInclusiveReveal((n) => n + 1);
+              }}
+            />
+          ) : null}
+        </div>
+        {hasTrackedProducts ? (
+          <ScanBar
+            mode={voucherType === 'purchase' ? 'purchase' : 'sales'}
+            onResolve={handleScanResolution}
+            target={
+              scanTargetEntry
+                ? {
+                    lineNumber: scanTargetEntry.index + 1,
+                    productName: findProduct(Number(scanTargetEntry.item.productId))?.name ?? 'this line',
+                  }
+                : null
+            }
+            inputRef={scanInputRef}
+          />
+        ) : null}
+        {items.map((item, index) => {
+          const selectedProduct = products.find((product) => product.id === Number(item.productId));
+          const selectedUnit = selectedProduct?.unit || 'Pieces';
+          const allowDecimalQuantity = Boolean(selectedProduct?.allow_decimal);
+          const tracked = lineNeedsSerials(item, selectedProduct, { isQuote, unserialed: unserialedOnEdit });
+          const quantityValue = tracked ? String(item.serials.length) : item.quantity;
+          const unitPrice = item.unit_price ? Number(item.unit_price) : (selectedProduct?.price || 0);
+          const gstRate = lineGstRateFor(item, selectedProduct);
+          /* An old line whose item's rate changed since it was billed says so (#1390). */
+          const rateChange = billedRateChange(item, selectedProduct);
+          const { lineTotal } = computeLineTotal({
+            unitPrice,
+            quantity: Number(quantityValue || 0),
+            gstRate,
+            taxInclusive,
+            discountType: item.discount_type,
+            discountValue: lineFieldProblem(item, 'discount') ? undefined : Number(item.discount_value),
+            interstateSupply: composerInterstateSupply,
+          });
+          /* Each message follows its own field: right under it on a phone, and
+             in one row under the line's fields, column by column, on wider
+             screens (styles.css, .line-item__error). */
+          const itemBoxId = lineFieldId('product', item.id);
+          /* The item box's text and "Add … as a new item" (#1297): a grey hint once the box
+             is left with a name that isn't saved, the red error after a refused save. */
+          const typedNotice = itemNotice(lineItemProblem(item), Boolean(fieldErrors.errors[itemBoxId]));
+          const lineError = (field: LineField) => {
+            if (field === 'product') {
+              return typedNotice ? (
+                <TypedItemNotice
+                  boxId={itemBoxId}
+                  notice={typedNotice}
+                  onAdd={() => openProductCreateFromLine(item.typedName?.trim() ?? '', item.id, sheetPriceFromLine(item, isSaleLike), true)}
+                  onFocusBox={() => document.getElementById(itemBoxId)?.focus()}
+                />
+              ) : null;
+            }
+            const kind = shownLineProblem(item, field);
+            const whole = field === 'quantity' && kind === 'quantity-whole' ? problemProduct(item) : undefined;
+            if (whole && fieldErrors.errors[lineFieldId(field, item.id)]) {
+              const adminNote = wholeQuantityAdminNote(whole);
+              const saving = allowingItemId === item.id;
+              return (
+                <div
+                  id={`${lineFieldId(field, item.id)}-error`}
+                  className="field-error field-error--block line-item__error line-item__error--quantity line-item__error--rich"
+                  role="alert"
+                >
+                  <span>{fieldProblemMessage('quantity-whole', '', whole)}</span>
+                  {offersAllowDecimals(whole) ? (
+                    <button
+                      type="button"
+                      className="link-button link-button--tap line-item__fix"
+                      disabled={allowingItemId !== null}
+                      onClick={() => void allowDecimalsFor(item)}
+                    >
+                      {saving ? 'Saving…' : 'Allow decimals for this product'}
+                    </button>
+                  ) : null}
+                  {adminNote ? <span className="line-item__fix-note">{adminNote}</span> : null}
+                  {allowFailedItemId === item.id && !saving ? (
+                    <span className="line-item__fix-note">Couldn&apos;t change the product. Try again, or change it in Catalogue.</span>
+                  ) : null}
+                </div>
+              );
+            }
+            if (field === 'quantity' && !kind && decimalsHint?.itemId === item.id && decimalsHint.productId === item.productId && selectedProduct?.allow_decimal) {
+              return (
+                <p className="field-hint line-item__error line-item__error--quantity line-item__error--rich" role="status">
+                  Decimals allowed for {decimalsHint.name}.
+                </p>
+              );
+            }
+            return (
+              <FieldError
+                id={lineFieldId(field, item.id)}
+                errors={fieldErrors.errors}
+                text={kind ? fieldProblemMessage(kind, '', whole, kind === 'discount-line' ? lineAmountText(item) : '', moneyLimitText) : null}
+                className={`line-item__error line-item__error--${field}`}
+              />
+            );
+          };
+          const serialBlocked = serialBlockIds.includes(item.id);
+          /* The Qty message (#1243) runs under Price, so a Price message moves down a row. */
+          const qtyHelpShown = shownLineProblem(item, 'quantity') === 'quantity-whole'
+            || (decimalsHint?.itemId === item.id && decimalsHint.productId === item.productId && Boolean(selectedProduct?.allow_decimal));
+          /* Discount and description wait behind "+ Discount or note" (#1214),
+             and show open on a line that already uses them, or when the
+             last tap left them open (#1219). */
+          const detailsInUse = lineHasDetails(item);
+          const detailsOpen = lineDetailsOpen(item, lineDetails);
+          /* A blank extra line (say, added with Enter) is dropped on save,
+             so its item box is not required (#1219). */
+          const droppedOnSave = lineDroppedOnSave(item, items, (entry) => Boolean(entry.typedName?.trim()));
+          /* On wider screens that message runs under Qty and Price, so theirs move down a row. */
+          const itemHelpShown = typedNotice !== null && typedNotice.problem.kind !== 'product';
+          /* The billed-rate note runs under the item box and across to Amount on wider
+             screens; while Qty or Price has a message under it, it keeps to the item's column. */
+          const rateNoteNarrow = rateChange !== null
+            && (qtyHelpShown || Boolean(shownLineProblem(item, 'quantity')) || Boolean(shownLineProblem(item, 'price')));
+
+          const removeLineButton = (
+            <button
+              type="button"
+              className="button button--danger button--icon"
+              onClick={() => removeItem(item.id)}
+              title={`Remove line item ${index + 1}`}
+              aria-label={`Remove line item ${index + 1}`}
+            >
+              <Trash2 size={15} aria-hidden="true" />
+            </button>
+          );
+
+          /* Only one remove control is visible at any width. On phones it
+             follows the item input in both the layout and tab order; wider
+             screens keep the existing footer control and tab order. */
+          return (
+            <div
+              key={item.id}
+              id={`invoice-line-${item.id}`}
+              className={`line-item composer-line${detailsOpen ? ' composer-line--open' : ''}${qtyHelpShown ? ' composer-line--qty-help' : ''}${itemHelpShown ? ' composer-line--item-help' : ''}${rateNoteNarrow ? ' composer-line--rate-narrow' : ''}`}
+              data-flash={flashItemId === item.id ? 'on' : undefined}
+              onKeyDown={(event) => handleLineKeyDown(event, index)}
+            >
+              <span className="composer-line__number" aria-hidden="true">{index + 1}</span>
+              <div className="field composer-line__product">
+                <label htmlFor={`invoice-product-${item.id}`} className="sr-only">Item {index + 1}</label>
+                {index === 0 && composerQuery.data && products.length === 0 ? (
+                  <FirstItemButton id={`invoice-product-${item.id}`} primary={createInvoiceQuiet} onClick={() => openProductCreateFromLine('', item.id, sheetPriceFromLine(item, isSaleLike))} />
+                ) : (
+                <ProductCombobox
+                  id={`invoice-product-${item.id}`}
+                  products={products}
+                  value={item.productId}
+                  onChange={(_productId, newProduct, how) => pickLineProduct(item.id, newProduct, how === 'typed')}
+                  onQueryChange={(text) => setTypedName(item.id, text)}
+                  onUnpick={(previous) => unpickLine(item.id, previous)}
+                  /* A press on a control below the box ends first, so the hint can't move it away (#1373). */
+                  onLeaveUnpicked={(text) => runAfterPress(item.id, () => void checkTypedName(item.id, text, true))}
+                  /* "Pick one: …" is a 44px button under the box (4px gap); the list opens below it. */
+                  listOffset={typedNotice?.problem.kind === 'item-ambiguous' ? 48 : 0}
+                  onCreateNew={(name) => openProductCreateFromLine(name, item.id, sheetPriceFromLine(item, isSaleLike))}
+                  noun="item"
+                  placeholder="Search or add an item"
+                  required={!droppedOnSave}
+                />
+                )}
+              </div>
+              <div className="line-item__remove-phone">{removeLineButton}</div>
+              {lineError('product')}
+              {rateChange ? (
+                <BilledRateNote boxId={itemBoxId} billed={rateChange.billed} current={rateChange.current} document={isQuote ? (voucherType === 'proforma' ? 'proforma' : 'quotation') : undefined} onUseCurrent={isQuote ? undefined : () => applyCurrentRate(item.id)} />
+              ) : null}
+
+              <div className="field composer-line__qty">
+                <label htmlFor={`invoice-quantity-${item.id}`}>
+                  Qty ({selectedUnit})
+                  {tracked ? <Lock size={11} className="field__lock" aria-hidden="true" /> : null}
+                </label>
+                <input
+                  id={`invoice-quantity-${item.id}`}
+                  className="input"
+                  type="number"
+                  inputMode={allowDecimalQuantity ? 'decimal' : 'numeric'}
+                  enterKeyHint="next"
+                  min={allowDecimalQuantity ? '0.001' : '1'}
+                  step={allowDecimalQuantity ? '0.001' : '1'}
+                  max={allowDecimalQuantity ? '999999999.999' : '999999999'}
+                  value={quantityValue}
+                  disabled={tracked}
+                  title={tracked ? 'Quantity follows the serial numbers' : undefined}
+                  onChange={(event) => updateItem(item.id, 'quantity', event.target.value)}
+                  ref={(input) => input?.setCustomValidity(
+                    lineFieldProblem(item, 'quantity') === 'line-amount-max'
+                      ? fieldProblemMessage('line-amount-max', '', undefined, '', moneyLimitText) ?? ''
+                      : '',
+                  )}
+                  required
+                />
+              </div>
+              {lineError('quantity')}
+
+              <div className="field composer-line__price">
+                <label htmlFor={`invoice-price-${item.id}`}>{priceColumnLabel(taxInclusive)}</label>
+                <input
+                  id={`invoice-price-${item.id}`}
+                  className="input"
+                  type="number"
+                  inputMode="decimal"
+                  enterKeyHint="next"
+                  step="0.01"
+                  min="0"
+                  value={item.unit_price}
+                  onChange={(event) => updateItem(item.id, 'unit_price', event.target.value)}
+                  placeholder={selectedProduct ? String(selectedProduct.price) : '0.00'}
+                  /* A blank price saves at the catalogue price, and at ₹0 when that is 0. */
+                  ref={(input) => input?.setCustomValidity(lineFieldProblem(item, 'price') === 'price-missing' ? 'Enter a price' : '')}
+                />
+              </div>
+              {lineError('price')}
+
+              {tracked ? (
+                <div className="field field--full serial-line" data-blocked={serialBlocked && item.serials.length === 0 ? 'true' : undefined}>
+                  <SerialChips
+                    value={item.serials}
+                    onChange={(next) => setLineSerials(item.id, next)}
+                    productId={Number(item.productId) || null}
+                    mode={voucherType === 'purchase' ? 'purchase' : 'sales'}
+                    idPrefix={`invoice-line-${item.id}`}
+                    onPickFromStock={voucherType === 'sales' ? () => setPickerItemId(item.id) : undefined}
+                  />
+                  {item.serials.length === 0 ? (
+                    <div
+                      className={serialBlocked ? 'form-error stock-shortage' : 'field-warning field-warning--action'}
+                      role={serialBlocked ? 'alert' : 'status'}
+                    >
+                      {voucherType === 'purchase' ? (
+                        <span>This product is serial tracked — scan or add at least one serial before saving.</span>
+                      ) : (
+                        <>
+                          <span>Add a serial number to bill this product. Not in stock yet? Add the serials to stock first.</span>
+                          <button
+                            type="button"
+                            className="button button--ghost button--small serial-line__stock-action"
+                            onClick={() => openStockUpdateModal({ productId: Number(item.productId), quantity: 1 })}
+                          >
+                            <Boxes size={15} aria-hidden="true" />
+                            Add serials to stock
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
+              <div className="line-item__footer">
+                <LineDetailsToggle
+                  lineNumber={index + 1}
+                  open={detailsOpen}
+                  inUse={detailsInUse}
+                  controls={`item-disc-value-${item.id}`}
+                  onToggle={() => setLineDetailsOpen(item.id, !detailsOpen)}
+                />
+                {/* The rate only: CGST + SGST or IGST is said on the place-of-supply
+                    line and in the totals (#1214). "GST 5%" over the amount on a
+                    phone, a GST and an Amount column wider (#1219). */}
+                <div className="line-item__price">
+                  {selectedProduct ? (
+                    <span className="line-item__gst">{lineGstLabel(gstRate)}</span>
+                  ) : null}
+                  <span className="line-item__amount">
+                    <span className="line-item__label">Amount</span> <strong>{formatCurrency(lineTotal, activeCurrencyCode)}</strong>
+                  </span>
+                </div>
+                {removeLineButton}
+              </div>
+
+              {detailsOpen ? (
+                <>
+                  <div className="field line-item__discount">
+                    <label htmlFor={`item-disc-value-${item.id}`}>Discount</label>
+                    <div className="line-item__discount-modes">
+                      <input
+                        id={`item-disc-pct-${item.id}`}
+                        type="radio"
+                        name={`item-disc-type-${item.id}`}
+                        value="percentage"
+                        checked={item.discount_type === 'percentage'}
+                        onChange={() => updateItem(item.id, 'discount_type', 'percentage')}
+                      />
+                      <label htmlFor={`item-disc-pct-${item.id}`}>%</label>
+                      <input
+                        id={`item-disc-net-${item.id}`}
+                        type="radio"
+                        name={`item-disc-type-${item.id}`}
+                        value="net"
+                        checked={item.discount_type === 'net'}
+                        onChange={() => updateItem(item.id, 'discount_type', 'net')}
+                      />
+                      <label htmlFor={`item-disc-net-${item.id}`}>Flat</label>
+                    </div>
+                    <input
+                      id={`item-disc-value-${item.id}`}
+                      className="input"
+                      type="number"
+                      inputMode="decimal"
+                      enterKeyHint="next"
+                      step="0.01"
+                      min="0"
+                      max={item.discount_type === 'percentage' ? '100' : undefined}
+                      value={item.discount_value}
+                      onChange={(event) => {
+                        keepLineDetailsOpen(item.id);
+                        updateItem(item.id, 'discount_value', event.target.value);
+                      }}
+                      placeholder="0"
+                      /* A flat amount over the line is refused on save, like a missing price. */
+                      ref={(input) => input?.setCustomValidity(lineFieldProblem(item, 'discount') === 'discount-line' ? `Discount can't be more than the line amount (${lineAmountText(item)})` : '')}
+                    />
+                  </div>
+                  {lineError('discount')}
+                  <div className="field field--full composer-line__description">
+                    <label htmlFor={`invoice-description-${item.id}`}>Description (optional)</label>
+                    {/* One row, resizable: an optional note used to open at two rows and
+                        take up more of the line item than the fields that price it. */}
+                    <textarea
+                      id={`invoice-description-${item.id}`}
+                      className="input"
+                      rows={1}
+                      value={item.description}
+                      onChange={(event) => {
+                        keepLineDetailsOpen(item.id);
+                        updateItem(item.id, 'description', event.target.value);
+                      }}
+                      placeholder={tracked ? 'Condition, box number, or item notes' : 'Serial number, batch code, or item notes'}
+                    />
+                  </div>
+                </>
+              ) : null}
+            </div>
+          );
+        })}
+        {/* Right under the last line (#1214), not below the totals. */}
+        <button
+          type="button"
+          className="button button--ghost composer-add-line"
+          onClick={addItem}
+          disabled={products.length === 0}
+          title="Add line item"
+          aria-label="Add line item"
+        >
+          <Plus size={14} aria-hidden="true" />
+          Add line item
+        </button>
+      </div>
+    ) : null;
+
+  const topBlocks = firstBillOrder
+    ? [
+      <div key="header" className="field-grid">{customerBlock}{placeOfSupplyBlock}</div>,
+      linesBlock,
+      <div key="bill-type" className="field-grid composer-bill-type">{billTypeBlock}{dateBlock}{salesPersonBlock}{validUntilBlock}</div>,
+      paymentBlock,
+    ]
+    : [
+      <div key="bill-type" className="field-grid composer-bill-type">{billTypeBlock}</div>,
+      <div key="header" className={`field-grid${salesPersonShown ? ' composer-header--sales-person' : ''}`}>{customerBlock}{placeOfSupplyBlock}{dateBlock}{salesPersonBlock}{validUntilBlock}</div>,
+      paymentBlock,
+      linesBlock,
+    ];
 
   return (
     <div className="page-grid invoice-composer-page">
@@ -2821,16 +3422,21 @@ export default function InvoicesPage() {
         <div>
           <p className="eyebrow composer-hide-phone">{isQuote ? 'Quotations' : 'Invoices'}</p>
           <h1 className="page-title">{isQuote ? (voucherType === 'proforma' ? 'Proforma composer' : 'Quotation composer') : 'Invoice composer'}</h1>
-          <p className="section-copy composer-hide-phone">
-            {isQuote
-              ? 'An offer, not a tax invoice. Saving this moves no stock and reaches no report.'
-              : 'Pick who you are billing, add the items they bought, and save. Prices and tax come from your product list.'}
-          </p>
-          <Link className="button button--ghost composer-saved-link" to={savedDocumentsRoute(isQuote)}>
-            {savedDocumentsLabel(isQuote)}
-          </Link>
+          {/* First bill (#1800): the line under the card says what to do, and nothing is saved yet to open. */}
+          {firstBillHeader ? null : (
+            <p className="section-copy composer-hide-phone">
+              {isQuote
+                ? 'An offer, not a tax invoice. Saving this moves no stock and reaches no report.'
+                : 'Pick who you are billing, add the items they bought, and save. Prices and tax come from your product list.'}
+            </p>
+          )}
+          {firstBillHeader ? null : (
+            <Link className="button button--ghost composer-saved-link" to={savedDocumentsRoute(isQuote)}>
+              {savedDocumentsLabel(isQuote)}
+            </Link>
+          )}
         </div>
-        <ComposerInvoiceCount voucherType={voucherType} total={invoiceTotal} />
+        {firstBillHeader ? null : <ComposerInvoiceCount voucherType={voucherType} total={invoiceTotal} />}
       </section>
 
       {/* Bills due to repeat (#1225): one line to the card in Invoice Feed. Not while
@@ -2914,6 +3520,7 @@ export default function InvoicesPage() {
             isNewSalesInvoice={isNewSalesInvoice}
             ledgerChosen={Boolean(selectedLedgerId)}
             productChosen={Boolean(items[0]?.productId)}
+            showFirstItemHint={noItemYet}
           />
 
           {alreadyConverted ? (
@@ -3018,582 +3625,10 @@ export default function InvoicesPage() {
             </p>
           ) : null}
 
-          <form key={freshStart} ref={composerFormRef} className="stack" noValidate onSubmit={handleSubmitInvoice} onInvalidCapture={fieldErrors.onInvalidCapture}>
-            {/* The bill type has a row of its own (#1214), so Customer and the date share the next one. */}
-            <div className="field-grid composer-bill-type">
-              {billTypeRow ? (
-                <BillTypeRow onChange={() => setBillTypeChanged(true)} />
-              ) : (
-                <VoucherTypeSelect
-                  openedAsQuote={openedAsQuote}
-                  afterChange={billTypeChanged}
-                  value={voucherType}
-                  disabled={composerLocked}
-                  onChange={(value) => changeVoucherType(value as ComposerVoucherType)}
-                >
-                  {voucherTypeOptions({
-                    openedAsQuote,
-                    firstRunChange: billTypeChanged && isFirstRun(companyHasInvoice) && !urlPicksDocument && !composerLocked,
-                    allowOffers: !editingInvoiceId && !conversion && !challanConversion,
-                  }).map((option) => (
-                    <option key={option.value} value={option.value}>{option.label}</option>
-                  ))}
-                </VoucherTypeSelect>
-              )}
-            </div>
-
-            <div className={`field-grid${salesPersonShown ? ' composer-header--sales-person' : ''}`}>
-              <div className="field">
-                <label htmlFor="invoice-ledger">{counterparty.label}</label>
-                <LedgerCombobox
-                  id="invoice-ledger"
-                  ledgers={ledgers}
-                  value={selectedLedgerId}
-                  onChange={(ledgerId, ledger) => (ledger ? pickCustomer(ledger) : setSelectedLedgerId(ledgerId))}
-                  required
-                  requiredMessage={counterparty.missingMessage}
-                  emptyPlaceholder={counterparty.emptyPlaceholder}
-                  keepEnabledWhenEmpty
-                  onCreateNew={openCustomerSheetFromBox}
-                  onOpenChange={setCustomerListOpen}
-                  noun={counterparty.noun}
-                  emptyHint={counterparty.firstHint}
-                  focusOnce={focusCustomer}
-                  focusRequest={customerFocus}
-                  onTextChange={changeCustomerText}
-                  onLeaveUnpicked={(text) => runAfterPress('customer', () => void checkTypedCustomer(text, true))}
-                  deferLeave={(fn) => runAfterPress('customer', fn)}
-                  onUnpick={unpickCustomer}
-                />
-                {selectedLedger?.gst ? <p className="field-hint composer-show-phone composer-ledger-gstin">GSTIN {selectedLedger.gst}</p> : null}
-                {fieldErrors.errors['invoice-ledger'] && customerIssue ? (
-                  <CustomerNotice
-                    boxId="invoice-ledger"
-                    problem={customerIssue}
-                    noun={counterparty.noun}
-                    missingMessage={counterparty.missingMessage}
-                    onAdd={openCustomerSheetFromBox}
-                    onFocusBox={() => setCustomerFocus((current) => ({ id: current.id + 1, open: true }))}
-                  />
-                ) : null}
-                {composerQuery.data && ledgers.length === 0 && !customerListOpen ? <FirstCustomerHint /> : null}
-                {placeOfSupplyShown === 'line' ? (
-                  <PlaceOfSupplyLine
-                    code={placeOfSupply}
-                    interstate={composerInterstateSupply}
-                    onChange={() => {
-                      setPlaceOfSupplyChangeFor(selectedLedgerId);
-                      setFocusTargetId('invoice-place-of-supply');
-                    }}
-                  />
-                ) : null}
-              </div>
-
-              {placeOfSupplyShown === 'field' ? (
-                <PlaceOfSupplyField
-                  id="invoice-place-of-supply"
-                  value={placeOfSupply}
-                  onChange={(code) => {
-                    // A state picked by hand: no lookup still running may replace it, and the hint goes.
-                    lastPlaceLookupsRef.current.cancel();
-                    placeOfSupplyChoiceRef.current = { ledgerId: selectedLedgerId, code };
-                    setLastBillPlace(null);
-                    setPlaceOfSupplyChoice({ ledgerId: selectedLedgerId, code });
-                    // The field stays while it is in use, even when set back to the default.
-                    setPlaceOfSupplyChangeFor(selectedLedgerId);
-                  }}
-                  warning={placeOfSupplyWarning}
-                  hint={showsLastBillHint(lastBillPlace, placeOfSupplyChoice, selectedLedgerId) ? LAST_BILL_PLACE_OF_SUPPLY_HINT : null}
-                />
-              ) : null}
-
-              <div className="field">
-                <label htmlFor="invoice-date">{isQuote ? (voucherType === 'proforma' ? 'Proforma date' : 'Quotation date') : 'Invoice date'}</label>
-                <input
-                  id="invoice-date"
-                  className="input"
-                  type="date"
-                  value={invoiceDate}
-                  onChange={(event) => changeDocumentDate(event.target.value)}
-                  required
-                />
-                <FieldError id="invoice-date" errors={fieldErrors.errors} />
-                <FYDateWarning date={invoiceDate} outcome={`The ${documentName} will still be created.`} />
-              </div>
-
-              {salesPersonShown ? (
-                <div className="field">
-                  <label htmlFor="invoice-sales-person">
-                    Sales person <span className="field-label__optional">(optional)</span>
-                  </label>
-                  <select
-                    id="invoice-sales-person"
-                    className="select"
-                    value={salesPersonValue}
-                    onChange={(event) => setSalesPersonPick(event.target.value)}
-                  >
-                    {salesPersonOptions.map((option) => (
-                      <option key={option.value || 'none'} value={option.value}>{option.label}</option>
-                    ))}
-                  </select>
-                  {salesPersonsQuery.data && salesPersonOptions.length === 1 ? (
-                    <small className="field-hint">
-                      {canManageSalesPersons(companyRole ?? userRole) ? (
-                        <>{noSalesPersonsHint(companyRole ?? userRole)} <Link className="link-button" to="/settings/sales-persons">Add them in Settings</Link></>
-                      ) : noSalesPersonsHint(companyRole ?? userRole)}
-                    </small>
-                  ) : null}
-                </div>
-              ) : null}
-
-              {isQuote ? (
-                <div className="field">
-                  <label htmlFor="quotation-valid-until">Valid until</label>
-                  <input
-                    id="quotation-valid-until"
-                    className="input"
-                    type="date"
-                    value={validUntil}
-                    min={invoiceDate || undefined}
-                    onChange={(event) => {
-                      validUntilEditedRef.current = true;
-                      setValidUntil(event.target.value);
-                    }}
-                  />
-                  <p className="muted-text" style={{ marginBottom: 0 }}>Leave blank if it does not expire.</p>
-                </div>
-              ) : null}
-            </div>
-
-            {voucherType === 'payment' ? (
-              <div className="field-grid">
-                <div className="field">
-                  <label htmlFor="payment-account">Account</label>
-                  <select
-                    id="payment-account"
-                    className="select"
-                    value={selectedPaymentAccountId}
-                    onChange={(event) => setSelectedPaymentAccountId(event.target.value)}
-                  >
-                    <option value="">Unallocated</option>
-                    {companyAccounts.map((account) => (
-                      <option key={account.id} value={account.id}>
-                        {account.display_name} ({account.account_type})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="field">
-                  <label htmlFor="payment-mode">Payment mode</label>
-                  <select
-                    id="payment-mode"
-                    className="select"
-                    value={paymentMode}
-                    onChange={(event) => setPaymentMode(event.target.value)}
-                  >
-                    <option value="cash">Cash</option>
-                    <option value="cheque">Cheque</option>
-                    <option value="upi">UPI</option>
-                    <option value="other">Other</option>
-                  </select>
-                </div>
-                <div className="field">
-                  <label htmlFor="payment-reference">Reference #</label>
-                  <input
-                    id="payment-reference"
-                    className="input"
-                    type="text"
-                    value={paymentReference}
-                    onChange={(event) => setPaymentReference(event.target.value)}
-                    placeholder="Cheque no. or UPI transaction ID"
-                  />
-                </div>
-                <div className="field">
-                  <label htmlFor="payment-amount">Amount</label>
-                  <input
-                    id="payment-amount"
-                    className="input"
-                    type="number"
-                    step="0.01"
-                    min="0.01"
-                    value={paymentAmount}
-                    onChange={(event) => setPaymentAmount(event.target.value)}
-                    placeholder="0.00"
-                    required
-                  />
-                  <FieldError id="payment-amount" errors={fieldErrors.errors} />
-                </div>
-              </div>
-            ) : null}
-
-            {voucherType !== 'payment' && voucherType !== 'receipt' ? (
-              <div className="stack composer-lines">
-                {/* Only the price-entry mode is said here, and only when it is on (#1214):
-                    the checkbox and "Update stock" are under More options, and a new
-                    product is made from the picker's "+ Add new item". */}
-                <div className="line-items__header">
-                  <p className="eyebrow" style={{ margin: 0 }}>Items</p>
-                  {taxInclusive ? (
-                    <PricesIncludeGstNote
-                      onChange={() => {
-                        openMoreOptions();
-                        setTaxInclusiveReveal((n) => n + 1);
-                      }}
-                    />
-                  ) : null}
-                </div>
-                {hasTrackedProducts ? (
-                  <ScanBar
-                    mode={voucherType === 'purchase' ? 'purchase' : 'sales'}
-                    onResolve={handleScanResolution}
-                    target={
-                      scanTargetEntry
-                        ? {
-                            lineNumber: scanTargetEntry.index + 1,
-                            productName: findProduct(Number(scanTargetEntry.item.productId))?.name ?? 'this line',
-                          }
-                        : null
-                    }
-                    inputRef={scanInputRef}
-                  />
-                ) : null}
-                {items.map((item, index) => {
-                  const selectedProduct = products.find((product) => product.id === Number(item.productId));
-                  const selectedUnit = selectedProduct?.unit || 'Pieces';
-                  const allowDecimalQuantity = Boolean(selectedProduct?.allow_decimal);
-                  const tracked = lineNeedsSerials(item, selectedProduct, { isQuote, unserialed: unserialedOnEdit });
-                  const quantityValue = tracked ? String(item.serials.length) : item.quantity;
-                  const unitPrice = item.unit_price ? Number(item.unit_price) : (selectedProduct?.price || 0);
-                  const gstRate = lineGstRateFor(item, selectedProduct);
-                  /* An old line whose item's rate changed since it was billed says so (#1390). */
-                  const rateChange = billedRateChange(item, selectedProduct);
-                  const { lineTotal } = computeLineTotal({
-                    unitPrice,
-                    quantity: Number(quantityValue || 0),
-                    gstRate,
-                    taxInclusive,
-                    discountType: item.discount_type,
-                    discountValue: lineFieldProblem(item, 'discount') ? undefined : Number(item.discount_value),
-                    interstateSupply: composerInterstateSupply,
-                  });
-                  /* Each message follows its own field: right under it on a phone, and
-                     in one row under the line's fields, column by column, on wider
-                     screens (styles.css, .line-item__error). */
-                  const itemBoxId = lineFieldId('product', item.id);
-                  /* The item box's text and "Add … as a new item" (#1297): a grey hint once the box
-                     is left with a name that isn't saved, the red error after a refused save. */
-                  const typedNotice = itemNotice(lineItemProblem(item), Boolean(fieldErrors.errors[itemBoxId]));
-                  const lineError = (field: LineField) => {
-                    if (field === 'product') {
-                      return typedNotice ? (
-                        <TypedItemNotice
-                          boxId={itemBoxId}
-                          notice={typedNotice}
-                          onAdd={() => openProductCreateFromLine(item.typedName?.trim() ?? '', item.id, sheetPriceFromLine(item, isSaleLike), true)}
-                          onFocusBox={() => document.getElementById(itemBoxId)?.focus()}
-                        />
-                      ) : null;
-                    }
-                    const kind = shownLineProblem(item, field);
-                    const whole = field === 'quantity' && kind === 'quantity-whole' ? problemProduct(item) : undefined;
-                    if (whole && fieldErrors.errors[lineFieldId(field, item.id)]) {
-                      const adminNote = wholeQuantityAdminNote(whole);
-                      const saving = allowingItemId === item.id;
-                      return (
-                        <div
-                          id={`${lineFieldId(field, item.id)}-error`}
-                          className="field-error field-error--block line-item__error line-item__error--quantity line-item__error--rich"
-                          role="alert"
-                        >
-                          <span>{fieldProblemMessage('quantity-whole', '', whole)}</span>
-                          {offersAllowDecimals(whole) ? (
-                            <button
-                              type="button"
-                              className="link-button link-button--tap line-item__fix"
-                              disabled={allowingItemId !== null}
-                              onClick={() => void allowDecimalsFor(item)}
-                            >
-                              {saving ? 'Saving…' : 'Allow decimals for this product'}
-                            </button>
-                          ) : null}
-                          {adminNote ? <span className="line-item__fix-note">{adminNote}</span> : null}
-                          {allowFailedItemId === item.id && !saving ? (
-                            <span className="line-item__fix-note">Couldn&apos;t change the product. Try again, or change it in Catalogue.</span>
-                          ) : null}
-                        </div>
-                      );
-                    }
-                    if (field === 'quantity' && !kind && decimalsHint?.itemId === item.id && decimalsHint.productId === item.productId && selectedProduct?.allow_decimal) {
-                      return (
-                        <p className="field-hint line-item__error line-item__error--quantity line-item__error--rich" role="status">
-                          Decimals allowed for {decimalsHint.name}.
-                        </p>
-                      );
-                    }
-                    return (
-                      <FieldError
-                        id={lineFieldId(field, item.id)}
-                        errors={fieldErrors.errors}
-                        text={kind ? fieldProblemMessage(kind, '', whole, kind === 'discount-line' ? lineAmountText(item) : '', moneyLimitText) : null}
-                        className={`line-item__error line-item__error--${field}`}
-                      />
-                    );
-                  };
-                  const serialBlocked = serialBlockIds.includes(item.id);
-                  /* The Qty message (#1243) runs under Price, so a Price message moves down a row. */
-                  const qtyHelpShown = shownLineProblem(item, 'quantity') === 'quantity-whole'
-                    || (decimalsHint?.itemId === item.id && decimalsHint.productId === item.productId && Boolean(selectedProduct?.allow_decimal));
-                  /* Discount and description wait behind "+ Discount or note" (#1214),
-                     and show open on a line that already uses them, or when the
-                     last tap left them open (#1219). */
-                  const detailsInUse = lineHasDetails(item);
-                  const detailsOpen = lineDetailsOpen(item, lineDetails);
-                  /* A blank extra line (say, added with Enter) is dropped on save,
-                     so its item box is not required (#1219). */
-                  const droppedOnSave = lineDroppedOnSave(item, items, (entry) => Boolean(entry.typedName?.trim()));
-                  /* On wider screens that message runs under Qty and Price, so theirs move down a row. */
-                  const itemHelpShown = typedNotice !== null && typedNotice.problem.kind !== 'product';
-                  /* The billed-rate note runs under the item box and across to Amount on wider
-                     screens; while Qty or Price has a message under it, it keeps to the item's column. */
-                  const rateNoteNarrow = rateChange !== null
-                    && (qtyHelpShown || Boolean(shownLineProblem(item, 'quantity')) || Boolean(shownLineProblem(item, 'price')));
-
-                  const removeLineButton = (
-                    <button
-                      type="button"
-                      className="button button--danger button--icon"
-                      onClick={() => removeItem(item.id)}
-                      title={`Remove line item ${index + 1}`}
-                      aria-label={`Remove line item ${index + 1}`}
-                    >
-                      <Trash2 size={15} aria-hidden="true" />
-                    </button>
-                  );
-
-                  /* Only one remove control is visible at any width. On phones it
-                     follows the item input in both the layout and tab order; wider
-                     screens keep the existing footer control and tab order. */
-                  return (
-                    <div
-                      key={item.id}
-                      id={`invoice-line-${item.id}`}
-                      className={`line-item composer-line${detailsOpen ? ' composer-line--open' : ''}${qtyHelpShown ? ' composer-line--qty-help' : ''}${itemHelpShown ? ' composer-line--item-help' : ''}${rateNoteNarrow ? ' composer-line--rate-narrow' : ''}`}
-                      data-flash={flashItemId === item.id ? 'on' : undefined}
-                      onKeyDown={(event) => handleLineKeyDown(event, index)}
-                    >
-                      <span className="composer-line__number" aria-hidden="true">{index + 1}</span>
-                      <div className="field composer-line__product">
-                        <label htmlFor={`invoice-product-${item.id}`} className="sr-only">Item {index + 1}</label>
-                        {index === 0 && composerQuery.data && products.length === 0 ? (
-                          <FirstItemButton id={`invoice-product-${item.id}`} onClick={() => openProductCreateFromLine('', item.id, sheetPriceFromLine(item, isSaleLike))} />
-                        ) : (
-                        <ProductCombobox
-                          id={`invoice-product-${item.id}`}
-                          products={products}
-                          value={item.productId}
-                          onChange={(_productId, newProduct, how) => pickLineProduct(item.id, newProduct, how === 'typed')}
-                          onQueryChange={(text) => setTypedName(item.id, text)}
-                          onUnpick={(previous) => unpickLine(item.id, previous)}
-                          /* A press on a control below the box ends first, so the hint can't move it away (#1373). */
-                          onLeaveUnpicked={(text) => runAfterPress(item.id, () => void checkTypedName(item.id, text, true))}
-                          /* "Pick one: …" is a 44px button under the box (4px gap); the list opens below it. */
-                          listOffset={typedNotice?.problem.kind === 'item-ambiguous' ? 48 : 0}
-                          onCreateNew={(name) => openProductCreateFromLine(name, item.id, sheetPriceFromLine(item, isSaleLike))}
-                          noun="item"
-                          placeholder="Search or add an item"
-                          required={!droppedOnSave}
-                        />
-                        )}
-                      </div>
-                      <div className="line-item__remove-phone">{removeLineButton}</div>
-                      {lineError('product')}
-                      {rateChange ? (
-                        <BilledRateNote boxId={itemBoxId} billed={rateChange.billed} current={rateChange.current} document={isQuote ? (voucherType === 'proforma' ? 'proforma' : 'quotation') : undefined} onUseCurrent={isQuote ? undefined : () => applyCurrentRate(item.id)} />
-                      ) : null}
-
-                      <div className="field composer-line__qty">
-                        <label htmlFor={`invoice-quantity-${item.id}`}>
-                          Qty ({selectedUnit})
-                          {tracked ? <Lock size={11} className="field__lock" aria-hidden="true" /> : null}
-                        </label>
-                        <input
-                          id={`invoice-quantity-${item.id}`}
-                          className="input"
-                          type="number"
-                          inputMode={allowDecimalQuantity ? 'decimal' : 'numeric'}
-                          enterKeyHint="next"
-                          min={allowDecimalQuantity ? '0.001' : '1'}
-                          step={allowDecimalQuantity ? '0.001' : '1'}
-                          max={allowDecimalQuantity ? '999999999.999' : '999999999'}
-                          value={quantityValue}
-                          disabled={tracked}
-                          title={tracked ? 'Quantity follows the serial numbers' : undefined}
-                          onChange={(event) => updateItem(item.id, 'quantity', event.target.value)}
-                          ref={(input) => input?.setCustomValidity(
-                            lineFieldProblem(item, 'quantity') === 'line-amount-max'
-                              ? fieldProblemMessage('line-amount-max', '', undefined, '', moneyLimitText) ?? ''
-                              : '',
-                          )}
-                          required
-                        />
-                      </div>
-                      {lineError('quantity')}
-
-                      <div className="field composer-line__price">
-                        <label htmlFor={`invoice-price-${item.id}`}>{priceColumnLabel(taxInclusive)}</label>
-                        <input
-                          id={`invoice-price-${item.id}`}
-                          className="input"
-                          type="number"
-                          inputMode="decimal"
-                          enterKeyHint="next"
-                          step="0.01"
-                          min="0"
-                          value={item.unit_price}
-                          onChange={(event) => updateItem(item.id, 'unit_price', event.target.value)}
-                          placeholder={selectedProduct ? String(selectedProduct.price) : '0.00'}
-                          /* A blank price saves at the catalogue price, and at ₹0 when that is 0. */
-                          ref={(input) => input?.setCustomValidity(lineFieldProblem(item, 'price') === 'price-missing' ? 'Enter a price' : '')}
-                        />
-                      </div>
-                      {lineError('price')}
-
-                      {tracked ? (
-                        <div className="field field--full serial-line" data-blocked={serialBlocked && item.serials.length === 0 ? 'true' : undefined}>
-                          <SerialChips
-                            value={item.serials}
-                            onChange={(next) => setLineSerials(item.id, next)}
-                            productId={Number(item.productId) || null}
-                            mode={voucherType === 'purchase' ? 'purchase' : 'sales'}
-                            idPrefix={`invoice-line-${item.id}`}
-                            onPickFromStock={voucherType === 'sales' ? () => setPickerItemId(item.id) : undefined}
-                          />
-                          {item.serials.length === 0 ? (
-                            <div
-                              className={serialBlocked ? 'form-error stock-shortage' : 'field-warning field-warning--action'}
-                              role={serialBlocked ? 'alert' : 'status'}
-                            >
-                              {voucherType === 'purchase' ? (
-                                <span>This product is serial tracked — scan or add at least one serial before saving.</span>
-                              ) : (
-                                <>
-                                  <span>Add a serial number to bill this product. Not in stock yet? Add the serials to stock first.</span>
-                                  <button
-                                    type="button"
-                                    className="button button--ghost button--small serial-line__stock-action"
-                                    onClick={() => openStockUpdateModal({ productId: Number(item.productId), quantity: 1 })}
-                                  >
-                                    <Boxes size={15} aria-hidden="true" />
-                                    Add serials to stock
-                                  </button>
-                                </>
-                              )}
-                            </div>
-                          ) : null}
-                        </div>
-                      ) : null}
-
-                      <div className="line-item__footer">
-                        <LineDetailsToggle
-                          lineNumber={index + 1}
-                          open={detailsOpen}
-                          inUse={detailsInUse}
-                          controls={`item-disc-value-${item.id}`}
-                          onToggle={() => setLineDetailsOpen(item.id, !detailsOpen)}
-                        />
-                        {/* The rate only: CGST + SGST or IGST is said on the place-of-supply
-                            line and in the totals (#1214). "GST 5%" over the amount on a
-                            phone, a GST and an Amount column wider (#1219). */}
-                        <div className="line-item__price">
-                          {selectedProduct ? (
-                            <span className="line-item__gst">{lineGstLabel(gstRate)}</span>
-                          ) : null}
-                          <span className="line-item__amount">
-                            <span className="line-item__label">Amount</span> <strong>{formatCurrency(lineTotal, activeCurrencyCode)}</strong>
-                          </span>
-                        </div>
-                        {removeLineButton}
-                      </div>
-
-                      {detailsOpen ? (
-                        <>
-                          <div className="field line-item__discount">
-                            <label htmlFor={`item-disc-value-${item.id}`}>Discount</label>
-                            <div className="line-item__discount-modes">
-                              <input
-                                id={`item-disc-pct-${item.id}`}
-                                type="radio"
-                                name={`item-disc-type-${item.id}`}
-                                value="percentage"
-                                checked={item.discount_type === 'percentage'}
-                                onChange={() => updateItem(item.id, 'discount_type', 'percentage')}
-                              />
-                              <label htmlFor={`item-disc-pct-${item.id}`}>%</label>
-                              <input
-                                id={`item-disc-net-${item.id}`}
-                                type="radio"
-                                name={`item-disc-type-${item.id}`}
-                                value="net"
-                                checked={item.discount_type === 'net'}
-                                onChange={() => updateItem(item.id, 'discount_type', 'net')}
-                              />
-                              <label htmlFor={`item-disc-net-${item.id}`}>Flat</label>
-                            </div>
-                            <input
-                              id={`item-disc-value-${item.id}`}
-                              className="input"
-                              type="number"
-                              inputMode="decimal"
-                              enterKeyHint="next"
-                              step="0.01"
-                              min="0"
-                              max={item.discount_type === 'percentage' ? '100' : undefined}
-                              value={item.discount_value}
-                              onChange={(event) => {
-                                keepLineDetailsOpen(item.id);
-                                updateItem(item.id, 'discount_value', event.target.value);
-                              }}
-                              placeholder="0"
-                              /* A flat amount over the line is refused on save, like a missing price. */
-                              ref={(input) => input?.setCustomValidity(lineFieldProblem(item, 'discount') === 'discount-line' ? `Discount can't be more than the line amount (${lineAmountText(item)})` : '')}
-                            />
-                          </div>
-                          {lineError('discount')}
-                          <div className="field field--full composer-line__description">
-                            <label htmlFor={`invoice-description-${item.id}`}>Description (optional)</label>
-                            {/* One row, resizable: an optional note used to open at two rows and
-                                take up more of the line item than the fields that price it. */}
-                            <textarea
-                              id={`invoice-description-${item.id}`}
-                              className="input"
-                              rows={1}
-                              value={item.description}
-                              onChange={(event) => {
-                                keepLineDetailsOpen(item.id);
-                                updateItem(item.id, 'description', event.target.value);
-                              }}
-                              placeholder={tracked ? 'Condition, box number, or item notes' : 'Serial number, batch code, or item notes'}
-                            />
-                          </div>
-                        </>
-                      ) : null}
-                    </div>
-                  );
-                })}
-                {/* Right under the last line (#1214), not below the totals. */}
-                <button
-                  type="button"
-                  className="button button--ghost composer-add-line"
-                  onClick={addItem}
-                  disabled={products.length === 0}
-                  title="Add line item"
-                  aria-label="Add line item"
-                >
-                  <Plus size={14} aria-hidden="true" />
-                  Add line item
-                </button>
-              </div>
-            ) : null}
+          <form key={freshStart} ref={composerFormRef} className="stack" noValidate onSubmit={handleSubmitInvoice} onInvalidCapture={fieldErrors.onInvalidCapture} onPointerDownCapture={markComposerTouched} onKeyDownCapture={markComposerTouched} onInputCapture={markComposerTouched}>
+            {/* Each block is built once and placed in one of two spots (#1800). The top
+                blocks carry keys, so a different order moves them instead of remounting. */}
+            {topBlocks}
 
             {/* TCS sits by the line items, not under Advanced options: a company that
                 has switched TCS on must see it on every sales invoice and quotation. */}
@@ -3989,7 +4024,7 @@ export default function InvoicesPage() {
                 </button>
               ) : null}
               <div className="composer-submit" ref={composerBarRef}>
-                <ComposerSubmitHint isNewSalesInvoice={isNewSalesInvoice} hasInvoice={companyHasInvoice} submitReason={submitReason} />
+                <ComposerSubmitHint isNewSalesInvoice={isNewSalesInvoice} hasInvoice={companyHasInvoice} submitReason={submitReason} hasProduct={Boolean(composerQuery.data) && products.length > 0} />
                 {/* Tapping the strip goes back to the first problem. The fields keep their
                     own messages, so it needs no keyboard stop of its own. */}
                 {submitReason ? <p className="form-error composer-submit__reason" role="alert" onClick={revealFirstProblem}>{submitReason}</p> : null}
@@ -4007,7 +4042,7 @@ export default function InvoicesPage() {
                   {submitting ? 'Saving...' : `${editingQuotation ? 'Update' : 'Create'} ${documentName}`}
                 </button>
               ) : (
-                <button data-tour="create-invoice" className="button button--primary" disabled={submitting} title={editingInvoiceId ? 'Update invoice' : 'Create invoice'} aria-label={editingInvoiceId ? 'Update invoice' : 'Create invoice'} aria-describedby={showSubmitHint ? COMPOSER_SUBMIT_HINT_ID : undefined}>
+                <button data-tour="create-invoice" className={createInvoiceQuiet ? 'button button--ghost' : 'button button--primary'} disabled={submitting} title={editingInvoiceId ? 'Update invoice' : 'Create invoice'} aria-label={editingInvoiceId ? 'Update invoice' : 'Create invoice'} aria-describedby={showSubmitHint ? COMPOSER_SUBMIT_HINT_ID : undefined}>
                   {submitting ? (editingInvoiceId ? 'Updating invoice...' : 'Creating invoice...') : editingInvoiceId ? 'Update invoice' : 'Create invoice'}
                 </button>
               )}
@@ -4115,7 +4150,7 @@ export default function InvoicesPage() {
                 });
                 const target = zeroLine
                   ? document.getElementById(`invoice-price-${zeroLine.id}`)
-                  : composerFormRef.current?.querySelector<HTMLButtonElement>('.composer-submit > .button--primary');
+                  : composerFormRef.current?.querySelector<HTMLButtonElement>('.composer-submit > .button');
                 if (target instanceof HTMLElement) target.focus();
               }, 0);
             }}

@@ -73,13 +73,13 @@ export function VoucherTypeSelect({
 }
 
 /** Line 1 in a company with no products: the item is added right here. */
-export function FirstItemButton({ id, onClick }: { id: string; onClick: () => void }) {
+export function FirstItemButton({ id, onClick, primary = false }: { id: string; onClick: () => void; primary?: boolean }) {
   return (
     <>
       <button
         type="button"
         id={id}
-        className="button button--ghost first-item-button"
+        className={primary ? 'button button--primary first-item-button first-item-button--primary' : 'button button--ghost first-item-button'}
         data-tour="add-product"
         aria-describedby={`${id}-hint`}
         onClick={onClick}

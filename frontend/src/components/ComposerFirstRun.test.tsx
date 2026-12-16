@@ -107,6 +107,14 @@ describe('FirstItemButton', () => {
     expect(html).toContain(FIRST_ITEM_HINT);
     expect(FIRST_ITEM_HINT).toBe('Name, price and GST %. It goes on this bill and is saved for next time.');
   });
+
+  it('is the filled teal button, with the hint straight after it, when it is the next step', () => {
+    const html = renderToString(<FirstItemButton id="invoice-product-1" primary onClick={noop} />);
+    expect(html).toContain('class="button button--primary first-item-button first-item-button--primary"');
+    expect(html).not.toContain('button--ghost');
+    expect(html).toContain('data-tour="add-product"');
+    expect(html.indexOf('</button>')).toBeLessThan(html.indexOf(FIRST_ITEM_HINT));
+  });
 });
 
 describe('FirstCustomerHint', () => {
@@ -135,7 +143,7 @@ describe('QuotationsFirstRunNote', () => {
 
 describe('ComposerSubmitHint', () => {
   const render = (props: Partial<Parameters<typeof ComposerSubmitHint>[0]> = {}) => renderToStaticMarkup(
-    <ComposerSubmitHint isNewSalesInvoice hasInvoice={false} submitReason="" {...props} />,
+    <ComposerSubmitHint isNewSalesInvoice hasInvoice={false} submitReason="" hasProduct {...props} />,
   );
 
   it('shows beside Create invoice on a new sales invoice in a company with no invoice yet', () => {
@@ -148,6 +156,10 @@ describe('ComposerSubmitHint', () => {
 
   it('hides while a reason it cannot be created yet is showing, so the bar grows by one line only', () => {
     expect(render({ submitReason: 'Choose a customer.' })).toBe('');
+  });
+
+  it('hides until the company has an item: the line at the top says it before that', () => {
+    expect(render({ hasProduct: false })).toBe('');
   });
 
   it('hides once the company has an invoice, and before that is known', () => {

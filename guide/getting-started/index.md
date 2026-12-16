@@ -55,9 +55,10 @@ See [Products and stock](../catalogue/products).
 ## 5. Create your first invoice
 
 1. Go to **Sales → Invoices**.
-2. Check that **Bill type** says **Sales invoice**, then choose your customer under **Ledger**. The place of supply fills in from their GSTIN.
-3. Choose your product on the first line and enter the quantity. GST is worked out as you go.
-4. Click **Create invoice**.
+2. Choose your customer under **Customer**. The place of supply fills in from their GSTIN.
+3. Choose your product on the first line and enter the quantity. GST is worked out as you go. If you have no product yet, tap **Add your first item** to add it right there.
+4. Check that **Bill type** says **Sales invoice** and that **Invoice date** is today. On your first bill these two sit under the items.
+5. Click **Create invoice**.
 
 Stock falls and the amount appears on the customer's ledger straight away. See [Invoices](../sales/invoices).
 

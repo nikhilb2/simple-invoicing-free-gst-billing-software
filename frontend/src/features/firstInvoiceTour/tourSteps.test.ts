@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { TOUR_STEPS, composerNextStep, forPointer, guideFor, mayNeedFirstInvoiceHelp, pickTarget, showComposerNextStep, tourOffer, type ComposerFacts, type FieldState, type Guide } from './tourSteps';
+import { TOUR_STEPS, composerNextStep, showComposerSubmitHint, forPointer, guideFor, mayNeedFirstInvoiceHelp, pickTarget, showComposerNextStep, tourOffer, type ComposerFacts, type FieldState, type Guide } from './tourSteps';
 
 const EMPTY: ComposerFacts = {
   ledgerCount: 0,
@@ -226,9 +226,13 @@ describe('tourOffer', () => {
 
 describe('after "Exit walkthrough": the next step on the composer', () => {
   test('follows the form: customer, then the first item, then the total', () => {
-    expect(composerNextStep({ ledgerChosen: false, productChosen: false })).toBe('Next: pick your customer or add a new one.');
+    expect(composerNextStep({ ledgerChosen: false, productChosen: false })).toBe('Your first bill needs 2 things: a customer and an item.');
     expect(composerNextStep({ ledgerChosen: true, productChosen: false })).toBe('Next: add the first item.');
     expect(composerNextStep({ ledgerChosen: true, productChosen: true })).toBe('Next: check the total, then tap Create invoice.');
+  });
+
+  test('with an item but no customer, still asks for the customer', () => {
+    expect(composerNextStep({ ledgerChosen: false, productChosen: true })).toBe('Next: pick your customer or add a new one.');
   });
 
   test('goes back a step when the customer or the item is cleared', () => {
@@ -264,5 +268,23 @@ describe('after "Exit walkthrough": the next step on the composer', () => {
     const none = { sales: { sales_invoice_count: 0, purchase_invoice_count: 0 } } as Parameters<typeof tourOffer>[2];
     expect(tourOffer('skipped', 'admin', none)).toBe('none');
     expect(showComposerNextStep({ tourRunning: false, hasInvoice: false, isNewSalesInvoice: true })).toBe(true);
+  });
+});
+
+describe('the line beside Create invoice (#1800)', () => {
+  const base = { hasInvoice: false, isNewSalesInvoice: true, submitReason: '', hasProduct: true };
+
+  test('shows once the company has an item, on a first bill', () => {
+    expect(showComposerSubmitHint(base)).toBe(true);
+  });
+
+  test('waits for the company to have an item: the line at the top says it until then', () => {
+    expect(showComposerSubmitHint({ ...base, hasProduct: false })).toBe(false);
+  });
+
+  test('is still hidden for a company with a bill, while unknown, or with a reason showing', () => {
+    expect(showComposerSubmitHint({ ...base, hasInvoice: true })).toBe(false);
+    expect(showComposerSubmitHint({ ...base, hasInvoice: undefined })).toBe(false);
+    expect(showComposerSubmitHint({ ...base, submitReason: 'Choose a customer.' })).toBe(false);
   });
 });

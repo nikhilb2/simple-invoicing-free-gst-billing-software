@@ -14,7 +14,7 @@ const body = (name: string) => {
 describe('the composer Sales person box', () => {
   it('shows only on sales bills while the setting is on', () => {
     expect(page).toContain("const salesPersonShown = salesPersonsOn && voucherType === 'sales';");
-    expect(page).toContain('{salesPersonShown ? (');
+    expect(page).toContain('const salesPersonBlock = salesPersonShown ? (');
   });
 
   it('sits right after Invoice date in the same field grid, as the third column on desktop', () => {

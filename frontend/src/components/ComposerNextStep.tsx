@@ -1,6 +1,7 @@
 import {
   canStartTour,
   composerNextStep,
+  FIRST_BILL_REASSURANCE,
   mayNeedFirstInvoiceHelp,
   showComposerNextStep,
 } from '../features/firstInvoiceTour/tourSteps';
@@ -13,14 +14,18 @@ export function ComposerNextStepHint({
   ledgerChosen,
   productChosen,
   onShowMeHow,
+  showFirstItemHint = false,
 }: {
   ledgerChosen: boolean;
   productChosen: boolean;
   onShowMeHow?: () => void;
+  /** While "Add your first item" is on the page (#1800). */
+  showFirstItemHint?: boolean;
 }) {
   return (
     <div className="composer-next-step" data-testid="composer-next-step">
       <p className="field-hint composer-next-step__line">{composerNextStep({ ledgerChosen, productChosen })}</p>
+      {showFirstItemHint ? <p className="field-hint composer-next-step__hint">{FIRST_BILL_REASSURANCE}</p> : null}
       {onShowMeHow ? (
         <button type="button" className="link-button link-button--tap composer-next-step__action" onClick={onShowMeHow}>
           Show me how
@@ -40,10 +45,12 @@ export default function ComposerNextStep({
   isNewSalesInvoice,
   ledgerChosen,
   productChosen,
+  showFirstItemHint = false,
 }: {
   isNewSalesInvoice: boolean;
   ledgerChosen: boolean;
   productChosen: boolean;
+  showFirstItemHint?: boolean;
 }) {
   const status = useAuthStore((state) => state.firstInvoiceTourStatus);
   const companyRole = useAuthStore((state) => state.companyRole);
@@ -62,5 +69,5 @@ export default function ComposerNextStep({
   });
   if (!show) return null;
 
-  return <ComposerNextStepHint ledgerChosen={ledgerChosen} productChosen={productChosen} onShowMeHow={canStartTour(companyRole) ? start : undefined} />;
+  return <ComposerNextStepHint ledgerChosen={ledgerChosen} productChosen={productChosen} onShowMeHow={canStartTour(companyRole) ? start : undefined} showFirstItemHint={showFirstItemHint} />;
 }

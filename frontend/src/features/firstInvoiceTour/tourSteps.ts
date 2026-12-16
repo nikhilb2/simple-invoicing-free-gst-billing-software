@@ -289,12 +289,18 @@ export function canStartTour(companyRole: UserProfile['role'] | null): boolean {
  */
 export const FIRST_INVOICE_QUERY_KEY = ['first-invoice-tour', 'company-has-invoice'] as const;
 
+/** Nothing entered yet (#1800): says how little a first bill needs. */
+export const FIRST_BILL_NEEDS = 'Your first bill needs 2 things: a customer and an item.';
+/** Under that line, while "Add your first item" is on the page. */
+export const FIRST_BILL_REASSURANCE = 'It takes about a minute. You can edit or cancel the bill later.';
+
 /**
  * The composer's line for someone who left the walkthrough before their first
  * invoice (#963). It follows the form (#1127): customer first, then the first
  * item, then the total.
  */
 export function composerNextStep({ ledgerChosen, productChosen }: { ledgerChosen: boolean; productChosen: boolean }): string {
+  if (!ledgerChosen && !productChosen) return FIRST_BILL_NEEDS;
   if (!ledgerChosen) return 'Next: pick your customer or add a new one.';
   if (!productChosen) return 'Next: add the first item.';
   return 'Next: check the total, then tap Create invoice.';
@@ -330,7 +336,8 @@ export function showComposerNextStep({
 /**
  * Whether the line beside Create invoice shows (#1706): a new sales invoice
  * in a company with no invoice yet, and no "can't create yet" reason taking
- * its place in the bar. Unlike the next-step line it also shows while the
+ * its place in the bar. Before the company has an item (#1800) the line at the
+ * top says it instead. Unlike the next-step line it also shows while the
  * walkthrough runs, next to its step 3 card, so there is no tour check here.
  * `hasInvoice` is null or undefined until that is known, which shows nothing.
  */
@@ -338,10 +345,12 @@ export function showComposerSubmitHint({
   hasInvoice,
   isNewSalesInvoice,
   submitReason,
+  hasProduct,
 }: {
   hasInvoice: boolean | null | undefined;
   isNewSalesInvoice: boolean;
   submitReason: string;
+  hasProduct: boolean;
 }): boolean {
-  return isNewSalesInvoice && hasInvoice === false && !submitReason;
+  return isNewSalesInvoice && hasInvoice === false && hasProduct && !submitReason;
 }

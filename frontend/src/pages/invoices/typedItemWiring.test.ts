@@ -59,7 +59,7 @@ describe('auto-picks keep a typed price', () => {
 describe('"Add … as a new item"', () => {
   it('opens the sheet with the line\'s price from the first-item button', () => {
     expect(page).toContain(
-      '<FirstItemButton id={`invoice-product-${item.id}`} onClick={() => openProductCreateFromLine(\'\', item.id, sheetPriceFromLine(item, isSaleLike))} />',
+      '<FirstItemButton id={`invoice-product-${item.id}`} primary={createInvoiceQuiet} onClick={() => openProductCreateFromLine(\'\', item.id, sheetPriceFromLine(item, isSaleLike))} />',
     );
   });
 

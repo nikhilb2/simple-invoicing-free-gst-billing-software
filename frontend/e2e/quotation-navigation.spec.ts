@@ -56,6 +56,34 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
     await expect(selector.locator('option')).toHaveCount(6);
   });
 
+  /* #1800: a company with no bill yet gets Customer and Items first, then Bill type and Invoice date.
+     Only the first-invoice lookup is answered here; nothing is saved. */
+  test(`a first bill puts the customer and the items before the bill type at ${viewport.width}`, async ({ authedPage: page }) => {
+    await page.setViewportSize(viewport);
+    await page.route('**/api/invoices/**', async (route) => {
+      if (new URL(route.request().url()).searchParams.get('show_cancelled') === 'true') {
+        await route.fulfill({ json: { items: [], total: 0 } });
+      } else await route.continue();
+    });
+    await page.goto('/invoices');
+    await page.waitForLoadState('networkidle');
+    const top = async (locator: ReturnType<Page['locator']>) => (await locator.first().boundingBox())!.y;
+    const customer = await top(page.locator('#invoice-ledger'));
+    const items = await top(page.locator('input[id^="invoice-product-"], #invoice-product-1'));
+    const billType = await top(page.getByTestId('invoice-bill-type-row'));
+    const date = await top(page.locator('#invoice-date'));
+    expect(customer).toBeLessThan(items);
+    expect(items).toBeLessThan(billType);
+    expect(items).toBeLessThan(date);
+    await expect(page.getByRole('link', { name: /Saved invoices/ })).toHaveCount(0);
+    await expect(page.locator('.status-chip', { hasText: /invoices? listed/ })).toHaveCount(0);
+    await expect(page.getByTestId('composer-next-step')).toContainText('Your first bill needs 2 things: a customer and an item.');
+    await page.getByTestId('invoice-bill-type-row').getByRole('button', { name: 'Change', exact: true }).click();
+    // After Change the order stays and the dropdown is where the row was.
+    expect(await top(page.locator('#invoice-voucher-type'))).toBeGreaterThan(items);
+    await expect(page.locator('#invoice-voucher-type')).toBeFocused();
+  });
+
   test(`quotation navigation restores invoice types at ${viewport.width}`, async ({ authedPage: page }) => {
     test.setTimeout(60_000);
     await page.setViewportSize(viewport);

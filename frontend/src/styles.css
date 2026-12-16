@@ -11171,12 +11171,18 @@ a.ledger-chip:focus-visible {
   justify-items: start;
 }
 
-/* One short line in the mockup: 13px, semibold, body colour (not the muted hint). */
+/* One short line: 1rem, bold, body colour (not the muted hint) (#1800). */
 .composer-next-step__line {
   margin: 0;
   color: var(--text);
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+/* Under the line, while "Add your first item" is on the page. */
+.composer-next-step__hint {
+  margin: 4px 0 0;
+  font-size: 0.9rem;
 }
 
 /* E-way bill dialog: the company has no address yet. The way out is a real
@@ -11938,6 +11944,17 @@ a.ledger-chip:focus-visible {
   justify-content: center;
   color: var(--accent);
   border: 1.5px dashed rgb(var(--rgb-accent) / 0.7);
+}
+
+/* The company has no item yet (#1800): this is the next step, so it is the filled teal button,
+   44px high, with its help text 6px below. */
+.first-item-button.first-item-button--primary {
+  border: 1px solid transparent;
+  color: var(--on-accent);
+}
+
+.first-item-button--primary + .field-hint {
+  margin: 6px 0 0;
 }
 
 .quotations-first-run {
