@@ -32,6 +32,8 @@ Everyone, including staff, can create, edit and cancel invoices.
    | **Quotation**, **Proforma invoice** | [An offer](./quotations) | No change | `QT-…`, `PI-…` |
    | **Payment**, **Receipt** | [Money in or out](./cash-bank) | No change | `PAY-…` |
 
+   If you change **Bill type** between a bill (**Sales**, **Purchase**) and an offer (**Quotation**, **Proforma invoice**) after you have started filling in the form, the form empties and a line under **Bill type** says your unfinished bill is kept. Change **Bill type** back to see it again.
+
 2. Choose the **Customer** (it says **Supplier** for purchases and payments). Type to search. If they are not there yet, type the name and choose **+ Add new customer "..."** (**+ Add new supplier "..."** on purchases) to add them on the spot. Nothing is selected when the page loads. If you click **Create invoice** with nobody chosen, it shows "Choose a customer, or type a new name".
 3. Check the **Place of supply** (sales only). See [below](#how-gst-is-split).
 4. Check the **Invoice date**. It defaults to today.
