@@ -153,10 +153,59 @@ def test_precheck_label_names_the_others_description():
 
 
 def test_precheck_threshold_note_says_challan():
-    challan = make_challan(taxable_amount=100, total_amount=118)
+    challan = make_challan(purpose="other", taxable_amount=100, total_amount=118)
     result = pre_check(challan, COMPANY, None, challan.items, {5: PRODUCT})
     assert result.threshold_warning.endswith("This challan is ₹118.00.")
     assert "bill" not in result.threshold_warning
+
+
+# ── Small-bill notice and job work (Rule 138(1) wants an E-Way Bill at any value for
+# goods sent to a job worker in another state) ──
+
+SMALL = dict(taxable_amount=100, total_amount=100, total_tax_amount=0, igst_amount=0, cgst_amount=0, sgst_amount=0)
+
+
+def _small_warning(challan):
+    return pre_check(challan, COMPANY, None, challan.items, {5: PRODUCT}).threshold_warning
+
+
+def test_job_work_to_another_state_with_no_tax_has_no_small_bill_notice():
+    challan = make_challan(purpose="job_work", interstate=True, **SMALL)
+    assert challan.igst_amount == 0
+    assert _small_warning(challan) is None
+
+
+def test_job_work_to_another_state_with_igst_has_no_small_bill_notice():
+    assert _small_warning(make_challan(purpose="job_work", interstate=True, taxable_amount=100, total_amount=118)) is None
+
+
+def test_job_work_in_the_same_state_still_gets_the_notice():
+    challan = make_challan(purpose="job_work", interstate=False, **SMALL)
+    assert _small_warning(challan).endswith("This challan is ₹100.00.")
+
+
+def test_other_purposes_to_another_state_still_get_the_notice():
+    for purpose in ("supply_on_approval", "exhibition", "own_use", "other"):
+        challan = make_challan(purpose=purpose, interstate=True, **SMALL)
+        assert _small_warning(challan) is not None, purpose
+
+
+def test_job_work_with_an_unknown_buyer_state_does_not_claim_it_is_not_needed():
+    challan = make_challan(purpose="job_work", ledger_gst="", **SMALL)
+    assert _small_warning(challan) is None
+
+
+def test_job_work_shipped_elsewhere_does_not_claim_it_is_not_needed():
+    # The ship-to state is not known from a free-text address, even when the billing state matches.
+    challan = make_challan(purpose="job_work", interstate=False, shipping_address="Plot 4, MIDC\nNagpur\n440001", **SMALL)
+    assert _small_warning(challan) is None
+
+
+def test_job_work_with_an_unknown_seller_state_does_not_claim_it_is_not_needed():
+    challan = make_challan(purpose="job_work", interstate=False, company_gst="", **SMALL)
+    company = SimpleNamespace(**{**COMPANY.__dict__, "gst": ""})
+    result = pre_check(challan, company, None, challan.items, {5: PRODUCT})
+    assert result.threshold_warning is None
 
 
 def test_precheck_shipping_address_message_says_challan():

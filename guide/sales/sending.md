@@ -94,6 +94,10 @@ The app builds a JSON file, which you upload to the government e-way bill portal
 
 ![Generating an e-way bill](/screens/eway.webp)
 
-When a bill or challan is at or below your configured limit, the window opens with "This bill probably doesn’t need an E-Way Bill." ("challan" for a delivery challan) and shows the limit and the bill's total. E-way bills are usually for goods worth more than the limit. Click **Close** if you don't need one. It closes only the E-Way Bill window. If you still need one, the box below it, "Still need one? Fix this first", lists what is missing. You can still generate the file. An e-way bill needs at least one item of goods, so a services-only invoice is refused.
+When a bill or challan is at or below your configured limit, the window opens with the box "This bill probably doesn’t need an E-Way Bill." ("challan" for a delivery challan). It shows the limit and the bill's total. E-way bills are usually for goods worth more than the limit. Click **Close** if you don't need one. It closes only the E-Way Bill window. If you still need one, the red box below it, "Still need one? Fix this first", shows when something is missing, and lists what. You can still generate the file.
+
+A delivery challan for **Job work** that goes to a job worker in another state needs an e-way bill at any value, so the app never says it probably isn't needed. It also stays quiet when it cannot tell the state, for example when the challan ships to a different address. A job work challan that stays in your own state still gets the box.
+
+An e-way bill needs at least one item of goods, so a services-only invoice is refused.
 
 Tick **Save as default transporter** to save a transporter you use often.

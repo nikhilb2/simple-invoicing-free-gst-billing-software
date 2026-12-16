@@ -650,6 +650,13 @@ def test_threshold_warning_uses_the_interstate_limit(db_session, invoice, invoic
     assert result.threshold_warning.startswith("They are usually for goods worth more than ₹1,00,000.00.")
 
 
+def test_bill_to_another_state_still_gets_the_small_bill_notice(db_session, invoice, invoice_items, company, buyer, product_with_hsn):
+    # The job work rule is for challans only: a small bill, even to another state, keeps the notice.
+    assert company.gst[:2] != buyer.gst[:2]
+    result = pre_check(invoice, company, buyer, invoice_items, {product_with_hsn.id: product_with_hsn})
+    assert result.threshold_warning is not None
+
+
 def test_default_thresholds_follow_rule_138():
     from src.models.company import CompanyProfile as Model
 

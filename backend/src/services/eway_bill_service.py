@@ -416,9 +416,24 @@ def pre_check(
     threshold_value = interstate_threshold if interstate else local_threshold
     invoice_value = _money(invoice.total_amount)
 
+    # Rule 138(1): goods sent to a job worker in another state need an E-Way Bill at any
+    # value. The movement is dispatch-from (the seller's GSTIN state) to ship-to (the buyer's
+    # GSTIN state, or the shipping address when goods go elsewhere). A shipping address has
+    # no state we can read, so it counts as unknown, and so does a missing state. For job
+    # work, only a movement known to stay in one state may say the bill is probably not needed.
+    needs_eway_at_any_value = False
+    if is_challan and getattr(invoice, "purpose", None) == "job_work":
+        known_same_state = (
+            seller_state_code not in ("", "00")
+            and seller_state_code == buyer_state_code
+            and not ships_elsewhere
+            and float(invoice.igst_amount or 0) <= 0
+        )
+        needs_eway_at_any_value = not known_same_state
+
     threshold_warning: str | None = None
     # Rule 138(1) applies to a consignment "exceeding" the limit.
-    if invoice_value <= threshold_value:
+    if invoice_value <= threshold_value and not needs_eway_at_any_value:
         # The frontend shows the title ("This bill probably doesn’t need an E-Way Bill.");
         # this is the sentence under it.
         bill = "challan" if is_challan else "bill"
