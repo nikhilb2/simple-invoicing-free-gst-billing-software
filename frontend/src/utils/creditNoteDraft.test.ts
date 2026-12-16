@@ -9,6 +9,7 @@ import {
   CREDIT_NOTE_SERIAL_LINE,
   NEW_CREDIT_NOTE_DRAFT_FORM,
   creditNoteDraftFrom,
+  creditNoteDraftReadiness,
   creditNoteDraftSnapshot,
   creditNoteNoticeLines,
   creditNoteOpenDecision,
@@ -333,6 +334,20 @@ describe('serial lines (acceptance 5)', () => {
   it('drops the serial line when the bill that had the ticks is gone, or the note became a discount', () => {
     expect(creditNoteNoticeLines(restoreCreditNoteDraft(draftOf({ ledgerId: '4', invoiceIds: [7], reason: 'x', ticksDropped: true }), serialExisting)!)).toEqual(['1 invoice was taken off: it was cancelled.']);
     expect(restoreCreditNoteDraft(draftOf({ ledgerId: '4', invoiceIds: [5], noteType: 'discount', ticksDropped: true }), serialExisting)!.hadSerialTicks).toBe(false);
+  });
+});
+
+describe('waiting for who is signed in', () => {
+  it('does not settle the dialog before the user is known: the kept draft would be missed and then written over', () => {
+    expect(creditNoteDraftReadiness({ listsReady: true, draftKey: null, profileLoaded: false })).toBe('wait');
+    expect(creditNoteDraftReadiness({ listsReady: true, draftKey: 'form_draft:7:3:credit-note:new', profileLoaded: true })).toBe('ready');
+  });
+  it('waits for the lists whoever is signed in', () => {
+    expect(creditNoteDraftReadiness({ listsReady: false, draftKey: 'form_draft:7:3:credit-note:new', profileLoaded: true })).toBe('wait');
+    expect(creditNoteDraftReadiness({ listsReady: false, draftKey: null, profileLoaded: true })).toBe('wait');
+  });
+  it('shows the form without a draft when the sign-in check failed, not "Loading" for good', () => {
+    expect(creditNoteDraftReadiness({ listsReady: true, draftKey: null, profileLoaded: true })).toBe('cannot-keep');
   });
 });
 

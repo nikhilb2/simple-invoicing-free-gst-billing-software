@@ -5,6 +5,7 @@ import type { Ledger } from '../../types/api';
 import {
   NEW_CREDIT_NOTE_DRAFT_FORM,
   creditNoteDraftFrom,
+  creditNoteDraftReadiness,
   creditNoteDraftSnapshot,
   creditNoteNoticeLines,
   creditNoteOpenDecision,
@@ -61,7 +62,9 @@ function isNotFound(error: unknown): boolean {
 
 export function useCreditNoteDraft(args: Args) {
   const userId = useAuthStore((store) => store.userId);
+  const profileLoaded = useAuthStore((store) => store.profileLoaded);
   const draftKey = formDraftKey(userId, activeCompanyId(), NEW_CREDIT_NOTE_DRAFT_FORM);
+  const readiness = creditNoteDraftReadiness({ listsReady: args.ready, draftKey, profileLoaded });
 
   /* The ticks go when the dialog closes; the draft still has to say there were some. */
   const [ticksDropped, setTicksDropped] = useState(false);
@@ -116,7 +119,12 @@ export function useCreditNoteDraft(args: Args) {
       if (decided) setDecided(false);
       return undefined;
     }
-    if (!args.ready || decided) return undefined;
+    if (decided) return undefined;
+    if (readiness === 'cannot-keep') {
+      setDecided(true);
+      return undefined;
+    }
+    if (readiness === 'wait') return undefined;
     let cancelled = false;
     const now = latest.current;
     flush();
@@ -180,7 +188,7 @@ export function useCreditNoteDraft(args: Args) {
     })();
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reads the form as it is when the dialog opens
-  }, [args.formOpen, args.ready, decided]);
+  }, [args.formOpen, readiness, decided]);
 
   /* Keep the form about 500 ms after the last change. A form with no real input clears the draft. */
   useEffect(() => {

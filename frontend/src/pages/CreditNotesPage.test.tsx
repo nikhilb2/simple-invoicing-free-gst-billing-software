@@ -443,6 +443,12 @@ describe('a kept unfinished credit note (issue 870, step 5)', () => {
     expect(page).toContain('{!loadingBootstrap && !draft.restoring ? (');
   });
 
+  it('waits for the signed-in user too, and lets go when that check failed', () => {
+    expect(hook).toContain('creditNoteDraftReadiness({ listsReady: args.ready, draftKey, profileLoaded })');
+    expect(hook).toContain("if (readiness === 'wait') return undefined;");
+    expect(hook).toMatch(/if \(readiness === 'cannot-keep'\) \{\s+setDecided\(true\);/);
+  });
+
   it('leaves the draft alone when the lists did not load: a missing bill is not a cancelled one', () => {
     expect(page).toContain('listsFailed: !loadingBootstrap && company === null');
     expect(hook).toContain('restoring: args.formOpen && !decided && !args.listsFailed');

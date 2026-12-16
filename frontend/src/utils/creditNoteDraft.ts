@@ -171,6 +171,21 @@ export function linkMatchesCreditNoteDraft(draft: CreditNoteDraft, link: { ledge
   return true;
 }
 
+/**
+ * Whether the dialog can be settled. Who is signed in can arrive after the lists: deciding
+ * before that would find no draft, and the next edit would write over the kept one. When the
+ * sign-in check is over and named nobody (it failed), nothing can be kept and the form just shows.
+ */
+export function creditNoteDraftReadiness(input: {
+  listsReady: boolean;
+  draftKey: string | null;
+  profileLoaded: boolean;
+}): 'wait' | 'ready' | 'cannot-keep' {
+  if (!input.listsReady) return 'wait';
+  if (input.draftKey !== null) return 'ready';
+  return input.profileLoaded ? 'cannot-keep' : 'wait';
+}
+
 export type CreditNoteOpenDecision =
   /** Put the kept draft in the form, with the notice. */
   | 'restore'
