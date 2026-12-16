@@ -2,8 +2,10 @@ import { useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { AlertTriangle, Download } from 'lucide-react';
 import { getBlobErrorMessage } from '../../api/client';
+import { LoadFailedPanel } from '../../components/LoadFailed';
 import StatusToasts from '../../components/StatusToasts';
 import { downloadProfitLossCsv, fetchProfitLoss } from '../../features/analytics/api';
+import { useReportLoad } from '../../features/analytics/useReportLoad';
 import { analyticsQueryKeys } from '../../features/analytics/queryKeys';
 import type { AnalyticsFilters, ProfitLossProductRow } from '../../features/analytics/types';
 import formatCurrency, { formatCompactCurrency, plural } from '../../utils/formatting';
@@ -31,6 +33,7 @@ export default function ProfitLossTab({ filters }: { filters: AnalyticsFilters }
     queryFn: () => fetchProfitLoss(filters),
     placeholderData: keepPreviousData,
   });
+  const report = useReportLoad(query, 'Unable to load profit & loss');
 
   async function handleDownload() {
     if (!query.data) return;
@@ -52,8 +55,16 @@ export default function ProfitLossTab({ filters }: { filters: AnalyticsFilters }
     return <div className="empty-state">Loading profit & loss…</div>;
   }
 
-  if (query.error || !query.data) {
-    return <div className="empty-state">Unable to load profit & loss.</div>;
+  // The message replaces the report, with the toast on a filter change; a refresh that fails keeps it (#1778).
+  if (report.failed || !query.data) {
+    return (
+      <>
+        <StatusToasts error={report.toast} onClearError={report.clearToast} onClearSuccess={() => {}} />
+        {report.failed ? (
+          <LoadFailedPanel page="analytics" reason={report.reason} onRetry={report.retry} />
+        ) : null}
+      </>
+    );
   }
 
   const {
@@ -76,7 +87,14 @@ export default function ProfitLossTab({ filters }: { filters: AnalyticsFilters }
 
   return (
     <div className="analytics-tab">
-      <StatusToasts error={error} onClearError={() => setError('')} onClearSuccess={() => {}} />
+      <StatusToasts
+        error={error || report.toast}
+        onClearError={() => {
+          setError('');
+          report.clearToast();
+        }}
+        onClearSuccess={() => {}}
+      />
 
       <div className="analytics-tab__actions">
         <button className="button button--ghost" onClick={handleDownload} disabled={downloading}>

@@ -1,8 +1,10 @@
+import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FirstBillOnlyPage } from '../components/FirstBillEmptyState';
 import { useCompanyHasInvoice } from '../features/firstInvoiceTour/useCompanyHasInvoice';
 import { isFirstRun } from '../utils/getStarted';
 import Tabs, { TabPanel, type TabItem } from '../components/Tabs';
+import { AnalyticsLoadContext } from '../features/analytics/useReportLoad';
 import useAnalyticsFilters from '../features/analytics/useAnalyticsFilters';
 import AnalyticsFilters from './analytics/AnalyticsFilters';
 import MonthlySalesTab from './analytics/MonthlySalesTab';
@@ -57,10 +59,17 @@ function AnalyticsReports() {
   const tabParam = searchParams.get('tab') as TabId | null;
   const tab: TabId = tabParam && TAB_IDS.includes(tabParam) ? tabParam : 'month-wise';
 
+  // The report tab says when the first load failed: then only the title and its message show (#1778).
+  const [firstLoadFailed, setFirstLoadFailed] = useState(false);
+  const loadedOnce = useRef(false);
+  const load = useMemo(() => ({ loadedOnce, setFirstLoadFailed }), []);
+
   return (
     <div className="page-grid">
       <AnalyticsHero />
 
+      {firstLoadFailed ? null : (
+      <>
       <AnalyticsFilters
         filters={filters}
         onChange={onFiltersChange}
@@ -80,16 +89,20 @@ function AnalyticsReports() {
         onChange={(id) => patchParams({ tab: id })}
         label="Analytics reports"
       />
+      </>
+      )}
 
       {/* A reversed range has no report: the message under the filters says why,
           and no tab is mounted, so nothing is requested. */}
       {!rangeError && (
-        <TabPanel id={tab}>
-          {tab === 'month-wise' && <MonthlySalesTab filters={filters} />}
-          {tab === 'product-wise' && <ProductSalesTab filters={filters} />}
-          {tab === 'profit-loss' && <ProfitLossTab filters={filters} />}
-          {tab === 'product-performance' && <ProductPerformanceTab filters={filters} />}
-        </TabPanel>
+        <AnalyticsLoadContext.Provider value={load}>
+          <TabPanel id={tab}>
+            {tab === 'month-wise' && <MonthlySalesTab filters={filters} />}
+            {tab === 'product-wise' && <ProductSalesTab filters={filters} />}
+            {tab === 'profit-loss' && <ProfitLossTab filters={filters} />}
+            {tab === 'product-performance' && <ProductPerformanceTab filters={filters} />}
+          </TabPanel>
+        </AnalyticsLoadContext.Provider>
       )}
     </div>
   );

@@ -13,6 +13,9 @@ import {
   productDetailHref,
   usesCurrentPriceCost,
 } from '../../features/analytics/productPerformance';
+import { LoadFailedPanel } from '../../components/LoadFailed';
+import StatusToasts from '../../components/StatusToasts';
+import { useReportLoad } from '../../features/analytics/useReportLoad';
 import { analyticsQueryKeys } from '../../features/analytics/queryKeys';
 import type {
   AnalyticsFilters,
@@ -147,20 +150,32 @@ export default function ProductPerformanceTab({ filters }: { filters: AnalyticsF
     queryFn: () => fetchProductPerformance(filters, sort.sortBy, sort.sortDir),
     placeholderData: keepPreviousData,
   });
+  const report = useReportLoad(query, 'Unable to load product performance');
 
   if (query.isLoading) {
     return <div className="empty-state">Loading product performance…</div>;
   }
 
-  if (query.error || !query.data) {
-    return <div className="empty-state">Unable to load product performance.</div>;
+  // The message replaces the report, with the toast on a filter change; a refresh that fails keeps it (#1778).
+  if (report.failed || !query.data) {
+    return (
+      <>
+        <StatusToasts error={report.toast} onClearError={report.clearToast} onClearSuccess={() => {}} />
+        {report.failed ? (
+          <LoadFailedPanel page="analytics" reason={report.reason} onRetry={report.retry} />
+        ) : null}
+      </>
+    );
   }
 
   const { rows, totals, currency_code: currency } = query.data;
+  // A refresh that failed while the report is on screen shows only this toast (#1778).
+  const toast = <StatusToasts error={report.toast} onClearError={report.clearToast} onClearSuccess={() => {}} />;
 
   if (totals.product_count === 0) {
     return (
       <div className="analytics-tab">
+        {toast}
         <div className="empty-state">No sales or purchases in this period.</div>
       </div>
     );
@@ -170,6 +185,7 @@ export default function ProductPerformanceTab({ filters }: { filters: AnalyticsF
 
   return (
     <div className="analytics-tab">
+      {toast}
       <section className="stats-grid stats-grid--dense">
         <article className="stat-card">
           <p className="eyebrow">Revenue (ex-GST)</p>

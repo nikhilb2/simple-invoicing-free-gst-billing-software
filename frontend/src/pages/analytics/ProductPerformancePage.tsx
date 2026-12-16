@@ -1,7 +1,10 @@
 import axios from 'axios';
 import { Link, useParams } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { ArrowLeft, RotateCw } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
+import { ArrowLeft } from 'lucide-react';
+import { LoadFailedPanel } from '../../components/LoadFailed';
+import StatusToasts from '../../components/StatusToasts';
 import { fetchProductPerformanceDetail } from '../../features/analytics/api';
 import { fetchProductById } from '../../features/invoices/api';
 import {
@@ -24,6 +27,7 @@ import type {
   ProductPerformanceDetail,
   ProductPerformanceRow,
 } from '../../features/analytics/types';
+import { useReportLoad } from '../../features/analytics/useReportLoad';
 import useAnalyticsFilters from '../../features/analytics/useAnalyticsFilters';
 import formatCurrency, { formatCompactCurrency, formatDate } from '../../utils/formatting';
 import AnalyticsFilters from './AnalyticsFilters';
@@ -61,6 +65,12 @@ export default function ProductPerformancePage() {
     retry: (failureCount, error) => !isNotFound(error) && failureCount < 1,
   });
 
+  // The first load failing leaves only the title and the message (#1778).
+  const [firstLoadFailed, setFirstLoadFailed] = useState(false);
+  const loadedOnce = useRef(false);
+  const link = useMemo(() => ({ loadedOnce, setFirstLoadFailed }), []);
+  const report = useReportLoad(query, 'Unable to load product performance', link);
+
   const data = query.data;
   // With a reversed range the report isn't fetched, so fetch just the name for the heading.
   const nameQuery = useQuery({
@@ -88,7 +98,9 @@ export default function ProductPerformancePage() {
         </div>
       </section>
 
-      {!notFound && (
+      <StatusToasts error={report.toast} onClearError={report.clearToast} onClearSuccess={() => {}} />
+
+      {!notFound && !firstLoadFailed && (
         <AnalyticsFilters
           filters={filters}
           onChange={onFiltersChange}
@@ -106,15 +118,9 @@ export default function ProductPerformancePage() {
         </div>
       ) : rangeError ? null : query.isLoading ? (
         <div className="empty-state">Loading product performance…</div>
-      ) : query.error || !data ? (
-        <div className="empty-state">
-          Unable to load product performance.{' '}
-          <button type="button" className="button button--ghost" onClick={() => query.refetch()}>
-            <RotateCw size={16} aria-hidden="true" />
-            Retry
-          </button>
-        </div>
-      ) : (
+      ) : report.failed ? (
+        <LoadFailedPanel page="analytics" reason={report.reason} onRetry={report.retry} />
+      ) : !data ? null : (
         <ProductPerformanceBody data={data} partyFiltered={filters.ledgerId !== undefined} />
       )}
     </div>
