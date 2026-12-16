@@ -1014,7 +1014,7 @@ def _tax_ledger_csv(entries: list[TaxLedgerEntry]) -> str:
             f"{entry.debit_igst + entry.credit_igst:.2f}",
             "0.00",
             f"{total_amount:.2f}",
-            _tax_ledger_direction(entry.source_voucher_type, entry.entry_type),
+            _tax_ledger_direction(entry.source_voucher_type, entry.entry_type, entry.gst_excluded),
         ])
     return csv_buffer.getvalue()
 
@@ -1024,8 +1024,14 @@ def _note_voucher_type(source_voucher_type: str) -> str:
     return "Credit Note" if source_voucher_type == "sales" else "Debit Note"
 
 
-def _tax_ledger_direction(source_voucher_type: str, entry_type: str) -> str:
-    """Debit is output tax (or a purchase note that reverses input). Credit is the other way."""
+def _tax_ledger_direction(source_voucher_type: str, entry_type: str, gst_excluded: bool = False) -> str:
+    """Debit is output tax (or a purchase note that reverses input). Credit is the other way.
+
+    A credit note past the Section 34 deadline is on neither side, so a column
+    added up by direction still matches the totals.
+    """
+    if gst_excluded:
+        return "Not counted"
     on_debit = source_voucher_type == "sales"
     if entry_type == "credit_note":
         on_debit = not on_debit
@@ -1651,6 +1657,35 @@ def download_tax_ledger_pdf(
     )
 
 
+def _late_credit_note_ids(
+    db: Session, period_start: datetime, period_end: datetime, company_id: int | None,
+) -> set[int]:
+    """Active notes in the period with any sales invoice past its Section 34 deadline.
+
+    One late invoice makes the whole note late, so this looks at every line of
+    the note, whatever voucher type or GST rate the ledger is filtered to.
+    """
+    query = (
+        db.query(CreditNote.id, CreditNote.credit_note_date, Invoice.invoice_date, Invoice.invoice_number)
+        .join(CreditNoteItem, CreditNoteItem.credit_note_id == CreditNote.id)
+        .join(Invoice, Invoice.id == CreditNoteItem.invoice_id)
+        .filter(
+            CreditNote.status == "active",
+            CreditNote.credit_note_date >= period_start,
+            CreditNote.credit_note_date <= period_end,
+            Invoice.voucher_type == "sales",
+        )
+        .distinct()
+    )
+    if company_id is not None:
+        query = query.filter(company_scope(CreditNote.company_id, company_id))
+    return {
+        note_id
+        for note_id, note_date, invoice_date, invoice_number in query
+        if section34_warning(note_date, invoice_date, invoice_number or "")
+    }
+
+
 def _build_full_tax_ledger(
     db: Session,
     from_date: date,
@@ -1767,12 +1802,16 @@ def _build_full_tax_ledger(
         .all()
     )
 
+    late_note_ids = _late_credit_note_ids(db, period_start, period_end, company_id) if cn_rows else set()
     for row in cn_rows:
-        cgst_amount = float(row.cgst_amount or 0)
-        sgst_amount = float(row.sgst_amount or 0)
-        igst_amount = float(row.igst_amount or 0)
-        total_tax = cgst_amount + sgst_amount + igst_amount
         source_is_sales = row.source_voucher_type == "sales"
+        # Only the sales side of a late note is left out, as in GSTR-3B.
+        gst_excluded = source_is_sales and row.entry_id in late_note_ids
+        counted_taxable = 0.0 if gst_excluded else float(row.taxable_amount or 0)
+        cgst_amount = 0.0 if gst_excluded else float(row.cgst_amount or 0)
+        sgst_amount = 0.0 if gst_excluded else float(row.sgst_amount or 0)
+        igst_amount = 0.0 if gst_excluded else float(row.igst_amount or 0)
+        total_tax = cgst_amount + sgst_amount + igst_amount
         entries.append(TaxLedgerEntry(
             entry_id=row.entry_id,
             entry_type="credit_note",
@@ -1785,8 +1824,8 @@ def _build_full_tax_ledger(
             particulars=f"{_note_voucher_type(row.source_voucher_type)} against {row.source_voucher_type.title()} Invoice",
             gst_rate=float(row.gst_rate or 0),
             taxable_amount=float(row.taxable_amount or 0),
-            debit_taxable=0.0 if source_is_sales else float(row.taxable_amount or 0),
-            credit_taxable=float(row.taxable_amount or 0) if source_is_sales else 0.0,
+            debit_taxable=0.0 if source_is_sales else counted_taxable,
+            credit_taxable=counted_taxable if source_is_sales else 0.0,
             debit_cgst=0.0 if source_is_sales else cgst_amount,
             debit_sgst=0.0 if source_is_sales else sgst_amount,
             debit_igst=0.0 if source_is_sales else igst_amount,
@@ -1795,6 +1834,7 @@ def _build_full_tax_ledger(
             credit_sgst=sgst_amount if source_is_sales else 0.0,
             credit_igst=igst_amount if source_is_sales else 0.0,
             credit_total_tax=total_tax if source_is_sales else 0.0,
+            gst_excluded=gst_excluded,
         ))
 
     entries.sort(key=lambda entry: (*_entry_order(entry), entry.entry_id, entry.gst_rate))
@@ -1845,7 +1885,7 @@ def _build_tax_ledger_pdf_html(
             <td>{entry.date.date().isoformat()}</td>
             <td>{_e(entry.reference_number)}</td>
             <td>{_e(entry.voucher_type)}</td>
-            <td>{_e(_tax_ledger_direction(entry.source_voucher_type, entry.entry_type))}</td>
+            <td>{_e(_tax_ledger_direction(entry.source_voucher_type, entry.entry_type, entry.gst_excluded))}</td>
             <td class="party">{_e(entry.ledger_name)}</td>
             <td>{_e(entry.ledger_gst or '')}</td>
             <td>{_fmt_rate(entry.gst_rate)}%</td>

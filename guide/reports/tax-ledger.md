@@ -24,6 +24,8 @@ There is one row per invoice per GST rate. Credit notes show with a **Credit Not
 | Credit note against a sale | Credit (reverses output tax) |
 | Credit note against a purchase | Debit (reverses input tax) |
 
+A credit note dated after the [GST deadline for its sale](../sales/credit-notes#gst-deadline-for-a-sales-credit-note) is listed with its taxable value but no GST, and the totals leave it out. GSTR-1 and the GSTR-3B worksheet leave it out too.
+
 ## Period totals and GST payable
 
 **Period totals** adds up taxable value and GST, and shows the balance for each of CGST, SGST and IGST.
@@ -42,4 +44,4 @@ It does not include credit carried in from earlier periods, reverse charge or yo
 
 ## Export
 
-**Export PDF** and **Export CSV** download the entries using your current filters. The CSV ends with a **Direction** column (`Debit` or `Credit`), and the PDF shows Type and Direction columns, so a column total matches the net. A note against a sale is a Credit Note; a note against a purchase is a Debit Note.
+**Export PDF** and **Export CSV** download the entries using your current filters. The CSV ends with a **Direction** column (`Debit` or `Credit`, or `Not counted` for a credit note past the GST deadline), and the PDF shows Type and Direction columns, so the `Debit` rows minus the `Credit` rows match the net. A note against a sale is a Credit Note; a note against a purchase is a Debit Note.

@@ -75,7 +75,7 @@ a note dated 1 December is past the limit.
 
 The app still allows the note, as a **commercial credit note**, and shows a warning after creating it.
 It changes the customer's balance and, for returns, stock. GSTR-1 validation names it,
-but the JSON and CSV exports, HSN summary and GSTR-3B worksheet exclude its GST reduction.
+but the JSON and CSV exports, HSN summary, GSTR-3B worksheet and [Tax Ledger](../reports/tax-ledger) exclude its GST reduction.
 Its number stays in GSTR-1 Table 13.
 
 ![Warning after creating a credit note past the GST deadline](/screens/credit-note-deadline.png)

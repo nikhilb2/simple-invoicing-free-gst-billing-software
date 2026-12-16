@@ -1066,6 +1066,8 @@ export type TaxLedgerEntry = {
   credit_sgst: number;
   credit_igst: number;
   credit_total_tax: number;
+  /** A credit note past the Section 34 deadline: no GST, and not in the totals. */
+  gst_excluded: boolean;
 };
 
 export type TaxLedgerTotals = {

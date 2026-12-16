@@ -249,6 +249,9 @@ class TaxLedgerEntry(BaseModel):
     credit_sgst: float
     credit_igst: float
     credit_total_tax: float
+    # A credit note past the Section 34 deadline: listed with its value, but it
+    # takes no GST off and is left out of the totals, as in GSTR-1 and GSTR-3B.
+    gst_excluded: bool = False
 
 
 class TaxLedgerTotals(BaseModel):
