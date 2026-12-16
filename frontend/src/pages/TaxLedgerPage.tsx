@@ -5,6 +5,7 @@ import { useCompanyHasInvoice } from '../features/firstInvoiceTour/useCompanyHas
 import { isFirstRun } from '../utils/getStarted';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import api, { getApiErrorMessage, getBlobErrorMessage } from '../api/client';
+import TaxLedgerTypeCell from './tax-ledger/TaxLedgerTypeCell';
 import StatusToasts from '../components/StatusToasts';
 import PaperSizePicker from '../components/PaperSizePicker';
 import { usePaperChoice } from '../hooks/usePaperChoice';
@@ -314,11 +315,6 @@ function TaxLedgerReport() {
                     entry.source_voucher_type === 'sales'
                       ? 'tax-ledger-row--sales'
                       : 'tax-ledger-row--purchase';
-                  const typeBadgeClass =
-                    entry.source_voucher_type === 'sales'
-                      ? 'invoice-type-badge invoice-type-badge--sales'
-                      : 'invoice-type-badge invoice-type-badge--purchase';
-
                   return (
                     <tr
                       key={`${entry.entry_type}-${entry.entry_id}-${entry.gst_rate}`}
@@ -336,14 +332,7 @@ function TaxLedgerReport() {
                         {entry.ledger_gst || '-'}
                       </td>
                       <td>
-                        <div className="tax-ledger-type-cell">
-                          <span className={typeBadgeClass}>
-                            {entry.source_voucher_type}
-                          </span>
-                          {entry.entry_type === 'credit_note' ? (
-                            <span className="tax-ledger-note-tag">Credit Note</span>
-                          ) : null}
-                        </div>
+                        <TaxLedgerTypeCell entry={entry} />
                       </td>
                       <td>{entry.gst_rate.toFixed(2)}%</td>
                       <td className="text-right">

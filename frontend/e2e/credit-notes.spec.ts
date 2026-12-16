@@ -93,6 +93,8 @@ test.describe('Credit notes', () => {
     await page.fill('#credit-note-supplier-date', '2026-09-01');
 
     await page.locator('label:has(input[type="checkbox"])').first().click();
+    // A supplier's note never says it won't reduce GST (#1808).
+    await expect(page.getByText('This credit note won’t reduce your GST.')).toBeHidden();
     await page.locator('input[type="number"]').first().fill('4');
 
     await page.click('button:has-text("Save supplier credit note")');

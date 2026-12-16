@@ -1054,6 +1054,11 @@ input[type='radio'] {
   font-weight: 600;
 }
 
+/* The late credit note box sits 12px under the invoice list (#1808). */
+.field-warning.credit-note-late-warning {
+  margin-top: 12px;
+}
+
 .field-warning--action {
   flex-direction: column;
   align-items: stretch;
@@ -5013,6 +5018,15 @@ a.invoice-row {
   align-items: center;
 }
 
+.tax-ledger-type-cell--stacked {
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.tax-ledger-type-cell--stacked .tax-ledger-note-tag {
+  white-space: nowrap;
+}
+
 .tax-ledger-note-tag {
   display: inline-flex;
   align-items: center;
@@ -5025,6 +5039,13 @@ a.invoice-row {
   color: var(--text-on-info-tint-3);
   border: 1px solid rgb(var(--rgb-tag-line) / 0.28);
   background: rgb(var(--rgb-info) / 0.12);
+}
+
+/* A late credit note's GST is blank on purpose (#1808): the field-warning colours say so. */
+.tax-ledger-note-tag.tax-ledger-note-tag--excluded {
+  color: var(--warning);
+  border-color: rgb(var(--rgb-warning) / 0.4);
+  background: rgb(var(--rgb-warning) / 0.15);
 }
 
 .invoice-compact-card {

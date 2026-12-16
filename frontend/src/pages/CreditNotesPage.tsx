@@ -56,6 +56,8 @@ import type {
 import formatCurrency, { formatDate, plural } from '../utils/formatting';
 import { roundMoney } from '../utils/invoiceTotals';
 import { backdatedNoteWarning, creditNoteDateChoice as nextCreditNoteDateChoice, shownCreditNoteDate } from '../utils/creditNoteDate';
+import { lateNoteWarning } from '../utils/creditNoteDeadline';
+import LateNoteWarning from './credit-notes/LateNoteWarning';
 import { creditNoteInvoiceLabels } from '../utils/creditNoteInvoices';
 import { CREDIT_NOTE_NOTICE_TITLE, creditNoteSaveLabel, hasSerialTicks, type RestoredCreditNote } from '../utils/creditNoteDraft';
 import { creditNoteCancelMessage } from '../utils/creditNoteCancelMessage';
@@ -821,6 +823,17 @@ export default function CreditNotesPage() {
   // Nothing is filed for an inward note, so its date moves no return.
   const backdatedWarning = direction === 'outward' ? backdatedNoteWarning(creditNoteDate, today) : null;
 
+  // A note past the GST deadline says so before saving (#1808), for a customer's note only.
+  const lateWarning = useMemo(() => {
+    const customerName = ledgers.find((ledger) => String(ledger.id) === selectedLedgerId)?.name || 'this customer';
+    return lateNoteWarning(
+      creditNoteDate,
+      filteredInvoices.filter((invoice) => selectedInvoiceMap.has(invoice.id)),
+      customerName,
+      direction,
+    );
+  }, [creditNoteDate, direction, filteredInvoices, ledgers, selectedInvoiceMap, selectedLedgerId]);
+
   /* The customer whose name was typed over (#1393): nobody is picked, so Save is off, until a pick or Escape. */
   const unpickedLedgerRef = useRef('');
   function unpickLedger() {
@@ -1445,6 +1458,7 @@ export default function CreditNotesPage() {
                       );
                     })}
                   </div>
+                  {lateWarning ? <LateNoteWarning warning={lateWarning} /> : null}
                 </div>
 
                 <div className="panel" style={{ padding: '16px' }}>
