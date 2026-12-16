@@ -1063,212 +1063,21 @@ def get_tax_ledger(
     if from_date > to_date:
         raise HTTPException(status_code=400, detail="from_date must be before or equal to to_date")
 
-    period_start = datetime.combine(from_date, time.min)
-    period_end = datetime.combine(to_date, time.max)
-
-    invoice_query = (
-        db.query(
-            Invoice.id.label("entry_id"),
-            Invoice.invoice_date.label("entry_date"),
-            Invoice.voucher_type.label("source_voucher_type"),
-            Invoice.invoice_number.label("reference_number"),
-            Invoice.ledger_name.label("ledger_name"),
-            Invoice.ledger_gst.label("ledger_gst"),
-            InvoiceItem.gst_rate.label("gst_rate"),
-            func.coalesce(func.sum(InvoiceItem.taxable_amount), 0).label("taxable_amount"),
-            func.coalesce(func.sum(InvoiceItem.cgst_amount), 0).label("cgst_amount"),
-            func.coalesce(func.sum(InvoiceItem.sgst_amount), 0).label("sgst_amount"),
-            func.coalesce(func.sum(InvoiceItem.igst_amount), 0).label("igst_amount"),
-        )
-        .join(InvoiceItem, InvoiceItem.invoice_id == Invoice.id)
-        .filter(Invoice.status == "active")
-        .filter(Invoice.invoice_date >= period_start)
-        .filter(Invoice.invoice_date <= period_end)
-    )
-    if company_id is not None:
-        invoice_query = invoice_query.filter(company_scope(Invoice.company_id, company_id))
-
-    if voucher_type is not None:
-        invoice_query = invoice_query.filter(Invoice.voucher_type == voucher_type)
-    if gst_rate is not None:
-        invoice_query = invoice_query.filter(InvoiceItem.gst_rate == gst_rate)
-
-    invoice_rows = (
-        invoice_query
-        .group_by(
-            Invoice.id,
-            Invoice.invoice_date,
-            Invoice.voucher_type,
-            Invoice.invoice_number,
-            Invoice.ledger_name,
-            Invoice.ledger_gst,
-            InvoiceItem.gst_rate,
-        )
-        .order_by(Invoice.invoice_date.asc(), Invoice.id.asc(), InvoiceItem.gst_rate.asc())
-        .all()
-    )
-
-    credit_note_query = (
-        db.query(
-            CreditNote.id.label("entry_id"),
-            CreditNote.credit_note_date.label("entry_date"),
-            Invoice.voucher_type.label("source_voucher_type"),
-            CreditNote.credit_note_number.label("reference_number"),
-            Invoice.ledger_name.label("ledger_name"),
-            Invoice.ledger_gst.label("ledger_gst"),
-            CreditNoteItem.gst_rate.label("gst_rate"),
-            func.coalesce(func.sum(CreditNoteItem.taxable_amount), 0).label("taxable_amount"),
-        func.coalesce(
-          func.sum(
-            case(
-              (func.coalesce(InvoiceItem.igst_amount, 0) > 0, 0),
-              else_=CreditNoteItem.tax_amount / 2,
-            )
-          ),
-          0,
-        ).label("cgst_amount"),
-        func.coalesce(
-          func.sum(
-            case(
-              (func.coalesce(InvoiceItem.igst_amount, 0) > 0, 0),
-              else_=CreditNoteItem.tax_amount / 2,
-            )
-          ),
-          0,
-        ).label("sgst_amount"),
-        func.coalesce(
-          func.sum(
-            case(
-              (func.coalesce(InvoiceItem.igst_amount, 0) > 0, CreditNoteItem.tax_amount),
-              else_=0,
-            )
-          ),
-          0,
-        ).label("igst_amount"),
-        )
-        .join(CreditNoteItem, CreditNoteItem.credit_note_id == CreditNote.id)
-        .join(Invoice, Invoice.id == CreditNoteItem.invoice_id)
-      .outerjoin(InvoiceItem, InvoiceItem.id == CreditNoteItem.invoice_item_id)
-        .filter(CreditNote.status == "active")
-        .filter(CreditNote.credit_note_date >= period_start)
-        .filter(CreditNote.credit_note_date <= period_end)
-    )
-    if company_id is not None:
-      credit_note_query = credit_note_query.filter(company_scope(CreditNote.company_id, company_id))
-
-    if voucher_type is not None:
-        credit_note_query = credit_note_query.filter(Invoice.voucher_type == voucher_type)
-    if gst_rate is not None:
-        credit_note_query = credit_note_query.filter(CreditNoteItem.gst_rate == gst_rate)
-
-    credit_note_rows = (
-        credit_note_query
-        .group_by(
-            CreditNote.id,
-            CreditNote.credit_note_date,
-            Invoice.voucher_type,
-            CreditNote.credit_note_number,
-            Invoice.ledger_name,
-            Invoice.ledger_gst,
-            CreditNoteItem.gst_rate,
-        )
-        .order_by(CreditNote.credit_note_date.asc(), CreditNote.id.asc(), CreditNoteItem.gst_rate.asc())
-        .all()
-    )
-
-    entries: list[TaxLedgerEntry] = []
-    for row in invoice_rows:
-        cgst_amount = float(row.cgst_amount or 0)
-        sgst_amount = float(row.sgst_amount or 0)
-        igst_amount = float(row.igst_amount or 0)
-        total_tax = cgst_amount + sgst_amount + igst_amount
-
-        is_sales = row.source_voucher_type == "sales"
-        entries.append(TaxLedgerEntry(
-            entry_id=row.entry_id,
-            entry_type="invoice",
-            date=row.entry_date,
-            voucher_type=row.source_voucher_type.title(),
-            source_voucher_type=row.source_voucher_type,
-            reference_number=row.reference_number or f"INV-{row.entry_id}",
-            ledger_name=row.ledger_name or "Unknown ledger",
-            ledger_gst=row.ledger_gst,
-            particulars=f"{row.source_voucher_type.title()} Invoice",
-            gst_rate=float(row.gst_rate or 0),
-            taxable_amount=float(row.taxable_amount or 0),
-            debit_taxable=float(row.taxable_amount or 0) if is_sales else 0.0,
-            credit_taxable=0.0 if is_sales else float(row.taxable_amount or 0),
-            debit_cgst=cgst_amount if is_sales else 0.0,
-            debit_sgst=sgst_amount if is_sales else 0.0,
-            debit_igst=igst_amount if is_sales else 0.0,
-            debit_total_tax=total_tax if is_sales else 0.0,
-            credit_cgst=0.0 if is_sales else cgst_amount,
-            credit_sgst=0.0 if is_sales else sgst_amount,
-            credit_igst=0.0 if is_sales else igst_amount,
-            credit_total_tax=0.0 if is_sales else total_tax,
-        ))
-
-    for row in credit_note_rows:
-        cgst_amount = float(row.cgst_amount or 0)
-        sgst_amount = float(row.sgst_amount or 0)
-        igst_amount = float(row.igst_amount or 0)
-        total_tax = cgst_amount + sgst_amount + igst_amount
-
-        source_is_sales = row.source_voucher_type == "sales"
-        entries.append(TaxLedgerEntry(
-            entry_id=row.entry_id,
-            entry_type="credit_note",
-            date=row.entry_date,
-            voucher_type=_note_voucher_type(row.source_voucher_type),
-            source_voucher_type=row.source_voucher_type,
-            reference_number=row.reference_number or f"CN-{row.entry_id}",
-            ledger_name=row.ledger_name or "Unknown ledger",
-            ledger_gst=row.ledger_gst,
-            particulars=f"{_note_voucher_type(row.source_voucher_type)} against {row.source_voucher_type.title()} Invoice",
-            gst_rate=float(row.gst_rate or 0),
-            taxable_amount=float(row.taxable_amount or 0),
-            debit_taxable=0.0 if source_is_sales else float(row.taxable_amount or 0),
-            credit_taxable=float(row.taxable_amount or 0) if source_is_sales else 0.0,
-            debit_cgst=0.0 if source_is_sales else cgst_amount,
-            debit_sgst=0.0 if source_is_sales else sgst_amount,
-            debit_igst=0.0 if source_is_sales else igst_amount,
-            debit_total_tax=0.0 if source_is_sales else total_tax,
-            credit_cgst=cgst_amount if source_is_sales else 0.0,
-            credit_sgst=sgst_amount if source_is_sales else 0.0,
-            credit_igst=igst_amount if source_is_sales else 0.0,
-            credit_total_tax=total_tax if source_is_sales else 0.0,
-        ))
-
-    entries.sort(key=lambda entry: (*_entry_order(entry), entry.entry_id, entry.gst_rate))
+    result = _build_full_tax_ledger(db, from_date, to_date, voucher_type, gst_rate, company_id)
+    result.fy_label = fy_label
+    result.financial_year_id = financial_year_id
 
     # Totals and liability always cover every entry; only the rows are paged.
-    totals = _build_tax_ledger_totals(entries)
-    liability = _build_tax_liability(entries)
-    paging: dict = {}
     if page is not None or page_size is not None:
         size = page_size or 50
         current = page or 1
-        total_entries = len(entries)
-        paging = {
-            "page": current,
-            "page_size": size,
-            "total": total_entries,
-            "total_pages": (total_entries + size - 1) // size if total_entries > 0 else 1,
-        }
-        entries = entries[(current - 1) * size: current * size]
-
-    return TaxLedgerOut(
-        from_date=from_date,
-        to_date=to_date,
-        voucher_type=voucher_type,
-        gst_rate=gst_rate,
-        entries=entries,
-        totals=totals,
-        liability=liability,
-        fy_label=fy_label,
-        financial_year_id=financial_year_id,
-        **paging,
-    )
+        total_entries = len(result.entries)
+        result.page = current
+        result.page_size = size
+        result.total = total_entries
+        result.total_pages = (total_entries + size - 1) // size if total_entries > 0 else 1
+        result.entries = result.entries[(current - 1) * size: current * size]
+    return result
 
 
 @router.get("/{ledger_id}", response_model=LedgerOut)
@@ -1850,7 +1659,7 @@ def _build_full_tax_ledger(
     gst_rate: float | None,
     company_id: int | None,
 ) -> TaxLedgerOut:
-    """Shared builder for tax ledger data used by CSV/PDF endpoints."""
+    """The tax ledger for a period: the screen, the CSV and the PDF all use this."""
     period_start = datetime.combine(from_date, time.min)
     period_end = datetime.combine(to_date, time.max)
 
