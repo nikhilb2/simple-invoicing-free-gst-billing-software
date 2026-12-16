@@ -24,7 +24,7 @@ There is one row per invoice per GST rate. Credit notes show with a **Credit Not
 | Credit note against a sale | Credit (reverses output tax) |
 | Credit note against a purchase | Debit (reverses input tax) |
 
-A credit note dated after the [GST deadline for its sale](../sales/credit-notes#gst-deadline-for-a-sales-credit-note) is listed with its taxable value but no GST, and the totals leave it out. GSTR-1 and the GSTR-3B worksheet leave it out too.
+A credit note dated after the [GST deadline for its sale](../sales/credit-notes#gst-deadline-for-a-sales-credit-note) is listed with its taxable value but no GST, a **GST not counted** tag next to **Credit Note** says why, and the totals leave it out. GSTR-1 and the GSTR-3B worksheet leave it out too.
 
 ## Period totals and GST payable
 

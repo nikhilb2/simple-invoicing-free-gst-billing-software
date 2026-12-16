@@ -73,12 +73,14 @@ A note dated in an earlier month changes the GSTR-1 for that month, and later re
 For example, a sale on 10 March 2025 has an outer deadline of 30 November 2025. That day is included;
 a note dated 1 December is past the limit.
 
-The app still allows the note, as a **commercial credit note**, and shows a warning after creating it.
+The app still allows the note, as a **commercial credit note**, and warns you twice: in an amber box under **Pick the invoices** as soon as you tick a late invoice, and again after creating it.
 It changes the customer's balance and, for returns, stock. GSTR-1 validation names it,
 but the JSON and CSV exports, HSN summary, GSTR-3B worksheet and [Tax Ledger](../reports/tax-ledger) exclude its GST reduction.
 Its number stays in GSTR-1 Table 13.
 
 ![Warning after creating a credit note past the GST deadline](/screens/credit-note-deadline.png)
+
+The box updates as you tick invoices and change the **Date**. It never stops you from saving, and when you also ticked invoices that are not late it suggests a separate note for them.
 
 Each original invoice is checked. If any is past its deadline, the whole note is excluded
 from GST reductions, so raise separate notes for eligible and expired invoices.
