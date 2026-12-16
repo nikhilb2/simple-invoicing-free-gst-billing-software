@@ -7,6 +7,7 @@ import DashboardPage from './DashboardPage';
 import LedgersPage from './LedgersPage';
 import InvoiceDuesPage from './InvoiceDuesPage';
 import CreditNotesPage from './CreditNotesPage';
+import DayBookPage from './DayBookPage';
 import CreditNotesList from './credit-notes/CreditNotesList';
 import { FIRST_INVOICE_QUERY_KEY } from '../features/firstInvoiceTour/tourSteps';
 import { activeCompanyId } from '../utils/getStarted';
@@ -108,6 +109,14 @@ const pages: PageCase[] = [
     gone: ['All (0)', 'No credit notes yet', 'New credit note', 'Export CSV', 'No bills yet', 'Finish your first bill', 'Nothing matches these filters'],
     filters: ['id="credit-note-search"', 'aria-label="Filter by status"'],
   },
+  {
+    name: 'Day Book',
+    Page: DayBookPage,
+    what: LOAD_FAILED_WHAT.dayBook,
+    title: 'Day book',
+    gone: ['0 vouchers', '₹0.00', 'No vouchers found', 'No vouchers match', 'Period debit', 'Period credit', 'Export PDF', 'No bills yet', 'Finish your first bill'],
+    filters: ['id="day-book-from"', 'id="day-book-to"', 'id="day-book-voucher-type"', 'id="day-book-search"'],
+  },
 ];
 
 beforeEach(() => {
@@ -142,7 +151,7 @@ describe.each(pages)('$name when the server does not answer (issue 1778)', ({ Pa
     const html = render(Page);
     expect(html).toContain(loadFailedMessage(what));
     expect(html.match(/>Try again<\/button>/g)).toHaveLength(1);
-    for (const text of gone.filter((g) => !['Create ledger', 'New credit note', 'Send reminders to all', 'Export CSV'].includes(g))) {
+    for (const text of gone.filter((g) => !['Create ledger', 'New credit note', 'Send reminders to all', 'Export CSV', 'Export PDF'].includes(g))) {
       expect(html).not.toContain(text);
     }
     for (const filter of filters) expect(html).toContain(filter);

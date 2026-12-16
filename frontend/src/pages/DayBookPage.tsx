@@ -8,6 +8,9 @@ import { usePaperChoice } from '../hooks/usePaperChoice';
 import ScopeBar, { Metric } from '../components/ScopeBar';
 import DateRangePresets from '../components/DateRangePresets';
 import LoadingState from '../components/LoadingState';
+import { LoadFailed, LoadFailedPanel } from '../components/LoadFailed';
+import { useLoadStatus } from '../hooks/useLoadStatus';
+import { loadView } from '../utils/loadStatus';
 import FirstBillEmptyState from '../components/FirstBillEmptyState';
 import { useCompanyHasInvoice } from '../features/firstInvoiceTour/useCompanyHasInvoice';
 import { isFirstRun } from '../utils/getStarted';
@@ -186,7 +189,13 @@ export default function DayBookPage() {
   // range keeps its own handling and is deliberately not a URL param here.
   const [searchParams, setSearchParams] = useSearchParams();
   const { search, voucherType: requestedVoucherType } = parseDayBookFilters(searchParams);
-  const [loading, setLoading] = useState(true);
+  const load = useLoadStatus();
+  const { loading, failed, firstLoadFailed, reason } = loadView(load.state);
+  const { start, succeed, fail } = load;
+  // Try again bumps these to repeat the vouchers and the currency request (#1778).
+  const [reloadKey, setReloadKey] = useState(0);
+  const [companyKey, setCompanyKey] = useState(0);
+  const [companyError, setCompanyError] = useState('');
   const [downloading, setDownloading] = useState<'pdf' | 'csv' | null>(null);
   const [error, setError] = useState('');
   const [paper, setPaper, requestPaper] = usePaperChoice(true);
@@ -201,7 +210,7 @@ export default function DayBookPage() {
 
     (async () => {
       try {
-        setLoading(true);
+        start();
         setError('');
 
         const response = await api.get<DayBook>('/ledgers/day-book', {
@@ -213,19 +222,19 @@ export default function DayBookPage() {
 
         if (cancelled) return;
         setDayBook(response.data);
+        succeed();
       } catch (err) {
         if (cancelled) return;
         setDayBook(null);
-        setError(getApiErrorMessage(err, 'Unable to load day book'));
-      } finally {
-        if (!cancelled) setLoading(false);
+        // The first load shows only the message, so no toast (#1778).
+        setError(fail(err, 'Unable to load day book') ?? '');
       }
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [period.fromDate, period.toDate]);
+  }, [period.fromDate, period.toDate, reloadKey, start, succeed, fail]);
 
   // Company settings never change with the period, so this loads once on
   // mount instead of riding along with every day book fetch.
@@ -235,16 +244,19 @@ export default function DayBookPage() {
     (async () => {
       try {
         const response = await api.get<CompanyProfile>('/company/');
-        if (!cancelled) setCompany(response.data);
+        if (!cancelled) {
+          setCompany(response.data);
+          setCompanyError('');
+        }
       } catch (err) {
-        if (!cancelled) setError(getApiErrorMessage(err, 'Unable to load company'));
+        if (!cancelled) setCompanyError(getApiErrorMessage(err, 'Unable to load company'));
       }
     })();
 
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [companyKey]);
 
   // Re-initialise date range when active FY changes
   useEffect(() => {
@@ -327,6 +339,19 @@ export default function DayBookPage() {
     rowCount: allEntries.length,
   });
 
+  function retry() {
+    setReloadKey((key) => key + 1);
+    // The currency failed along with the vouchers: ask for it again too (#1778).
+    if (company === null) setCompanyKey((key) => key + 1);
+  }
+
+  // The company request has no message of its own while the first load has failed: one message is enough.
+  const toastError = error || (firstLoadFailed ? '' : companyError);
+  const clearToast = () => {
+    setError('');
+    setCompanyError('');
+  };
+
   async function handleDownload(format: 'pdf' | 'csv') {
     try {
       setDownloading(format);
@@ -362,7 +387,7 @@ export default function DayBookPage() {
           <h1 className="page-title">Day book</h1>
           <p className="section-copy">A minimal Tally-style voucher register for the selected period.</p>
         </div>
-        {showFirstBill ? null : (
+        {showFirstBill || failed ? null : (
           <div className="status-chip">
             {filtered ? `${entries.length} of ${plural(allEntries.length, 'voucher')}` : plural(allEntries.length, 'voucher')}
           </div>
@@ -375,8 +400,13 @@ export default function DayBookPage() {
         </section>
       ) : null}
 
-      <StatusToasts error={error} onClearError={() => setError('')} onClearSuccess={() => {}} />
+      <StatusToasts error={toastError} onClearError={clearToast} onClearSuccess={() => {}} />
 
+      {/* The first load failed: the title and the message, nothing to filter, count or export (#1778). */}
+      {firstLoadFailed ? <LoadFailedPanel page="dayBook" reason={reason} onRetry={retry} /> : null}
+
+      {firstLoadFailed ? null : (
+      <>
       <ScopeBar
         presets={(
           <DateRangePresets
@@ -385,7 +415,7 @@ export default function DayBookPage() {
             fy={activeFY}
           />
         )}
-        metrics={(
+        metrics={failed ? null : (
           <>
             <Metric label="Period debit" value={<SidedAmount amount={dayBook?.total_debit ?? 0} side="Dr" currencyCode={activeCurrencyCode} />} />
             <Metric label="Period credit" value={<SidedAmount amount={dayBook?.total_credit ?? 0} side="Cr" currencyCode={activeCurrencyCode} />} />
@@ -442,7 +472,8 @@ export default function DayBookPage() {
             onChange={(event) => updateDayBookFilters({ voucherType: event.target.value })}
           >
             <option value="all">All types</option>
-            {voucherTypes.map((type) => (
+            {/* A failed load leaves no kinds to list; the chosen one stays so the filter reads as set. */}
+            {(failed && voucherType !== 'all' && !voucherTypes.includes(voucherType) ? [...voucherTypes, voucherType] : voucherTypes).map((type) => (
               <option key={type} value={type}>{type}</option>
             ))}
           </select>
@@ -477,7 +508,9 @@ export default function DayBookPage() {
 
           {loading ? <LoadingState message="Loading vouchers..." /> : null}
 
-          {!loading && entries.length === 0 ? (
+          {failed ? <LoadFailed page="dayBook" reason={reason} onRetry={retry} /> : null}
+
+          {!loading && !failed && entries.length === 0 ? (
             <div className="empty-state">
               {allEntries.length === 0
                 ? 'No vouchers found for this period.'
@@ -485,7 +518,7 @@ export default function DayBookPage() {
             </div>
           ) : null}
 
-          {!loading && entries.length > 0 ? (
+          {!loading && !failed && entries.length > 0 ? (
             <DayBookRegister
               days={days}
               activeCurrencyCode={activeCurrencyCode}
@@ -496,6 +529,8 @@ export default function DayBookPage() {
           ) : null}
         </article>
       </section>
+      )}
+      </>
       )}
     </div>
   );
