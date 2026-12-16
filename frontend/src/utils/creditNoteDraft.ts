@@ -1,5 +1,5 @@
 import type { CreditNoteDirection, Invoice, InvoiceItem } from '../types/api';
-import { leftToReturn } from './creditNoteReturns';
+import { isFullyReturned, leftToReturn } from './creditNoteReturns';
 
 /**
  * The unfinished New credit note kept for the form (#870, step 5).
@@ -214,22 +214,25 @@ export type RestoredCreditNote = {
   droppedInvoices: number;
   /** Bills left out because they were edited since, so the typed amounts no longer belong to a line. */
   editedInvoices: number;
+  /** Bills left out of a goods return because nothing on them is left to return. */
+  returnedInvoices: number;
   customerDropped: boolean;
 };
 
 /** Why a kept bill can't come back, or null when it can. */
-function takenOffReason(draft: CreditNoteDraft, bill: CreditNoteDraftBill | undefined): 'cancelled' | 'edited' | null {
+function takenOffReason(draft: CreditNoteDraft, bill: CreditNoteDraftBill | undefined): 'cancelled' | 'edited' | 'returned' | null {
   const voucherType = draft.direction === 'inward' ? 'purchase' : 'sales';
   if (!bill || bill.status !== 'active' || bill.voucher_type !== voucherType) return 'cancelled';
   /* Only an edit moves a bill to another customer. */
   if (String(bill.ledger_id) !== draft.ledgerId) return 'edited';
   if (lineIds(bill).join() !== draft.invoiceLines?.[String(bill.id)]?.join()) return 'edited';
+  if (draft.noteType === 'return' && isFullyReturned(bill)) return 'returned';
   return null;
 }
 
 /**
  * The form the draft makes now. A customer who no longer exists, or a bill that was
- * cancelled or edited since, is left out and counted so the notice can
+ * cancelled, edited or returned in full since, is left out and counted so the notice can
  * say so. With no customer there are no bills, and nothing to say about them. A quantity above
  * what is left to return stays as typed: the form's own line error shows. Null when
  * nothing is left to show.
@@ -243,7 +246,7 @@ export function restoreCreditNoteDraft(
   const ledgerId = customerDropped ? '' : value.ledgerId;
   const billById = new Map(existing.invoices.map((bill) => [bill.id, bill]));
   const kept: CreditNoteDraftBill[] = [];
-  const takenOff = { cancelled: 0, edited: 0 };
+  const takenOff = { cancelled: 0, edited: 0, returned: 0 };
   for (const id of ledgerId === '' ? [] : value.invoiceIds) {
     const bill = billById.get(id);
     const reason = takenOffReason(value, bill);
@@ -253,12 +256,14 @@ export function restoreCreditNoteDraft(
   const invoiceIds = kept.map((bill) => bill.id);
   /* Only a line that has serial numbers, with some left to return, can be ticked again. */
   const canTick = kept.some((bill) => bill.items.some((item) => (item.serial_numbers?.length ?? 0) > 0 && leftToReturn(item) > 0));
+  /* A line with nothing left shows no box, so an amount kept for it could not be corrected. */
+  const lineKeysLeft = new Set(kept.flatMap((bill) => bill.items.filter((item) => leftToReturn(item) > 0).map((item) => `${bill.id}:${item.id}`)));
   const restored: RestoredCreditNote = {
     direction: value.direction,
     ledgerId,
     invoiceIds,
     noteType: value.noteType,
-    quantities: ofInvoices(value.quantities, invoiceIds),
+    quantities: Object.fromEntries(Object.entries(value.quantities).filter(([key]) => lineKeysLeft.has(key))),
     discountAmounts: ofInvoices(value.discountAmounts, invoiceIds),
     hadSerialTicks: value.noteType === 'return' && value.hadSerialTicks && canTick,
     reason: value.reason,
@@ -267,12 +272,13 @@ export function restoreCreditNoteDraft(
     noteDate: value.noteDate || null,
     droppedInvoices: takenOff.cancelled,
     editedInvoices: takenOff.edited,
+    returnedInvoices: takenOff.returned,
     customerDropped,
   };
   return hasRealCreditNoteInput(restored) ? restored : null;
 }
 
-type TakenOffCounts = Pick<RestoredCreditNote, 'droppedInvoices' | 'editedInvoices'>;
+type TakenOffCounts = Pick<RestoredCreditNote, 'droppedInvoices' | 'editedInvoices' | 'returnedInvoices'>;
 
 function takenOffLine(count: number, one: string, many: string): string[] {
   if (count === 0) return [];
@@ -284,6 +290,7 @@ export function creditNoteTakenOffLines(kept: TakenOffCounts): string[] {
   return [
     ...takenOffLine(kept.droppedInvoices, 'it was cancelled', 'they were cancelled'),
     ...takenOffLine(kept.editedInvoices, 'it was edited after you picked it', 'they were edited after you picked them'),
+    ...takenOffLine(kept.returnedInvoices, 'it was already returned in full', 'they were already returned in full'),
   ];
 }
 

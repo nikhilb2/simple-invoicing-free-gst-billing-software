@@ -287,7 +287,7 @@ export default function CreditNotesPage() {
     applyKeptDraft({
       direction: 'outward', ledgerId: '', invoiceIds: [], noteType: 'return', quantities: {}, discountAmounts: {},
       hadSerialTicks: false, reason: '', supplierNoteNumber: '', supplierNoteDate: '', noteDate: null,
-      droppedInvoices: 0, editedInvoices: 0, customerDropped: false,
+      droppedInvoices: 0, editedInvoices: 0, returnedInvoices: 0, customerDropped: false,
     });
     if (searchParams.has('ledger') || searchParams.has('invoice')) {
       const next = new URLSearchParams(searchParams);

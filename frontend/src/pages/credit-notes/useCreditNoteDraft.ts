@@ -34,7 +34,7 @@ import { activeCompanyId } from '../../utils/getStarted';
 
 type Notice = { savedAt: number } & Pick<
   RestoredCreditNote,
-  'droppedInvoices' | 'editedInvoices' | 'customerDropped' | 'hadSerialTicks'
+  'droppedInvoices' | 'editedInvoices' | 'returnedInvoices' | 'customerDropped' | 'hadSerialTicks'
 >;
 
 type Args = {
@@ -158,6 +158,7 @@ export function useCreditNoteDraft(args: Args) {
           savedAt: keptDraft.savedAt,
           droppedInvoices: restored.droppedInvoices,
           editedInvoices: restored.editedInvoices,
+          returnedInvoices: restored.returnedInvoices,
           customerDropped: restored.customerDropped,
           hadSerialTicks: restored.hadSerialTicks,
         });
@@ -167,6 +168,7 @@ export function useCreditNoteDraft(args: Args) {
           savedAt: keptDraft?.savedAt ?? Date.now(),
           droppedInvoices: 0,
           editedInvoices: 0,
+          returnedInvoices: 0,
           customerDropped: false,
           hadSerialTicks: now.current.hadSerialTicks,
         });

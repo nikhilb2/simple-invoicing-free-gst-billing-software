@@ -284,6 +284,29 @@ describe('a kept bill that was edited since (its lines have new ids)', () => {
   });
 });
 
+describe('a kept bill that was returned since', () => {
+  const allBack = bill(5, 4, 'sales', 'active', [line(1, { returned_quantity: 4 }), line(2, { returned_quantity: 4 })]);
+  const kept = draftOf({ ledgerId: '4', invoiceIds: [5], quantities: { '5:1': '2', '5:2': '1' } });
+
+  it('in full: it is left out and the notice says so', () => {
+    const restored = restoreCreditNoteDraft(kept, withBill(allBack))!;
+    expect(restored).toMatchObject({ invoiceIds: [], quantities: {}, returnedInvoices: 1 });
+    expect(creditNoteNoticeLines(restored)).toEqual(['1 invoice was taken off: it was already returned in full.']);
+    const two = restoreCreditNoteDraft(draftOf({ ledgerId: '4', invoiceIds: [5, 6] }), { ...existing, invoices: [allBack, { ...allBack, id: 6 }] })!;
+    expect(creditNoteNoticeLines(two)).toEqual(['2 invoices were taken off: they were already returned in full.']);
+  });
+
+  it('a discount can still be given on it', () => {
+    const discount = draftOf({ ledgerId: '4', invoiceIds: [5], noteType: 'discount', discountAmounts: { '5:1': '40' } });
+    expect(restoreCreditNoteDraft(discount, withBill(allBack))).toMatchObject({ invoiceIds: [5], discountAmounts: { '5:1': '40' }, returnedInvoices: 0 });
+  });
+
+  it('in part: the bill stays, and the amount on a line with nothing left goes, as that line has no box to correct it in', () => {
+    const partly = bill(5, 4, 'sales', 'active', [line(1, { returned_quantity: 4 }), line(2, { returned_quantity: 3.5 })]);
+    expect(restoreCreditNoteDraft(kept, withBill(partly))).toMatchObject({ invoiceIds: [5], quantities: { '5:2': '1' }, returnedInvoices: 0 });
+  });
+});
+
 describe('serial lines (acceptance 5)', () => {
   const serialLine = { quantityKey: '5:1', serialLine: true, invoiceId: 5, invoiceItemId: 1 };
   const serialExisting = withBill(bill(5, 4, 'sales', 'active', [line(1, { serial_numbers: ['A1', 'A2', 'A3', 'A4'] }), line(2)]));
