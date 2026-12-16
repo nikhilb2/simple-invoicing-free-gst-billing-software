@@ -2569,6 +2569,7 @@ export default function InvoicesPage() {
     );
     previousLocationKey.current = location.key;
     if (!reset) return;
+    setKeptTypeLine(null);
     switchKeptDraft('sales');
     setOpenedAsQuote(false);
     setVoucherType('sales');
@@ -2708,13 +2709,12 @@ export default function InvoicesPage() {
     flushDraft();
     setKeptNotice(null);
     const otherComposer = switchesComposer(from, to);
-    /* Judged before the form is cleared, and on what the browser really holds after the write above:
-       with storage blocked, a draft that was never written or a type whose kept copy differs, nothing is said. */
-    if (otherComposer && announce) {
-      const stored = readFormDraft<NewInvoiceDraft>(draftKey, localDraftStorage());
-      if (draftIsKept(newInvoiceDraftFrom(draftFormState, from), stored?.value)) {
-        setKeptTypeLine({ from, companyId: activeCompanyId() });
-      }
+    if (otherComposer) {
+      const isKept = () => draftIsKept(currentDraft, readFormDraft<NewInvoiceDraft>(draftKey, localDraftStorage())?.value);
+      /* Lines carried from Sales to Purchase are not written until they change: write them before the form is cleared. */
+      if (draftSettled && hasRealInput(currentDraft) && !isKept()) writeFormDraft(draftKey, currentDraft, localDraftStorage());
+      /* Judged on what the browser really holds: with storage blocked nothing is said. */
+      if (announce && isKept()) setKeptTypeLine({ from, companyId: activeCompanyId() });
     }
     if (otherComposer) clearComposerForm();
     /* What is on screen now, as the new type's draft: not written until it changes. */

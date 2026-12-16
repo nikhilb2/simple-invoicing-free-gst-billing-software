@@ -369,6 +369,17 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
     await expect(page.getByText('We kept your unfinished bill', { exact: true })).toBeVisible();
     await expect(quantity).toHaveValue('3');
     await expect.poll(kept).toEqual({ 'invoice:new': ['3'], 'invoice:new:proforma': ['7'] });
+
+    // Lines carried to Purchase and not changed there are kept under Purchase too, not emptied without a word.
+    await selector.selectOption('purchase');
+    await expect(quantity).toHaveValue('3');
+    await expect(page.locator('#invoice-voucher-type-kept')).toHaveText('');
+    await selector.selectOption('quotation');
+    await expect(page.locator('#invoice-voucher-type-kept')).toHaveText(/Change this back to Purchase( invoice)? to see it\.$/);
+    await expect(quantity).not.toHaveValue('3');
+    await selector.selectOption('purchase');
+    await expect(quantity).toHaveValue('3');
+    await expect.poll(kept).toEqual({ 'invoice:new': ['3'], 'invoice:new:purchase': ['3'], 'invoice:new:proforma': ['7'] });
   });
 
   test(`leaving an offer with no kept bill shows an empty composer at ${viewport.width}`, async ({ authedPage: page }) => {

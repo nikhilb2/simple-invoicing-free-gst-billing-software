@@ -561,17 +561,21 @@ describe('the line under Bill type in the composer (#1810)', () => {
 
   it('is judged on what was on screen and in storage before the form is cleared, and only between an offer and a bill', () => {
     const body = block('switchKeptDraft');
-    const flush = body.indexOf('flushDraft();');
-    const read = body.indexOf('readFormDraft<NewInvoiceDraft>(draftKey, localDraftStorage())');
-    const judge = body.indexOf('draftIsKept(newInvoiceDraftFrom(draftFormState, from), stored?.value)');
-    const set = body.indexOf('setKeptTypeLine({ from, companyId: activeCompanyId() })');
-    const clear = body.indexOf('if (otherComposer) clearComposerForm();');
-    expect(flush).toBeGreaterThan(0);
-    expect(flush).toBeLessThan(read);
-    expect(read).toBeLessThan(judge);
-    expect(judge).toBeLessThan(set);
-    expect(set).toBeLessThan(clear);
-    expect(body).toContain('if (otherComposer && announce) {');
+    const steps = [
+      'flushDraft();',
+      'if (otherComposer) {',
+      'draftIsKept(currentDraft, readFormDraft<NewInvoiceDraft>(draftKey, localDraftStorage())?.value)',
+      // Lines carried from Sales to Purchase were never written under Purchase: without this they were lost.
+      'if (draftSettled && hasRealInput(currentDraft) && !isKept()) writeFormDraft(draftKey, currentDraft, localDraftStorage());',
+      'if (announce && isKept()) setKeptTypeLine({ from, companyId: activeCompanyId() });',
+      'if (otherComposer) clearComposerForm();',
+    ].map((step) => body.indexOf(step));
+    expect(steps).not.toContain(-1);
+    expect(steps).toEqual([...steps].sort((a, b) => a - b));
+  });
+
+  it('goes away when the page is left for a new bill', () => {
+    expect(view).toContain("if (!reset) return;\n    setKeptTypeLine(null);\n    switchKeptDraft('sales');");
   });
 
   it('goes away on a save of a bill, a quotation or a payment', () => {
