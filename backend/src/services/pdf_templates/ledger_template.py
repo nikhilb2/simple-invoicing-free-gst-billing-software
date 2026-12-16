@@ -64,8 +64,8 @@ def _build_day_book_html(
     entry_rows = ""
     for entry in entries:
         entry_date = entry.date.strftime("%d %b %Y") if entry.date else "N/A"
-        dr = _fmt_inr(entry.debit, currency) if entry.debit > 0 else ""
-        cr = _fmt_inr(entry.credit, currency) if entry.credit > 0 else ""
+        dr = _fmt_currency(entry.debit, currency) if entry.debit > 0 else ""
+        cr = _fmt_currency(entry.credit, currency) if entry.credit > 0 else ""
         reference = _e(entry.reference_number) if entry.reference_number else f"{_e(entry.voucher_type)} #{entry.entry_id}"
         entry_rows += f"""
         <tr>
@@ -244,15 +244,15 @@ def _build_day_book_html(
   <section class=\"summary\">
     <div class=\"summary-item\">
       <p class=\"label\">Total Debit</p>
-      <p class=\"value\">{_fmt_inr(total_debit, currency)}</p>
+      <p class=\"value\">{_fmt_currency(total_debit, currency)}</p>
     </div>
     <div class=\"summary-item\">
       <p class=\"label\">Total Credit</p>
-      <p class=\"value\">{_fmt_inr(total_credit, currency)}</p>
+      <p class=\"value\">{_fmt_currency(total_credit, currency)}</p>
     </div>
     <div class=\"summary-item highlight\">
       <p class=\"label\">Net Movement</p>
-      <p class=\"value\">{_fmt_inr(closing_balance, currency)}</p>
+      <p class=\"value\">{_fmt_currency(closing_balance, currency)}</p>
     </div>
   </section>
 
@@ -277,7 +277,7 @@ def _build_day_book_html(
 
   <section class=\"footer\">
     <p class=\"total-label\">Net Movement</p>
-    <p class=\"total-value\">{_fmt_inr(closing_balance, currency)}</p>
+    <p class=\"total-value\">{_fmt_currency(closing_balance, currency)}</p>
     <p class=\"muted\">Generated on {datetime.utcnow().strftime('%d %b %Y %H:%M UTC')}</p>
   </section>
 </div>
