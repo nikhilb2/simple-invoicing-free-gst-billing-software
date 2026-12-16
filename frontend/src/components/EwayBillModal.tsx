@@ -4,6 +4,7 @@ import { useEscapeClose } from '../hooks/useEscapeClose';
 import api, { getApiErrorDetails, getApiErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import ModalCloseButton from './ModalCloseButton';
+import EwayThresholdNotice, { ewayIssuesTitle } from './EwayThresholdNotice';
 import type { CompanyProfile, Invoice } from '../types/api';
 import { COMPANY_ADDRESS_PATH, hasCompanyAddress } from '../utils/companySetup';
 import {
@@ -430,18 +431,15 @@ export default function EwayBillModal({ invoice, challan, onClose }: Props) {
           <ModalCloseButton onClick={onClose} label="Close E-Way Bill form" />
         </div>
 
-        {/* Threshold warning (guidance only — never blocks) */}
+        {/* Small bill: probably no E-Way Bill needed (guidance only, never blocks) */}
         {thresholdWarning && (
-          <div style={{ background: 'rgb(var(--rgb-warning) / 0.08)', border: '1px solid rgb(var(--rgb-warning) / 0.25)', borderRadius: '16px', padding: '16px', marginBottom: '20px' }}>
-            <p style={{ color: 'rgb(var(--rgb-warning))', fontWeight: 700, marginBottom: '4px', fontSize: '0.95rem' }}>⚠️ Threshold Notice</p>
-            <p style={{ color: 'var(--muted)', fontSize: '0.9rem', margin: 0 }}>{thresholdWarning}</p>
-          </div>
+          <EwayThresholdNotice text={thresholdWarning} isChallan={isChallan} onClose={onClose} />
         )}
 
         {/* Validation errors */}
         {errors.length > 0 && (
           <div role="alert" style={{ background: 'rgb(var(--rgb-danger) / 0.1)', border: '1px solid rgb(var(--rgb-danger) / 0.3)', borderRadius: '16px', padding: '16px', marginBottom: '20px' }}>
-            <p style={{ color: 'var(--danger)', fontWeight: 700, marginBottom: '8px' }}>⚠️ Issues to fix</p>
+            <p style={{ color: 'var(--danger)', fontWeight: 700, marginBottom: '8px' }}>{ewayIssuesTitle(errors.length, !!thresholdWarning)}</p>
             <ul style={{ margin: 0, paddingLeft: '20px', color: 'var(--muted)', fontSize: '0.9rem' }}>
               {errors.map((e, i) => (
                 <li key={i} style={{ marginTop: i === 0 ? 0 : '8px' }}>

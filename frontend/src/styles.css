@@ -11948,6 +11948,31 @@ a.ledger-chip:focus-visible {
   min-height: 44px;
 }
 
+/* E-Way Bill window, small bill (#1801): Close is as wide as its text on desktop,
+   full width on a phone. */
+.eway-small-bill-notice {
+  margin-bottom: 20px;
+}
+
+.eway-small-bill-notice__text {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.eway-small-bill-notice__close {
+  width: fit-content;
+  min-width: 96px;
+  min-height: 44px;
+  align-self: flex-start;
+}
+
+@media (max-width: 720px) {
+  .eway-small-bill-notice__close {
+    width: 100%;
+    align-self: stretch;
+  }
+}
+
 /* ── Dues row: customer, amount due, one obvious reminder ─────────────── */
 /* Wide screens: the meta column on the left, the buttons on the right. */
 .invoice-row--dues,

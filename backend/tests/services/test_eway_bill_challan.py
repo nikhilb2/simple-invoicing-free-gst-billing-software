@@ -155,7 +155,8 @@ def test_precheck_label_names_the_others_description():
 def test_precheck_threshold_note_says_challan():
     challan = make_challan(taxable_amount=100, total_amount=118)
     result = pre_check(challan, COMPANY, None, challan.items, {5: PRODUCT})
-    assert result.threshold_warning.startswith("This challan (")
+    assert result.threshold_warning.endswith("This challan is ₹118.00.")
+    assert "bill" not in result.threshold_warning
 
 
 def test_precheck_shipping_address_message_says_challan():

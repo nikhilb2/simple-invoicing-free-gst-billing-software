@@ -94,6 +94,6 @@ The app builds a JSON file, which you upload to the government e-way bill portal
 
 ![Generating an e-way bill](/screens/eway.webp)
 
-A **Threshold Notice** means the invoice is below your configured limit. It is a reminder only, and you can still generate the file. An e-way bill needs at least one item of goods, so a services-only invoice is refused.
+When a bill or challan is at or below your configured limit, the window opens with "This bill probably doesn’t need an E-Way Bill." ("challan" for a delivery challan) and shows the limit and the bill's total. E-way bills are usually for goods worth more than the limit. Click **Close** if you don't need one. It closes only the E-Way Bill window. If you still need one, the box below it, "Still need one? Fix this first", lists what is missing. You can still generate the file. An e-way bill needs at least one item of goods, so a services-only invoice is refused.
 
 Tick **Save as default transporter** to save a transporter you use often.

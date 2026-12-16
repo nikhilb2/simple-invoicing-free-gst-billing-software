@@ -418,10 +418,12 @@ def pre_check(
     threshold_warning: str | None = None
     # Rule 138(1) applies to a consignment "exceeding" the limit.
     if invoice_value <= threshold_value:
+        # The frontend shows the title ("This bill probably doesn’t need an E-Way Bill.");
+        # this is the sentence under it. Amounts keep the ₹ format used before.
+        bill = "challan" if is_challan else "bill"
         threshold_warning = (
-            f"This {noun} (₹{invoice_value:,.2f}) does not exceed the configured "
-            f"{'interstate' if interstate else 'local'} E-Way Bill threshold "
-            f"(₹{threshold_value:,.2f}). Generate only if required."
+            f"They are usually for goods worth more than ₹{threshold_value:,.2f}. "
+            f"This {bill} is ₹{invoice_value:,.2f}."
         )
 
     blocking_missing = {"seller_pincode", "buyer_pincode", "buyer_state_code"}

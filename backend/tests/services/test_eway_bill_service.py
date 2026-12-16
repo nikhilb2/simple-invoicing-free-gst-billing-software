@@ -596,7 +596,9 @@ def test_threshold_warning_below(db_session, invoice, invoice_items, company, bu
     products_map = {product_with_hsn.id: product_with_hsn}
     result = pre_check(invoice, company, buyer, invoice_items, products_map)
     assert result.threshold_warning is not None
-    assert "does not exceed" in result.threshold_warning
+    assert result.threshold_warning == (
+        "They are usually for goods worth more than ₹50,000.00. This bill is ₹1,180.00."
+    )
     assert result.valid is True  # warning never blocks
 
 
@@ -624,6 +626,28 @@ def test_threshold_exactly_at_the_limit_warns_because_rule_138_says_exceeding(db
     db_session.flush()
     result = pre_check(invoice, company, buyer, invoice_items, {product_with_hsn.id: product_with_hsn})
     assert result.threshold_warning is not None
+
+
+def test_threshold_warning_at_the_limit_and_one_rupee_above(db_session, invoice, invoice_items, company, buyer, product_with_hsn):
+    company.eway_local_threshold = 1180
+    db_session.flush()
+    products_map = {product_with_hsn.id: product_with_hsn}
+    at_limit = pre_check(invoice, company, buyer, invoice_items, products_map)
+    assert at_limit.threshold_warning == (
+        "They are usually for goods worth more than ₹1,180.00. This bill is ₹1,180.00."
+    )
+    invoice.total_amount = Decimal("1181.00")
+    db_session.flush()
+    assert pre_check(invoice, company, buyer, invoice_items, products_map).threshold_warning is None
+
+
+def test_threshold_warning_uses_the_interstate_limit(db_session, invoice, invoice_items, company, buyer, product_with_hsn):
+    company.eway_local_threshold = 10
+    company.eway_interstate_threshold = 75000
+    invoice.igst_amount = Decimal("180.00")
+    db_session.flush()
+    result = pre_check(invoice, company, buyer, invoice_items, {product_with_hsn.id: product_with_hsn})
+    assert result.threshold_warning.startswith("They are usually for goods worth more than ₹75,000.00.")
 
 
 def test_default_thresholds_follow_rule_138():
