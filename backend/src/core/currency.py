@@ -14,10 +14,10 @@ def format_inr(value: float, currency: str = "INR") -> str:
     """Format a money value using Indian (lakh/crore) digit grouping for INR.
 
     e.g. 1234567.5 -> "₹12,34,567.50". The minus sign, when present, goes in
-    front of the ₹ symbol rather than between it and the digits. Non-INR
-    currency codes fall back to a plain "<amount> <code>" string (Western
-    grouping) so this stays a drop-in formatter for callers that pass through
-    whatever currency the company is configured with.
+    front of the ₹ symbol rather than between it and the digits. Any other
+    currency prints its code first with Western grouping ("AED 1,234.50",
+    "-AED 500.00"), the way the app's screens write it, with a no-break space
+    so a PDF cell never splits the code from its amount.
     """
     try:
         if currency == "INR":
@@ -40,7 +40,9 @@ def format_inr(value: float, currency: str = "INR") -> str:
                 s = ",".join(groups) + "," + last3
             result = f"₹{s}{decimal_part}"
             return f"-{result}" if neg else result
-        return f"{value:,.2f} {currency}"
+        amount = Decimal(str(value)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        sign = "-" if amount < 0 else ""
+        return f"{sign}{currency}\u00a0{abs(amount):,.2f}"
     except Exception:
         return f"{value:,.2f}"
 
@@ -52,7 +54,7 @@ def format_currency(value: float, currency_code: str | None = None) -> str:
     currencies keep Western (thousands) grouping. Either way, a negative
     amount's minus sign is printed in front of the symbol (``-$500.00``),
     not between the symbol and the digits (``$-500.00``). Only USD, EUR and
-    GBP get a symbol; any other code (AED, say) prints as "1,234.50 AED"
+    GBP get a symbol; any other code (AED, say) prints as "AED 1,234.50"
     rather than borrowing the dollar sign.
     """
     code = resolve_currency_code(currency_code)

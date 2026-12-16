@@ -16,7 +16,7 @@ from html import escape
 from src.models.company import CompanyProfile
 from src.services.pdf_paper import ReportPaper, page_css
 from src.services.gst_tax_service import IST
-from src.services.pdf_templates.builders import _fmt_inr
+from src.services.pdf_templates.builders import _fmt_currency
 from src.services.pdf_templates.ledger_template import _A5_REPORT_CSS
 from src.services.sales_report_csv import STATUS_WORDS, ordered_summary_rows, summary_name
 
@@ -170,7 +170,7 @@ def _table(columns, cells: list[dict], total_cells: dict, hidden: list[str], lab
 
 
 def _money(value, currency: str) -> str:
-    return _fmt_inr(float(value or 0), currency)
+    return _fmt_currency(float(value or 0), currency)
 
 
 def _blank_zero(value, currency: str) -> str:

@@ -487,7 +487,7 @@ def _fmt_amt(value: float, currency_code: str | None = None) -> str:
 
     Delegates to the shared formatter (see issue #819): INR uses Indian
     (lakh/crore) digit grouping, USD/EUR/GBP keep Western grouping with
-    their symbol, and any other code prints as "1,234.50 AED".
+    their symbol, and any other code prints as "AED 1,234.50".
     """
     return format_currency(value, currency_code)
 

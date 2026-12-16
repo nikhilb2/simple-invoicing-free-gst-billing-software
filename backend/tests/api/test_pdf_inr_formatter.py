@@ -10,6 +10,7 @@ from src.services.pdf_templates.builders import _fmt_currency
 from src.services.pdf_templates.design_parts import money
 from src.services.pdf_templates.ledger_template import _fmt_inr
 from src.api.routes.payments import _fmt_amt
+from src.services.sales_report_pdf import _money as sales_report_money
 
 
 def test_fmt_inr_rounds_float_just_below_whole_rupee():
@@ -39,7 +40,7 @@ def test_fmt_inr_zero_and_positive():
 
 
 def test_fmt_inr_non_inr_currency():
-    assert _fmt_inr(1234.5, currency="USD") == "1,234.50 USD"
+    assert _fmt_inr(1234.5, currency="USD") == "USD\u00a01,234.50"
 
 
 # --- issue #819: invoice/purchase/quotation/credit-note PDFs used Western
@@ -77,27 +78,38 @@ def test_fmt_amt_non_inr_keeps_western_grouping():
 
 
 # --- Currencies with no symbol of their own (AED is on the company page)
-# must not borrow the dollar sign; they print the code after the amount. ---
+# must not borrow the dollar sign; they print the code first, as the
+# app's screens do ("AED 1,234.50", with a no-break space). ---
 
 
 def test_fmt_currency_aed_prints_code_not_dollar_sign():
-    assert _fmt_currency(1234567.5, "AED") == "1,234,567.50 AED"
-    assert _fmt_currency(-500, "AED") == "-500.00 AED"
+    assert _fmt_currency(1234567.5, "AED") == "AED\u00a01,234,567.50"
+    assert _fmt_currency(-500, "AED") == "-AED\u00a0500.00"
     assert "$" not in _fmt_currency(1234.5, "AED")
 
 
 def test_fmt_amt_aed_prints_code_not_dollar_sign():
-    assert _fmt_amt(1234567.5, "AED") == "1,234,567.50 AED"
-    assert _fmt_amt(-500, "AED") == "-500.00 AED"
+    assert _fmt_amt(1234567.5, "AED") == "AED\u00a01,234,567.50"
+    assert _fmt_amt(-500, "AED") == "-AED\u00a0500.00"
 
 
 def test_statement_balance_aed_prints_code_not_dollar_sign():
-    assert format_balance_dr_cr(4200, "AED") == "4,200.00 AED Dr"
-    assert format_balance_dr_cr(-2500, "AED") == "2,500.00 AED Cr"
-    assert format_balance_dr_cr(0, "AED") == "0.00 AED"
+    assert format_balance_dr_cr(4200, "AED") == "AED\u00a04,200.00 Dr"
+    assert format_balance_dr_cr(-2500, "AED") == "AED\u00a02,500.00 Cr"
+    assert format_balance_dr_cr(0, "AED") == "AED\u00a00.00"
 
 
-def test_money_without_symbol_strips_trailing_currency_code():
+def test_fmt_currency_aed_rounding_residue_does_not_show_minus_zero():
+    assert _fmt_currency(-0.0000001, "AED") == "AED\u00a00.00"
+
+
+def test_sales_report_pdf_writes_amounts_like_the_other_documents():
+    assert sales_report_money(1234.5, "USD") == "$1,234.50"
+    assert sales_report_money(1234.5, "AED") == "AED\u00a01,234.50"
+    assert sales_report_money(123456.5, "INR") == "₹1,23,456.50"
+
+
+def test_money_without_symbol_strips_currency_code():
     assert money(1234.5, "AED", symbol=False) == "1,234.50"
     assert money(-1234.5, "AED", symbol=False) == "-1,234.50"
     assert money(1234.5, "USD", symbol=False) == "1,234.50"
