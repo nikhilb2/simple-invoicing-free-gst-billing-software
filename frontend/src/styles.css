@@ -11177,6 +11177,7 @@ a.ledger-chip:focus-visible {
   color: var(--text);
   font-size: 1rem;
   font-weight: 700;
+  line-height: 1.3;
 }
 
 /* Under the line, while "Add your first item" is on the page. */
