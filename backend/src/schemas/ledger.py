@@ -105,6 +105,9 @@ class LedgerOut(BaseModel):
     account_name: str | None = None
     account_number: str | None = None
     ifsc_code: str | None = None
+    # The sales person a new sales bill for this customer starts with (#1815). They
+    # may have been deactivated since.
+    last_sales_person_id: int | None = None
 
     @field_validator("gst", mode="before")
     @classmethod

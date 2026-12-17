@@ -130,7 +130,9 @@ class InvoiceCreate(BaseModel):
     # `invoice_duplicated` carry the source id.
     duplicated_from_invoice_id: SkipJsonSchema[int | None] = None
     # Who made the sale (#1456), sales bills only. On an edit, left out keeps the
-    # stored sales person and null clears it.
+    # stored sales person and null clears it. On a new bill, sending it (null too)
+    # also sets the person the customer's next bill starts with (#1815); left out
+    # leaves that as it is.
     sales_person_id: int | None = None
     items: List[InvoiceItemCreate]
 

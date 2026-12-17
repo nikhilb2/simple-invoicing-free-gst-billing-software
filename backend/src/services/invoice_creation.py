@@ -15,7 +15,7 @@ from src.services.document_totals import resolve_discount_mode
 from src.services.financial_year import get_fy_for_date
 from src.services.gst_tax_service import india_today
 from src.services.invoice_processor import InvoiceProcessor
-from src.services.sales_persons import sales_person_for_new_bill
+from src.services.sales_persons import remember_sales_person, sales_person_for_new_bill
 
 
 def create_invoice_record(
@@ -25,8 +25,13 @@ def create_invoice_record(
     created_by: int,
     company: CompanyProfile,
     active_fy: FinancialYear | None,
+    keep_customer_sales_person: bool = False,
 ) -> tuple[Invoice, list[str]]:
-    """Add the invoice to the session and return it with its warnings."""
+    """Add the invoice to the session and return it with its warnings.
+
+    ``keep_customer_sales_person``: the bill's sales person was copied by the server,
+    not chosen, so it does not become the one the customer's next bill starts with.
+    """
     if payload.invoice_date is None:
         # No date means today in India. Fixing it here, before the year and the
         # number are chosen, keeps the date, the year and the number in
@@ -71,6 +76,8 @@ def create_invoice_record(
     # purchase at an unsupported rate would carry no warning on create (#1385).
     # Flushing also gives each line its id, which the warning names.
     db.flush()
+    if not keep_customer_sales_person:
+        remember_sales_person(invoice, payload, company)
 
     warnings = InvoiceProcessor.purchase_gst_warnings(db, invoice, company)
     if active_fy and payload.invoice_date:

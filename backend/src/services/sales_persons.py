@@ -4,9 +4,10 @@ A sales person is a name in the company's list. A bill points at it, so a rename
 shows on every bill. Every lookup here is scoped to the bill's company: an id
 from another company reads as unknown, the same as an id that does not exist.
 
-The company setting ``enable_sales_persons`` is not checked here on purpose. It
-only tells the screens to show the feature; turning it off must not make an old
-bill that has a sales person fail to save.
+The company setting ``enable_sales_persons`` is not checked for a bill's own
+person on purpose. It only tells the screens to show the feature; turning it off
+must not make an old bill that has a sales person fail to save. Only the person
+remembered on the customer depends on it: off, nothing is remembered.
 """
 
 import re
@@ -18,6 +19,7 @@ from fastapi import HTTPException
 from sqlalchemy import func
 from sqlalchemy.orm import Session, lazyload, load_only
 
+from src.models.company import CompanyProfile
 from src.models.invoice import Invoice
 from src.models.sales_person import SalesPerson
 from src.schemas.invoice import InvoiceCreate
@@ -67,6 +69,22 @@ def sales_person_for_new_bill(db: Session, company_id: int, payload: InvoiceCrea
     if payload.sales_person_id is None:
         return None
     return _require_usable(db, company_id, payload.voucher_type, payload.sales_person_id)
+
+
+def remember_sales_person(invoice: Invoice, payload: InvoiceCreate, company: CompanyProfile) -> None:
+    """Keep a new sales bill's person on its customer, for their next bill (#1815).
+
+    Only when the caller sent ``sales_person_id``; null is "None" and clears it. Left
+    out (the Create invoice window, an API bill that says nothing of it) and the next
+    bill of a monthly repeat leave the customer's person as it is.
+    """
+    if (
+        company.enable_sales_persons
+        and payload.voucher_type == "sales"
+        and "sales_person_id" in payload.model_fields_set
+        and payload.repeat_from_invoice_id is None
+    ):
+        invoice.ledger.last_sales_person_id = invoice.sales_person_id
 
 
 def sales_person_after_edit(db: Session, invoice: Invoice, payload: InvoiceCreate) -> int | None:

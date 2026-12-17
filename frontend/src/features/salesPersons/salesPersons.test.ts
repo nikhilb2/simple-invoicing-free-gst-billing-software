@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { SalesPerson } from '../../types/api';
+import type { Ledger, SalesPerson } from '../../types/api';
+import { LAST_BILL_PLACE_OF_SUPPLY_HINT } from '../../utils/gstStates';
 import {
   SALES_PERSON_CONTACT_HINT,
   SALES_PERSON_EMAIL_ERROR,
@@ -12,15 +13,17 @@ import {
   salesPersonPatch,
   salesPersonPhoneError,
   serverContactErrors,
+  LAST_BILL_SALES_PERSON_HINT,
+  composerSalesPerson,
   composerSalesPersonOptions,
   noSalesPersonsHint,
   duplicateNameError,
-  effectiveSalesPersonId,
   removedSalesPersonIds,
   salesPersonLabel,
   salesPersonPayload,
   showSalesPersonColumn,
   splitSalesPersons,
+  withSavedSalesPerson,
 } from './salesPersons';
 
 const ravi: SalesPerson = { id: 1, name: 'Ravi', is_active: true };
@@ -81,7 +84,8 @@ describe('the composer box', () => {
   it('keeps a removed person picked on the bill being edited, as "(removed)"', () => {
     const options = composerSalesPersonOptions([ravi, sunita], { id: 3, name: 'Imran' });
     expect(options.map((o) => o.label)).toEqual(['None', 'Ravi', 'Sunita', 'Imran (removed)']);
-    expect(effectiveSalesPersonId('3', options)).toBe('3');
+    const box = composerSalesPerson({ picked: '3', customer: undefined, active: [ravi, sunita], kept: { id: 3, name: 'Imran' }, editing: true });
+    expect(box.value).toBe('3');
   });
 
   it('does not repeat an edited bill\'s active person', () => {
@@ -91,30 +95,93 @@ describe('the composer box', () => {
   it('shows the edited bill\'s person by name while the list loads', () => {
     expect(composerSalesPersonOptions(undefined, { id: 1, name: 'Ravi' }).map((o) => o.label)).toEqual(['None', 'Ravi']);
   });
+});
 
-  it('starts at None when the remembered or copied person is no longer offered', () => {
-    const options = composerSalesPersonOptions([ravi, sunita], null);
-    expect(effectiveSalesPersonId('1', options)).toBe('1');
-    expect(effectiveSalesPersonId('3', options)).toBe('');
-    expect(effectiveSalesPersonId('', options)).toBe('');
+/* #1815: until a person or None is chosen on the bill, the box follows the customer. */
+describe('what the composer box shows', () => {
+  const xyz = { last_sales_person_id: 1 };
+  const abc = { last_sales_person_id: 2 };
+  const nobody = { last_sales_person_id: null };
+  const box = (over: Partial<Parameters<typeof composerSalesPerson>[0]>) => {
+    const { value, fromLastBill, known } = composerSalesPerson({
+      picked: null, customer: undefined, active: [ravi, sunita], kept: null, editing: false, ...over,
+    });
+    return { value, fromLastBill, known };
+  };
+
+  it('is None with no line before a customer is picked', () => {
+    expect(box({})).toEqual({ value: '', fromLastBill: false, known: false });
+  });
+
+  it('is the customer\'s person, with the line, and follows a change of customer', () => {
+    expect(box({ customer: xyz })).toEqual({ value: '1', fromLastBill: true, known: true });
+    expect(box({ customer: abc })).toEqual({ value: '2', fromLastBill: true, known: true });
+    expect(box({ customer: nobody })).toEqual({ value: '', fromLastBill: false, known: true });
+  });
+
+  it('keeps a person or None chosen by hand when the customer changes, with no line', () => {
+    for (const customer of [undefined, xyz, abc, nobody]) {
+      expect(box({ picked: '2', customer })).toEqual({ value: '2', fromLastBill: false, known: true });
+      expect(box({ picked: '', customer })).toEqual({ value: '', fromLastBill: false, known: true });
+    }
+  });
+
+  it('does not fill in a removed person', () => {
+    expect(box({ customer: { last_sales_person_id: imran.id } })).toEqual({ value: '', fromLastBill: false, known: true });
+    // Nor one left on a copied bill.
+    expect(box({ picked: String(imran.id), customer: xyz })).toEqual({ value: '', fromLastBill: false, known: true });
+  });
+
+  it('stays on None while the customer or the list is not loaded, and says it is not known', () => {
+    expect(box({ customer: xyz, active: undefined })).toEqual({ value: '', fromLastBill: false, known: false });
+    expect(box({ customer: undefined })).toEqual({ value: '', fromLastBill: false, known: false });
+  });
+
+  it('on an edit is always the bill\'s own person, whatever the customer\'s is', () => {
+    expect(box({ picked: '2', customer: xyz, editing: true })).toEqual({ value: '2', fromLastBill: false, known: true });
+    expect(box({ picked: '', customer: xyz, editing: true })).toEqual({ value: '', fromLastBill: false, known: true });
+    expect(box({ picked: '2', active: undefined, kept: { id: 2, name: 'Sunita' }, editing: true }))
+      .toEqual({ value: '2', fromLastBill: false, known: true });
+  });
+
+  it('says where the person came from in the words the place of supply uses', () => {
+    expect(LAST_BILL_SALES_PERSON_HINT).toBe('Same as your last bill for this customer.');
+    expect(LAST_BILL_PLACE_OF_SUPPLY_HINT.startsWith(LAST_BILL_SALES_PERSON_HINT)).toBe(true);
   });
 });
 
 describe('what the bill sends', () => {
+  const shown = (value: string) => ({ value, known: true });
+
   it('sends the person, or null for None, on a sales bill while the setting is on', () => {
-    expect(salesPersonPayload(true, 'sales', '2')).toEqual({ sales_person_id: 2 });
-    expect(salesPersonPayload(true, 'sales', '')).toEqual({ sales_person_id: null });
+    expect(salesPersonPayload(true, 'sales', shown('2'))).toEqual({ sales_person_id: 2 });
+    expect(salesPersonPayload(true, 'sales', shown(''))).toEqual({ sales_person_id: null });
+  });
+
+  it('leaves the field out when None only means not loaded, so the customer keeps their person (issue 1815)', () => {
+    expect(salesPersonPayload(true, 'sales', { value: '', known: false })).toEqual({});
   });
 
   it('leaves the field out on purchases and other documents', () => {
-    expect(salesPersonPayload(true, 'purchase', '2')).toEqual({});
-    expect(salesPersonPayload(true, 'quotation', '2')).toEqual({});
-    expect(salesPersonPayload(true, 'proforma', '2')).toEqual({});
+    expect(salesPersonPayload(true, 'purchase', shown('2'))).toEqual({});
+    expect(salesPersonPayload(true, 'quotation', shown('2'))).toEqual({});
+    expect(salesPersonPayload(true, 'proforma', shown('2'))).toEqual({});
   });
 
   it('leaves the field out while the setting is off, so an old bill keeps its name', () => {
-    expect(salesPersonPayload(false, 'sales', '2')).toEqual({});
-    expect(salesPersonPayload(false, 'sales', '')).toEqual({});
+    expect(salesPersonPayload(false, 'sales', shown('2'))).toEqual({});
+    expect(salesPersonPayload(false, 'sales', shown(''))).toEqual({});
+  });
+});
+
+describe('the customers after a bill is saved', () => {
+  const ledger = (id: number, last_sales_person_id: number | null) => ({ id, name: `L${id}`, last_sales_person_id }) as Ledger;
+
+  it('takes only the saved customer\'s person from the answer', () => {
+    const list = [{ ...ledger(1, 1), balance: 50 }, ledger(2, 2)];
+    expect(withSavedSalesPerson(list, { ...ledger(1, 2), name: 'x' })).toEqual([{ ...ledger(1, 2), balance: 50 }, ledger(2, 2)]);
+    expect(withSavedSalesPerson(list, ledger(1, null))[0].last_sales_person_id).toBeNull();
+    expect(withSavedSalesPerson(list, null)).toBe(list);
   });
 });
 

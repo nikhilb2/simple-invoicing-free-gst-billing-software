@@ -318,7 +318,13 @@ def download_pdf(
     )
 
 
-@router.get("/{challan_id}/conversion-draft", response_model=DeliveryChallanConversionDraft)
+# No sales person in the draft: a caller that posts it back as it came must not send
+# null, which would clear the customer's remembered one (#1815).
+@router.get(
+    "/{challan_id}/conversion-draft",
+    response_model=DeliveryChallanConversionDraft,
+    response_model_exclude={"invoice": {"sales_person_id"}},
+)
 def conversion_draft(
     challan_id: int,
     db: Session = Depends(get_db),

@@ -25,11 +25,15 @@ To change a name, click **Edit** next to it. This changes the name on all of the
 
 ## Remove someone
 
-Click **Remove** next to their name. A removed person is not offered on new bills, and old bills keep their name. They move to the **Removed** list, where **Bring back** makes them available again.
+Click **Remove** next to their name. A removed person is not offered or filled in on new bills, and old bills keep their name. They move to the **Removed** list, where **Bring back** makes them available again.
 
 ## Choose one on a sales bill
 
 When it is turned on, a sales bill has a **Sales person (optional)** box after the bill date. Pick a name, or leave it empty. Only sales bills have it; purchases do not.
+
+The box starts at the sales person from that customer's last bill, with the line **Same as your last bill for this customer** under it. It is the same on every phone, computer and staff login. A customer with no sales person yet starts at **None**.
+
+Pick someone else and they become that customer's sales person for the next bill. Pick **None** and the next bill starts at **None**. Editing an old bill, a monthly repeat bill and a bill made with **Create invoice** on the customer's ledger page don't change it.
 
 If nobody has been added yet, the box says **No sales persons yet**. Admins and managers get a link to add them in Settings.
 

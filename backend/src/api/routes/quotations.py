@@ -331,7 +331,13 @@ def duplicate(
     return _to_out(db, quotation, active_company.id)
 
 
-@router.get("/{quotation_id}/conversion-draft", response_model=QuotationConversionDraft)
+# No sales person in the draft: a caller that posts it back as it came must not send
+# null, which would clear the customer's remembered one (#1815).
+@router.get(
+    "/{quotation_id}/conversion-draft",
+    response_model=QuotationConversionDraft,
+    response_model_exclude={"invoice": {"sales_person_id"}},
+)
 def conversion_draft(
     quotation_id: int,
     db: Session = Depends(get_db),

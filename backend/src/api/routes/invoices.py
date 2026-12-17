@@ -1489,6 +1489,7 @@ def duplicate_invoice(
             created_by=current_user.id,
             company=active_company,
             active_fy=active_fy,
+            keep_customer_sales_person=True,
         )
         # Keep the original shipping snapshot without saving another copy of
         # the same address in the ledger's address book.

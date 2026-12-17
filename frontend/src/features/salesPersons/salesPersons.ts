@@ -1,4 +1,4 @@
-import type { Invoice, SalesPerson } from '../../types/api';
+import type { Invoice, Ledger, SalesPerson } from '../../types/api';
 
 /**
  * Sales persons on sales bills (#1483): the words and choices of the Settings
@@ -53,23 +53,68 @@ export function composerSalesPersonOptions(active: SalesPerson[] | undefined, ke
   return options;
 }
 
+/** The line under the box while it still shows the person of the customer's last bill (#1815). */
+export const LAST_BILL_SALES_PERSON_HINT = 'Same as your last bill for this customer.';
+
+export type ComposerSalesPerson = {
+  options: SalesPersonOption[];
+  /** The option shown and saved: a person's id, or '' for None. */
+  value: string;
+  /** Filled in from the customer, so the line under the box says so. */
+  fromLastBill: boolean;
+  /** False while a None in the box only means that the list or the customer is not loaded. */
+  known: boolean;
+};
+
 /**
- * What the box shows and the bill saves. A pick that is not among the options
- * (the remembered person was removed, or a copied bill's person is no longer
- * active) is `None`, never a name the box does not list.
+ * What the box shows and the bill saves. `picked` is the person ('' for None) chosen by
+ * hand on this bill, or the own person of a bill being edited or copied; it stays when the
+ * customer changes. Null until then, and the box follows the customer: the person of their
+ * last bill (#1815). Read from the customer on every render, so nothing can arrive late
+ * and replace a choice. A person who is not among the options (removed since, or no
+ * longer active on a copied bill) is None, never a name the box does not list.
  */
-export function effectiveSalesPersonId(picked: string, options: SalesPersonOption[]): string {
-  return options.some((option) => option.value === picked) ? picked : '';
+export function composerSalesPerson({ picked, customer, active, kept, editing }: {
+  picked: string | null;
+  /** The picked customer. Undefined with none, or while they are not in the loaded list. */
+  customer: Pick<Ledger, 'last_sales_person_id'> | undefined;
+  /** The active persons. Undefined while they load, or when they can't be read. */
+  active: SalesPerson[] | undefined;
+  kept: KeptSalesPerson;
+  editing: boolean;
+}): ComposerSalesPerson {
+  const options = composerSalesPersonOptions(active, kept);
+  const wanted = picked ?? String(customer?.last_sales_person_id ?? '');
+  const value = options.some((option) => option.value === wanted) ? wanted : '';
+  return {
+    options,
+    value,
+    fromLastBill: picked === null && value !== '',
+    known: editing || (active !== undefined && (picked !== null || customer !== undefined)),
+  };
 }
 
 /**
  * The field on the saved bill. Only a sales bill, and only while the setting is
  * on, sends it: with the setting off an old bill keeps its name because the
- * field is left out, and `null` would clear it.
+ * field is left out, and `null` would clear it. On a new bill `null` also clears
+ * the customer's person (#1815), so a None nobody could have chosen is left out.
  */
-export function salesPersonPayload(enabled: boolean, voucherType: string, picked: string): { sales_person_id?: number | null } {
-  if (!enabled || voucherType !== 'sales') return {};
-  return { sales_person_id: picked ? Number(picked) : null };
+export function salesPersonPayload(
+  enabled: boolean,
+  voucherType: string,
+  box: Pick<ComposerSalesPerson, 'value' | 'known'>,
+): { sales_person_id?: number | null } {
+  if (!enabled || voucherType !== 'sales' || !box.known) return {};
+  return { sales_person_id: box.value ? Number(box.value) : null };
+}
+
+/** The list with the customer's person as the saved bill left it, so their next bill starts right before any reload (#1815). */
+export function withSavedSalesPerson(ledgers: Ledger[], saved: Ledger | null | undefined): Ledger[] {
+  if (!saved) return ledgers;
+  return ledgers.map((ledger) => (
+    ledger.id === saved.id ? { ...ledger, last_sales_person_id: saved.last_sales_person_id } : ledger
+  ));
 }
 
 /** `Imran (removed)` for a removed person, else the name. Empty when the bill has none. */

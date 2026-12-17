@@ -125,6 +125,8 @@ export type Ledger = {
   account_name: string | null;
   account_number: string | null;
   ifsc_code: string | null;
+  /** The sales person a new sales bill for this customer starts with (#1815). They may have been removed since. */
+  last_sales_person_id?: number | null;
 };
 
 export type LedgerCreate = {
@@ -974,7 +976,8 @@ export type InvoiceCreate = {
   repeat_from_invoice_id?: number | null;
   /** Create only, analytics only: the bill the Duplicate button copied. Never stored. */
   duplicated_from_invoice_id?: number | null;
-  /** Sales bills only (#1456). On an edit, left out keeps the stored one and null clears it. */
+  /** Sales bills only (#1456). On an edit, left out keeps the stored one and null clears it. On a new
+      bill, sending it (null too) also sets the one the customer's next bill starts with (#1815). */
   sales_person_id?: number | null;
   items: InvoiceItemInput[];
 };

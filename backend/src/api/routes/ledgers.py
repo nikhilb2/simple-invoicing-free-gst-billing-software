@@ -139,6 +139,7 @@ def _serialize_ledger(db: Session, ledger: Ledger, company_id: int | None = None
     account_name=ledger.account_name,
     account_number=ledger.account_number,
     ifsc_code=ledger.ifsc_code,
+    last_sales_person_id=ledger.last_sales_person_id,
   )
 
 

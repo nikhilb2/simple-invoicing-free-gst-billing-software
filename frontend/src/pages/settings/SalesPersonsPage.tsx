@@ -24,8 +24,6 @@ import {
   type SalesPersonDraft,
 } from '../../features/salesPersons/salesPersons';
 import type { CompanyProfile, SalesPerson } from '../../types/api';
-import { forgetSalesPersonId } from '../../utils/invoiceComposerPrefs';
-import { activeCompanyId } from '../../utils/getStarted';
 import { SAVE_FAILED_MESSAGE, isConnectionOrServerError } from '../../utils/saveFeedback';
 
 /** What went wrong, in words: the server's reason (a duplicate name), never a raw network error. */
@@ -160,8 +158,6 @@ export default function SalesPersonsPage() {
       // The composer, the Invoice Feed and the sidebar read the setting from these.
       void queryClient.invalidateQueries({ queryKey: ['company-setup-required'] });
       void queryClient.invalidateQueries({ queryKey: invoiceQueryKeys.all });
-      // Off and on again starts the next bill at None.
-      if (!next) forgetSalesPersonId(activeCompanyId());
       setToggleState('saved');
     } catch {
       setToggleState('failed');
@@ -412,8 +408,6 @@ function SalesPersonList() {
     try {
       const saved = await updateSalesPerson(person.id, { is_active: isActive });
       if (!isActive) {
-        // The next new bill starts at None rather than at a removed name.
-        forgetSalesPersonId(activeCompanyId(), person.id);
         setToastSuccess(`${saved.name} removed. Old bills keep the name.`);
         if (editingId === person.id) cancelEdit();
       }

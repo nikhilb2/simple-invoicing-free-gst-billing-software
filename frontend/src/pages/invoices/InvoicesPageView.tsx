@@ -27,19 +27,17 @@ import { LAST_BILL_PLACE_OF_SUPPLY_HINT, conversionTaxSplitNotice, isInterstateP
 import PlaceOfSupplyField from '../../components/PlaceOfSupplyField';
 import { createDueDateFormState, formatInvoiceDateLabel, resolveDueDate, type DueDateMode } from '../../utils/invoiceDueDate.ts';
 import {
-  forgetSalesPersonId,
   readInvoiceComposerPrefs,
-  readLastSalesPersonId,
-  rememberSalesPersonId,
   updateInvoiceComposerPrefs,
 } from '../../utils/invoiceComposerPrefs.ts';
 import { fetchSalesPersons, salesPersonQueryKeys } from '../../features/salesPersons/api';
 import {
   canManageSalesPersons,
-  composerSalesPersonOptions,
+  composerSalesPerson,
   noSalesPersonsHint,
-  effectiveSalesPersonId,
+  LAST_BILL_SALES_PERSON_HINT,
   salesPersonPayload,
+  withSavedSalesPerson,
   type KeptSalesPerson,
 } from '../../features/salesPersons/salesPersons';
 import { useFY } from '../../context/FYContext';
@@ -282,11 +280,11 @@ export default function InvoicesPage() {
   /** The document being edited, duplicated or converted already carries TCS, so the block stays even if the company setting is off. */
   const [tcsHadSaved, setTcsHadSaved] = useState(false);
   const [tcsNotice, setTcsNotice] = useState('');
-  /* Sales person (#1483), sales bills only, while the company has it on. A new bill
-     starts at the person last picked on a saved new bill (per company, this device);
-     an edit shows the bill's own, kept even when that person was removed. */
-  const [salesPersonCompanyId] = useState(activeCompanyId);
-  const [salesPersonPick, setSalesPersonPick] = useState(() => String(readLastSalesPersonId(salesPersonCompanyId) ?? ''));
+  /* Sales person (#1483), sales bills only, while the company has it on. Null: not
+     chosen on this bill, so the box follows the customer, starting at the person of
+     their last bill (#1815). An edit shows the bill's own, kept even when that person
+     was removed. */
+  const [salesPersonPick, setSalesPersonPick] = useState<string | null>(null);
   const [keptSalesPerson, setKeptSalesPerson] = useState<KeptSalesPerson>(null);
   const [referenceNotes, setReferenceNotes] = useState('');
   const [paymentMode, setPaymentMode] = useState('cash');
@@ -482,6 +480,9 @@ export default function InvoicesPage() {
       queryKey: invoiceQueryKeys.all,
       refetchType: 'none',
     });
+    /* With the customers, the list their sales persons are picked from: one added on
+       another device would otherwise show as None, and saving would clear them (#1815). */
+    void queryClient.invalidateQueries({ queryKey: salesPersonQueryKeys.list(false) });
     await loadInvoicePageData();
   }
 
@@ -780,12 +781,13 @@ export default function InvoicesPage() {
     queryFn: () => fetchSalesPersons(false),
     enabled: salesPersonsOn,
   });
-  const salesPersonOptions = composerSalesPersonOptions(salesPersonsQuery.data, keptSalesPerson);
-  const salesPersonValue = effectiveSalesPersonId(salesPersonPick, salesPersonOptions);
-  /* Turned off: forget the remembered person, so off and on again starts at None. */
-  useEffect(() => {
-    if (company && !company.enable_sales_persons) forgetSalesPersonId(salesPersonCompanyId);
-  }, [company, salesPersonCompanyId]);
+  const salesPerson = composerSalesPerson({
+    picked: salesPersonPick,
+    customer: selectedLedger,
+    active: salesPersonsQuery.data,
+    kept: keptSalesPerson,
+    editing: editingInvoiceId !== null,
+  });
   const { data: tcsSections } = useQuery({
     queryKey: ['tcs-sections', invoiceDate],
     queryFn: () => fetchTcsSections(invoiceDate),
@@ -1666,7 +1668,7 @@ export default function InvoicesPage() {
     setTcsForm(EMPTY_TCS_FORM);
     setTcsHadSaved(false);
     setTcsNotice('');
-    setSalesPersonPick(String(readLastSalesPersonId(salesPersonCompanyId) ?? ''));
+    setSalesPersonPick(null);
     setKeptSalesPerson(null);
     setStockShortage(null);
     setPaymentMode('cash');
@@ -1835,8 +1837,8 @@ export default function InvoicesPage() {
     // The invoice is new: TCS shows and is sent only while the company has TCS on.
     setTcsHadSaved(false);
     setTcsNotice('');
-    // A new bill: the box starts at the remembered sales person.
-    setSalesPersonPick(String(readLastSalesPersonId(salesPersonCompanyId) ?? ''));
+    // A new bill: the box starts at the customer's sales person.
+    setSalesPersonPick(null);
     setKeptSalesPerson(null);
     loadBillDiscount(
       { ...invoice, discount_mode: draft.quotation_discount_mode ?? 'after_tax' },
@@ -1900,7 +1902,7 @@ export default function InvoicesPage() {
     setTcsForm(tcsFormFromDocument(invoice));
     setTcsHadSaved(false);
     setTcsNotice('');
-    setSalesPersonPick(String(readLastSalesPersonId(salesPersonCompanyId) ?? ''));
+    setSalesPersonPick(null);
     setKeptSalesPerson(null);
     loadBillDiscount({ ...invoice, discount_mode: 'before_tax' }, { editing: false });
     const dates = conversionDateDefaults(readInvoiceComposerPrefs());
@@ -2019,7 +2021,7 @@ export default function InvoicesPage() {
     setTcsForm(tcsFormFromDocument(invoice));
     setTcsHadSaved(invoice.tcs_section_id != null);
     setTcsNotice('');
-    // The bill's own sales person, never the remembered one; a removed one stays picked.
+    // The bill's own sales person, never the customer's; a removed one stays picked.
     setSalesPersonPick(invoice.sales_person_id ? String(invoice.sales_person_id) : '');
     setKeptSalesPerson(invoice.sales_person_id && invoice.sales_person_name
       ? { id: invoice.sales_person_id, name: invoice.sales_person_name }
@@ -2331,8 +2333,9 @@ export default function InvoicesPage() {
         discount_value: invoiceDiscountValue ? Number(invoiceDiscountValue) : null,
         discount_mode: discountMode,
         ...(tcsVisible && voucherType === 'sales' ? buildTcsPayload(tcsForm, tcsSection, selectedLedger, tcsHadSaved) : {}),
-        /* Left out while the setting is off, so an old bill keeps its name. */
-        ...salesPersonPayload(salesPersonsOn, voucherType, salesPersonValue),
+        /* Left out while the setting is off, so an old bill keeps its name. On a new bill it is
+           also what the customer's next bill starts with (#1815). */
+        ...salesPersonPayload(salesPersonsOn, voucherType, salesPerson),
         ...(voucherType === 'sales' ? {
           place_of_supply: placeOfSupply || null,
           shipping_address_same_as_billing: shippingSameAsBilling,
@@ -2359,9 +2362,11 @@ export default function InvoicesPage() {
         ? { repeat: repeatActive ? { day: repeatDay, until: repeatUntil || null } : null }
         : {};
       const madeFromSeries = repeatSource !== null;
+      let saved: Invoice;
 
       if (editingInvoiceId) {
         const res = await api.put<Invoice>(`/invoices/${editingInvoiceId}`, { ...payload, ...repeatFields });
+        saved = res.data;
         const repeatNote = repeatSavedNote(res.data.repeat_next_date, false, repeatActive);
         setSuccess(invoiceToastMessage({
           action: 'edit',
@@ -2375,13 +2380,14 @@ export default function InvoicesPage() {
           setSearchParams((prev) => { prev.delete('edit'); return prev; }, { replace: true });
         }
       } else if (challanConversion) {
-        const res = await convertDeliveryChallan(challanConversion.challan_id, { ...payload, challan_updated_at: challanConversion.invoice.challan_updated_at });
-        setSuccess(`Invoice ${res.invoice_number} created from delivery challan ${challanConversion.challan_number}.`);
-        setPreviewInvoice(res);
+        saved = await convertDeliveryChallan(challanConversion.challan_id, { ...payload, challan_updated_at: challanConversion.invoice.challan_updated_at });
+        setSuccess(`Invoice ${saved.invoice_number} created from delivery challan ${challanConversion.challan_number}.`);
+        setPreviewInvoice(saved);
         clearQuotationParams();
         await queryClient.invalidateQueries({ queryKey: deliveryChallanQueryKeys.all });
       } else if (conversion) {
         const res = await api.post<Invoice>(`/quotations/${conversion.quotation_id}/convert`, conversionPayload(payload, conversion));
+        saved = res.data;
         setSuccess(invoiceToastMessage({
           action: 'fromQuotation',
           voucherType: 'sales',
@@ -2400,6 +2406,7 @@ export default function InvoicesPage() {
           ...(repeatSource ? { repeat_from_invoice_id: repeatSource.id } : {}),
           ...duplicatedFromFields(duplicatedFromId),
         });
+        saved = res.data;
         const repeatNote = repeatSavedNote(res.data.repeat_next_date, madeFromSeries, repeatActive);
         const baseMsg = invoiceToastMessage({
           action: 'create',
@@ -2419,11 +2426,7 @@ export default function InvoicesPage() {
 
       // The company has an invoice now: the composer stops offering the first-invoice next step.
       queryClient.setQueriesData({ queryKey: FIRST_INVOICE_QUERY_KEY }, true);
-      /* A new sales bill remembers its sales person, None included, for the next one.
-         An edit never does. Not before the list has loaded: the box showed None then. */
-      if (!editingInvoiceId && salesPersonShown && salesPersonsQuery.data) {
-        rememberSalesPersonId(salesPersonCompanyId, salesPersonValue ? Number(salesPersonValue) : null);
-      }
+      setLedgers((current) => withSavedSalesPerson(current, saved.ledger));
       /* The bill is saved: the kept copy of it is done with (#870). Never from an edit or a copy. */
       clearKeptDraftAfterSave();
       resetInvoiceForm();
@@ -2957,14 +2960,16 @@ export default function InvoicesPage() {
       <select
         id="invoice-sales-person"
         className="select"
-        value={salesPersonValue}
+        value={salesPerson.value}
         onChange={(event) => setSalesPersonPick(event.target.value)}
+        aria-describedby={salesPerson.fromLastBill ? 'invoice-sales-person-hint' : undefined}
       >
-        {salesPersonOptions.map((option) => (
+        {salesPerson.options.map((option) => (
           <option key={option.value || 'none'} value={option.value}>{option.label}</option>
         ))}
       </select>
-      {salesPersonsQuery.data && salesPersonOptions.length === 1 ? (
+      {salesPerson.fromLastBill ? <p id="invoice-sales-person-hint" className="field-hint">{LAST_BILL_SALES_PERSON_HINT}</p> : null}
+      {salesPersonsQuery.data && salesPerson.options.length === 1 ? (
         <small className="field-hint">
           {canManageSalesPersons(companyRole ?? userRole) ? (
             <>{noSalesPersonsHint(companyRole ?? userRole)} <Link className="link-button" to="/settings/sales-persons">Add them in Settings</Link></>
