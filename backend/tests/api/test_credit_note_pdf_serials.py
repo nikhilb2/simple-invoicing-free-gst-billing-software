@@ -4,6 +4,10 @@ The bill prints "IMEI/SN: ..." under a serial-tracked item; the note that
 reverses it has to say which unit was returned. Both the app download and the
 share page render through ``build_credit_note_html``.
 """
+from io import BytesIO
+
+import pypdf
+
 from src.models.credit_note import CreditNote
 from src.models.product_serial import ProductSerial
 from src.services.share_documents import build_credit_note_html, render_credit_note_pdf
@@ -181,3 +185,28 @@ def test_two_lines_of_one_product_split_by_bill_or_print_none(client, db_session
     html = note_html(db_session, note_id)
     assert "IMEI/SN: P-1, P-2" in html
     assert "P-3" not in html
+
+
+def test_many_serials_never_split_the_amounts_on_a4(client, db_session):
+    """The serials widen the Item column; the number columns must not break mid-amount."""
+    supplier_id = _create_ledger(client, name="Wide Supplier")
+    customer_id = _create_ledger(client, name="Wide Customer", gst="27ABCDE9999F1ZW")
+    product_id = _create_product(client, db_session, sku="SER-CN-WIDE", name="Galaxy M14 phone")
+    serials = [f"35678910123456{n}" for n in range(1, 7)]
+    _stock_of(client, supplier_id, product_id, serials)
+    sale = _create_invoice(client, customer_id, "sales", product_id, len(serials), serials)
+    note = _return_units(client, customer_id, sale, serials)
+    assert note.status_code == 201, note.text
+
+    pdf = client.get(f"/api/credit-notes/{note.json()['id']}/pdf")
+    assert pdf.status_code == 200, pdf.text
+    lines = [
+        line.strip()
+        for page in pypdf.PdfReader(BytesIO(pdf.content)).pages
+        for line in page.extract_text().splitlines()
+    ]
+    item = note.json()["items"][0]
+    row = "\n".join(lines)
+    for amount in (item["unit_price"], item["taxable_amount"], item["line_total"]):
+        assert f"{float(amount):,.2f}" in row, row
+    assert f"{float(item['gst_rate']):g}%" in row, row

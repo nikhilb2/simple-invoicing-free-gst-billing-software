@@ -347,6 +347,9 @@ def _build_credit_note_html(
     border-bottom: 1px solid #e5e7eb;
     overflow-wrap: anywhere;
   }}
+  .sheet__table tbody td.right {{
+    white-space: nowrap;
+  }}
   .sheet__table tbody tr {{
     break-inside: avoid;
     page-break-inside: avoid;
