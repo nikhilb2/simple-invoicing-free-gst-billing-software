@@ -48,7 +48,7 @@ describe('the composer Sales person box', () => {
   it('says under the box where the person came from, and ties the line to the box', () => {
     const block = page.slice(page.indexOf('const salesPersonBlock'), page.indexOf('const validUntilBlock'));
     expect(block).toContain("aria-describedby={salesPerson.fromLastBill ? 'invoice-sales-person-hint' : undefined}");
-    expect(block).toContain('{salesPerson.fromLastBill ? <p id="invoice-sales-person-hint" className="field-hint">{LAST_BILL_SALES_PERSON_HINT}</p> : null}');
+    expect(block).toContain('{salesPerson.fromLastBill ? <small id="invoice-sales-person-hint" className="field-hint">{LAST_BILL_SALES_PERSON_HINT}</small> : null}');
   });
 
   it('shows the bill\'s own person on an edit, kept even when removed', () => {

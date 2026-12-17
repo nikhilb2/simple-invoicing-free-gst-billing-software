@@ -2968,7 +2968,7 @@ export default function InvoicesPage() {
           <option key={option.value || 'none'} value={option.value}>{option.label}</option>
         ))}
       </select>
-      {salesPerson.fromLastBill ? <p id="invoice-sales-person-hint" className="field-hint">{LAST_BILL_SALES_PERSON_HINT}</p> : null}
+      {salesPerson.fromLastBill ? <small id="invoice-sales-person-hint" className="field-hint">{LAST_BILL_SALES_PERSON_HINT}</small> : null}
       {salesPersonsQuery.data && salesPerson.options.length === 1 ? (
         <small className="field-hint">
           {canManageSalesPersons(companyRole ?? userRole) ? (
