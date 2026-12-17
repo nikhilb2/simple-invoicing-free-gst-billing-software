@@ -1616,3 +1616,70 @@ def test_an_old_note_ref_on_a_bill_with_no_lines_is_not_read_as_credit(client, g
 
     assert _noted(client, second) == (0, [])
     assert _noted(client, first)[0] == pytest.approx(note["total_amount"])
+
+
+# ── The date on a supplier's credit note (#1798) ─────────────────────────────
+
+
+def _purchase(client, when, ledger_id=None):
+    response = client.post("/api/invoices/", json={
+        "ledger_id": ledger_id or _create_ledger(client, f"Supplier {uuid4().hex[:8]}"),
+        "voucher_type": "purchase",
+        "invoice_date": when.isoformat(),
+        "items": [{
+            "product_id": _create_product(client, f"SKU-{uuid4().hex[:8]}", "Widget", stock=5),
+            "quantity": 10,
+            "unit_price": 100,
+        }],
+    })
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _supplier_note(client, bills, supplier_date):
+    return client.post("/api/credit-notes/", json={
+        "ledger_id": bills[0]["ledger_id"],
+        "invoice_ids": [bill["id"] for bill in bills],
+        "credit_note_type": "return",
+        "direction": "inward",
+        "supplier_credit_note_number": f"SUP/CN/{uuid4().hex[:8]}",
+        "supplier_credit_note_date": supplier_date.isoformat(),
+        "items": [
+            {"invoice_id": bill["id"], "invoice_item_id": bill["items"][0]["id"], "quantity": 1}
+            for bill in bills
+        ],
+    })
+
+
+def test_a_supplier_note_dated_after_today_is_refused(client, db_session):
+    bill = _purchase(client, india_today() - timedelta(days=5))
+
+    response = _supplier_note(client, [bill], india_today() + timedelta(days=1))
+
+    assert response.status_code == 400, response.text
+    assert response.json()["detail"] == "The supplier's credit note date cannot be in the future"
+    assert db_session.query(CreditNote).count() == 0
+
+
+def test_a_supplier_note_dated_before_one_of_its_bills_is_refused(client, db_session):
+    older = _purchase(client, india_today() - timedelta(days=9))
+    newer = _purchase(client, india_today() - timedelta(days=5), ledger_id=older["ledger_id"])
+
+    response = _supplier_note(client, [older, newer], india_today() - timedelta(days=6))
+
+    assert response.status_code == 400, response.text
+    assert response.json()["detail"] == (
+        f"The supplier's credit note date cannot be before the date of invoice {newer['invoice_number']}"
+    )
+    assert db_session.query(CreditNote).count() == 0
+
+
+@pytest.mark.parametrize("days_ago", [5, 0], ids=["on the bill's date", "today"])
+def test_a_supplier_note_dated_from_its_bill_to_today_is_saved(client, days_ago):
+    bill = _purchase(client, india_today() - timedelta(days=5))
+    day = india_today() - timedelta(days=days_ago)
+
+    response = _supplier_note(client, [bill], day)
+
+    assert response.status_code == 201, response.text
+    assert response.json()["supplier_credit_note_date"] == day.isoformat()

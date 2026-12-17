@@ -6,8 +6,6 @@ must not strand those units: a restored sale sells them again, a cancelled retur
 sends them back out, and an edit that drops the product puts them back in stock.
 """
 
-from datetime import date
-
 import pytest
 
 from test_serials import (
@@ -21,6 +19,7 @@ from test_serials import (
 )
 
 from src.models.product_serial import STATUS_IN_STOCK, STATUS_SOLD, ProductSerial
+from src.services.gst_tax_service import india_today
 
 
 def _set_tracking(client, product_id: int, on: bool, serials=None) -> None:
@@ -382,7 +381,7 @@ def test_returning_an_untracked_purchase_after_tracking_is_on_is_refused(client,
         "credit_note_type": "return",
         "direction": "inward",
         "supplier_credit_note_number": "SUP-CN-1",
-        "supplier_credit_note_date": date.today().isoformat(),
+        "supplier_credit_note_date": india_today().isoformat(),
         "items": [{
             "invoice_id": purchase["id"],
             "invoice_item_id": purchase["items"][0]["id"],
@@ -453,7 +452,7 @@ def test_a_supplier_return_of_two_untracked_lines_counts_both(client, db_session
         "credit_note_type": "return",
         "direction": "inward",
         "supplier_credit_note_number": "SUP-CN-2",
-        "supplier_credit_note_date": date.today().isoformat(),
+        "supplier_credit_note_date": india_today().isoformat(),
         "items": [
             {"invoice_id": purchase["id"], "invoice_item_id": item["id"], "quantity": 2}
             for item in purchase["items"]

@@ -148,7 +148,8 @@ def _note(client, db, ledger: int, invoice: dict, *, quantity=1, direction="outw
     }
     if direction == "inward":
         payload["supplier_credit_note_number"] = f"SUP-CN-{invoice['id']}-{number_tag}"
-        payload["supplier_credit_note_date"] = when.date().isoformat()
+        # The API refuses a supplier's note dated before its bill; the period uses `when` below.
+        payload["supplier_credit_note_date"] = max(when.date().isoformat(), invoice["invoice_date"][:10])
     note = _ok(client.post("/api/credit-notes/", headers=headers, json=payload), 201)
     # A note is dated today unless told otherwise; set it so the test is about
     # the rule and not about which month it runs in.

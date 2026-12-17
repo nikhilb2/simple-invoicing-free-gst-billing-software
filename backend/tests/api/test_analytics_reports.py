@@ -78,7 +78,7 @@ def _create_note(client, invoice, quantities, *, direction="outward", note_type=
         payload["credit_note_date"] = credit_note_date.isoformat()
     if direction == "inward":
         payload["supplier_credit_note_number"] = "SUP-CN-1"
-        payload["supplier_credit_note_date"] = date.today().isoformat()
+        payload["supplier_credit_note_date"] = india_today().isoformat()
     response = client.post("/api/credit-notes/", json=payload)
     assert response.status_code == 201, response.text
     return response.json()

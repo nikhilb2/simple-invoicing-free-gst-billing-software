@@ -7,13 +7,13 @@ consuming them on a sale, and the core invariant
 ``inventory.quantity == count(serials WHERE status='in_stock')`` holding across
 create → edit → cancel → restore.
 """
-from datetime import date
 from decimal import Decimal
 
 import pytest
 
 from src.models.inventory import Inventory
 from src.models.product import Product
+from src.services.gst_tax_service import india_today
 from src.models.product_serial import (
     STATUS_IN_STOCK,
     STATUS_SOLD,
@@ -1532,7 +1532,7 @@ def _send_back_units(client, supplier_id, purchase, serials, number="SUP-CN-1608
         "credit_note_type": "return",
         "direction": "inward",
         "supplier_credit_note_number": number,
-        "supplier_credit_note_date": date.today().isoformat(),
+        "supplier_credit_note_date": india_today().isoformat(),
         "items": [{
             "invoice_id": purchase["id"],
             "invoice_item_id": purchase["items"][0]["id"],

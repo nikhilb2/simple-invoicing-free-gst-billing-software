@@ -1,4 +1,4 @@
-from datetime import datetime, time
+from datetime import date, datetime, time
 from decimal import Decimal
 
 from fastapi import HTTPException
@@ -347,6 +347,18 @@ def _recompute_credit_status(invoice_id: int, db: Session, company_id: int | Non
         invoice.credit_status = "partially_credited"
 
 
+def _check_note_date(note_date: date, label: str, invoices: list[Invoice]) -> None:
+    """Refuse a note date after today in India, or before an invoice the note is against."""
+    if note_date > india_today():
+        raise HTTPException(status_code=400, detail=f"{label} cannot be in the future")
+    for inv in invoices:
+        if inv.invoice_date and note_date < inv.invoice_date.date():
+            raise HTTPException(
+                status_code=400,
+                detail=f"{label} cannot be before the date of invoice {inv.invoice_number or f'#{inv.id}'}",
+            )
+
+
 def create_credit_note(
     payload: CreditNoteCreate,
     db: Session,
@@ -466,18 +478,9 @@ def create_credit_note(
     # A date somebody chose has to make sense; the default needs no such check,
     # and a future-dated invoice can still take a note issued today.
     if payload.credit_note_date is not None:
-        if payload.credit_note_date > india_today():
-            raise HTTPException(status_code=400, detail="The credit note date cannot be in the future")
-        too_late = [
-            inv.invoice_number or f"#{inv.id}"
-            for inv in invoices
-            if inv.invoice_date and payload.credit_note_date < inv.invoice_date.date()
-        ]
-        if too_late:
-            raise HTTPException(
-                status_code=400,
-                detail=f"The credit note date cannot be before the date of invoice {too_late[0]}",
-            )
+        _check_note_date(payload.credit_note_date, "The credit note date", invoices)
+    if direction == "inward":
+        _check_note_date(payload.supplier_credit_note_date, "The supplier's credit note date", invoices)
 
     invoice_map = {inv.id: inv for inv in invoices}
 
