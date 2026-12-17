@@ -376,6 +376,10 @@ We build what users ask for. Every Friday a "What shipped" [release](https://git
 
 **Shipped recently**
 
+- [x] An unfinished bill, quotation, delivery challan or credit note is kept when you leave the page, and comes back when you return ([#870](https://github.com/nikhilb2/simple-invoicing-free-gst-billing-software/issues/870))
+- [x] Choose which serials to keep when you turn serial tracking back on ([#972](https://github.com/nikhilb2/simple-invoicing-free-gst-billing-software/issues/972))
+- [x] Export your bills with every item to Excel (.xlsx) ([#1579](https://github.com/nikhilb2/simple-invoicing-free-gst-billing-software/issues/1579))
+- [x] A one-command Docker install for self-hosters ([#1245](https://github.com/nikhilb2/simple-invoicing-free-gst-billing-software/issues/1245))
 - [x] Repeat a bill every month, with a "Bills due to repeat" list ([#1225](https://github.com/nikhilb2/simple-invoicing-free-gst-billing-software/issues/1225))
 - [x] A simpler invoice screen: items first, the rest under More options ([#1214](https://github.com/nikhilb2/simple-invoicing-free-gst-billing-software/issues/1214))
 - [x] A bill discount taken before GST, so GST is on the discounted price ([#1154](https://github.com/nikhilb2/simple-invoicing-free-gst-billing-software/issues/1154))
@@ -388,10 +392,8 @@ We build what users ask for. Every Friday a "What shipped" [release](https://git
 
 **Next**
 
-- [ ] Keep a half-filled form when you leave a page and come back ([#870](https://github.com/nikhilb2/simple-invoicing-free-gst-billing-software/issues/870), a community contributor is on it)
-- [ ] Choose which serials to keep when you turn on serial tracking ([#972](https://github.com/nikhilb2/simple-invoicing-free-gst-billing-software/issues/972))
-- [ ] A one-command Docker install for self-hosters
-- Later, not started yet: an audit log of who changed what, Excel (.xlsx) export, invoices in foreign currencies, a balance sheet
+- [ ] Dialogs that keep keyboard focus inside and give it back on close ([#1198](https://github.com/nikhilb2/simple-invoicing-free-gst-billing-software/issues/1198)), open for anyone to build
+- Later, not started yet: an audit log of who changed what, invoices in foreign currencies, a balance sheet
 
 **Need something?** [Open an issue](https://github.com/nikhilb2/simple-invoicing-free-gst-billing-software/issues/new) and tell us what you do today and what gets in the way. Want to build one yourself? Go straight to a PR: you don't need to ask first or be assigned. Issues labelled **good first issue** are a good place to start, and [#532](https://github.com/nikhilb2/simple-invoicing-free-gst-billing-software/issues/532) explains how to report a bug or suggest an idea.
 
