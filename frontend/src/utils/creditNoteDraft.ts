@@ -90,8 +90,24 @@ function ofInvoices(values: Record<string, string>, invoiceIds: readonly number[
   return Object.fromEntries(entries);
 }
 
-function lineIds(bill: CreditNoteDraftBill): number[] {
+/** The ids of a bill's lines, sorted. Editing a bill gives every line a new id. */
+export function lineIds(bill: { items: readonly { id: number }[] }): number[] {
   return bill.items.map((item) => item.id).sort((a, b) => a - b);
+}
+
+/**
+ * Whether a bill was edited since it was picked: it moved to another customer, or its line
+ * ids are not the ones it had then. The one rule for a kept draft and for the form in memory.
+ * Lines are never matched by product or position, since a bill can hold the same product twice.
+ */
+export function billWasEdited(
+  bill: { ledger_id: number | null; items: readonly { id: number }[] },
+  ledgerId: string,
+  knownLineIds: readonly number[] | undefined,
+): boolean {
+  /* Only an edit moves a bill to another customer. */
+  if (String(bill.ledger_id) !== ledgerId) return true;
+  return lineIds(bill).join() !== knownLineIds?.join();
 }
 
 export function creditNoteDraftFrom(state: CreditNoteDraftState): CreditNoteDraft {
@@ -239,9 +255,7 @@ export type RestoredCreditNote = {
 function takenOffReason(draft: CreditNoteDraft, bill: CreditNoteDraftBill | undefined): 'cancelled' | 'edited' | 'returned' | null {
   const voucherType = draft.direction === 'inward' ? 'purchase' : 'sales';
   if (!bill || bill.status !== 'active' || bill.voucher_type !== voucherType) return 'cancelled';
-  /* Only an edit moves a bill to another customer. */
-  if (String(bill.ledger_id) !== draft.ledgerId) return 'edited';
-  if (lineIds(bill).join() !== draft.invoiceLines?.[String(bill.id)]?.join()) return 'edited';
+  if (billWasEdited(bill, draft.ledgerId, draft.invoiceLines?.[String(bill.id)])) return 'edited';
   if (draft.noteType === 'return' && isFullyReturned(bill)) return 'returned';
   return null;
 }

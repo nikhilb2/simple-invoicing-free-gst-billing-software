@@ -1054,8 +1054,9 @@ input[type='radio'] {
   font-weight: 600;
 }
 
-/* The late credit note box sits 12px under the invoice list (#1808). */
-.field-warning.credit-note-late-warning {
+/* The late credit note box and the edited bill box sit 12px under the invoice list (#1808, #1818). */
+.field-warning.credit-note-late-warning,
+.field-warning.credit-note-edited-warning {
   margin-top: 12px;
 }
 

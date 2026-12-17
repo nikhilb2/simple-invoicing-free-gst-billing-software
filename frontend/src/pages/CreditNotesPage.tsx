@@ -58,6 +58,15 @@ import { roundMoney } from '../utils/invoiceTotals';
 import { backdatedNoteWarning, creditNoteDateChoice as nextCreditNoteDateChoice, shownCreditNoteDate } from '../utils/creditNoteDate';
 import { invoicesBeingCredited, lateNoteWarning } from '../utils/creditNoteDeadline';
 import LateNoteWarning from './credit-notes/LateNoteWarning';
+import EditedBillsNotice from './credit-notes/EditedBillsNotice';
+import {
+  editedBillsMarkHolds,
+  editedBillsNotice,
+  editedTickedBills,
+  rememberTickedLines,
+  type EditedBillsMark,
+  type TickedLines,
+} from '../utils/creditNoteEditedBills';
 import { creditNoteInvoiceLabels } from '../utils/creditNoteInvoices';
 import { CREDIT_NOTE_NOTICE_TITLE, creditNoteSaveLabel, hasSerialTicks, type RestoredCreditNote } from '../utils/creditNoteDraft';
 import { creditNoteCancelMessage } from '../utils/creditNoteCancelMessage';
@@ -171,6 +180,14 @@ export default function CreditNotesPage() {
   const [serialTicks, setSerialTicks] = useState<Record<string, string[]>>({});
   // The server's refusal of a serial, shown under that line's list.
   const [serialErrors, setSerialErrors] = useState<Record<string, string>>({});
+  // A bill edited after it was ticked is taken off, and the box under the list says so (#1818).
+  const [editedMark, setEditedMark] = useState<EditedBillsMark | null>(null);
+  // The line ids each ticked bill had when it was ticked (also after a kept draft came back).
+  const tickedLinesRef = useRef<TickedLines>({});
+  // The form as it is now, for the code that runs after a read of the bills (it must not see an old render).
+  const takeOffEditedBillsRef = useRef<(fresh: Invoice[]) => number>(() => 0);
+  const formNowRef = useRef({ ticked: [] as number[], ledgerId: '', direction: 'outward' as CreditNoteDirection });
+  const editedBoxRef = useRef<HTMLDivElement>(null);
   const queryClient = useQueryClient();
   // The note date is required and cannot be in the future (#1089); the form is
   // noValidate, so both are checked on submit and shown under the field.
@@ -293,6 +310,7 @@ export default function CreditNotesPage() {
     setLineTouched({});
     setSubmitAttempted(false);
     setDateError(null);
+    setEditedMark(null);
     unpickedLedgerRef.current = '';
   }
 
@@ -406,7 +424,7 @@ export default function CreditNotesPage() {
         // Keep a customer or item already fetched by id or found by search (#1635).
         setLedgers((current) => keepFetched(ledgersRes.data.items, current));
         setProducts((current) => keepFetched(productsRes.data.items, current));
-        setAllInvoices(invoicesRes);
+        takeOffEditedBillsRef.current(invoicesRes);
       } catch (err) {
         if (!cancelled) {
           setBootstrapError(getApiErrorMessage(err, 'Unable to load credit note workspace data'));
@@ -639,6 +657,59 @@ export default function CreditNotesPage() {
 
   const selectedInvoiceMap = useMemo(() => new Set(selectedInvoiceIds), [selectedInvoiceIds]);
 
+  formNowRef.current = { ticked: selectedInvoiceIds, ledgerId: selectedLedgerId, direction };
+
+  // Remember each ticked bill's line ids as they are when it is ticked (or comes back with a kept draft).
+  useEffect(() => {
+    tickedLinesRef.current = rememberTickedLines(tickedLinesRef.current, selectedInvoiceIds, allInvoices);
+  }, [allInvoices, selectedInvoiceIds]);
+
+  // The box belongs to one form: a tick, an untick or another customer ends it.
+  const editedNotice = editedBillsMarkHolds(editedMark, { ledgerId: selectedLedgerId, direction, ticked: selectedInvoiceIds })
+    ? editedBillsNotice(editedMark?.labels ?? [])
+    : null;
+  useEffect(() => {
+    if (editedMark && !editedNotice) setEditedMark(null);
+  }, [editedMark, editedNotice]);
+  // Bring the box into view once, when it appears and the form is on screen.
+  const scrolledMark = useRef<EditedBillsMark | null>(null);
+  useEffect(() => {
+    if (!editedNotice || !formOpen || loadingBootstrap || draft.restoring || scrolledMark.current === editedMark) return;
+    scrolledMark.current = editedMark;
+    editedBoxRef.current?.scrollIntoView({ block: 'center' });
+  }, [draft.restoring, editedMark, editedNotice, formOpen, loadingBootstrap]);
+
+  function forgetBillLines(invoiceIds: number[]) {
+    const mine = (key: string) => invoiceIds.some((invoiceId) => key.startsWith(`${invoiceId}:`));
+    const without = <T,>(existing: Record<string, T>): Record<string, T> => (
+      Object.fromEntries(Object.entries(existing).filter(([key]) => !mine(key)))
+    );
+    setQuantities(without);
+    setDiscountAmounts(without);
+    setLineTouched(without);
+    setSerialTicks(without);
+    setSerialErrors(without);
+  }
+
+  /*
+   * The bills as just read. A ticked bill that was edited since it was ticked is unticked with
+   * what was typed for it, and the box says so; the other ticked bills keep their tick and
+   * quantity. Returns how many were taken off.
+   */
+  function takeOffEditedBills(fresh: Invoice[]): number {
+    const now = formNowRef.current;
+    const edited = editedTickedBills({ ticked: now.ticked, known: tickedLinesRef.current, fresh, ledgerId: now.ledgerId });
+    setAllInvoices(fresh);
+    if (edited.length === 0) return 0;
+    const gone = edited.map((bill) => bill.id);
+    const remaining = now.ticked.filter((id) => !gone.includes(id));
+    forgetBillLines(gone);
+    setSelectedInvoiceIds(remaining);
+    setEditedMark({ labels: edited.map((bill) => bill.label), ledgerId: now.ledgerId, direction: now.direction, remaining });
+    return edited.length;
+  }
+  takeOffEditedBillsRef.current = takeOffEditedBills;
+
   // A goods return can't take a bill with nothing left to return (#1600). A bill
   // ticked for a discount note, or opened from a link, is unticked here.
   const fullyReturnedIds = useMemo(() => new Set(
@@ -858,41 +929,7 @@ export default function CreditNotesPage() {
   function handleToggleInvoice(invoiceId: number) {
     setSelectedInvoiceIds((current) => {
       if (current.includes(invoiceId)) {
-        setQuantities((existing) => {
-          const next = { ...existing };
-          Object.keys(next)
-            .filter((key) => key.startsWith(`${invoiceId}:`))
-            .forEach((key) => delete next[key]);
-          return next;
-        });
-        setDiscountAmounts((existing) => {
-          const next = { ...existing };
-          Object.keys(next)
-            .filter((key) => key.startsWith(`${invoiceId}:`))
-            .forEach((key) => delete next[key]);
-          return next;
-        });
-        setLineTouched((existing) => {
-          const next = { ...existing };
-          Object.keys(next)
-            .filter((key) => key.startsWith(`${invoiceId}:`))
-            .forEach((key) => delete next[key]);
-          return next;
-        });
-        setSerialTicks((existing) => {
-          const next = { ...existing };
-          Object.keys(next)
-            .filter((key) => key.startsWith(`${invoiceId}:`))
-            .forEach((key) => delete next[key]);
-          return next;
-        });
-        setSerialErrors((existing) => {
-          const next = { ...existing };
-          Object.keys(next)
-            .filter((key) => key.startsWith(`${invoiceId}:`))
-            .forEach((key) => delete next[key]);
-          return next;
-        });
+        forgetBillLines([invoiceId]);
         return current.filter((value) => value !== invoiceId);
       }
       return [...current, invoiceId];
@@ -964,6 +1001,7 @@ export default function CreditNotesPage() {
           : `Credit note ${response.data.credit_note_number} created.`,
       );
       draft.saved();
+      setEditedMark(null);
       setReason('');
       setSelectedInvoiceIds([]);
       resetLineAmounts();
@@ -986,6 +1024,13 @@ export default function CreditNotesPage() {
       await refreshBillsAfterSave();
     } catch (err) {
       const message = getApiErrorMessage(err, 'Unable to create credit note');
+      // The bills are read again: a ticked bill that was edited since is taken off and the box says
+      // so, instead of the server's message. Any other refusal, or a list that can't be read, keeps it (#1818).
+      try {
+        if (takeOffEditedBills(await fetchInvoices()) > 0) return;
+      } catch {
+        // Not read: the server's message stands.
+      }
       // A refused serial of a line on screen shows under that line's list, which
       // is read again so the unit shows why; anything else stays a toast (#1603).
       const refusedLine = selectedLineItems.find((line) => (
@@ -1007,7 +1052,7 @@ export default function CreditNotesPage() {
   // the toast must not read as a failed save (#1778).
   async function refreshBillsAfterSave() {
     try {
-      setAllInvoices(await fetchInvoices());
+      takeOffEditedBills(await fetchInvoices());
     } catch {
       setError(LOAD_SAVED_NOT_REFRESHED);
     }
@@ -1459,6 +1504,7 @@ export default function CreditNotesPage() {
                       );
                     })}
                   </div>
+                  <EditedBillsNotice notice={editedNotice} boxRef={editedBoxRef} />
                   {lateWarning ? <LateNoteWarning warning={lateWarning} /> : null}
                 </div>
 

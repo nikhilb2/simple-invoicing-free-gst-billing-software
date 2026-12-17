@@ -459,6 +459,59 @@ describe('a kept unfinished credit note (issue 870, step 5)', () => {
   });
 });
 
+describe('a bill edited while its credit note is being filled in (issue 1818)', () => {
+  const page = readFileSync(new URL('./CreditNotesPage.tsx', import.meta.url), 'utf8');
+
+  it('reads the bills only through the take-off, so every read of the list compares the ticked bills', () => {
+    expect(page.match(/setAllInvoices\(/g)).toHaveLength(1);
+    expect(page).not.toMatch(/setAllInvoices\(await/);
+    expect(page).toContain('takeOffEditedBills(await fetchInvoices())');
+    expect(page).toContain('takeOffEditedBillsRef.current(invoicesRes)');
+  });
+
+  it('a refused save reads the bills again, and a take-off replaces the toast', () => {
+    const catchBlock = page.slice(page.indexOf("const message = getApiErrorMessage(err, 'Unable to create credit note');"));
+    const reread = catchBlock.indexOf('if (takeOffEditedBills(await fetchInvoices()) > 0) return;');
+    expect(reread).toBeGreaterThan(0);
+    // Before the serial check and the toast.
+    expect(reread).toBeLessThan(catchBlock.indexOf('const refusedLine'));
+    expect(reread).toBeLessThan(catchBlock.indexOf('setError(message);'));
+  });
+
+  it('keeps the server message as a toast for any other refusal, and when the list cannot be read', () => {
+    const catchBlock = page.slice(page.indexOf("const message = getApiErrorMessage(err, 'Unable to create credit note');"));
+    expect(catchBlock).toMatch(/try \{\s+if \(takeOffEditedBills\(await fetchInvoices\(\)\) > 0\) return;\s+\} catch \{/);
+    expect(catchBlock).toContain('setError(message);');
+  });
+
+  it('takes the edited bills off the tick, with what was typed for them, and keeps the other ticked bills', () => {
+    const takeOff = page.slice(page.indexOf('function takeOffEditedBills('), page.indexOf('takeOffEditedBillsRef.current = takeOffEditedBills;'));
+    expect(takeOff).toContain('forgetBillLines(gone);');
+    expect(takeOff).toContain('now.ticked.filter((id) => !gone.includes(id))');
+    expect(takeOff).toContain('setSelectedInvoiceIds(remaining);');
+    // Customer, date, reason and kind of note are not touched.
+    expect(takeOff).not.toMatch(/setSelectedLedgerId|setReason|setCreditNoteType|setCreditNoteDateChoice|setDirection/);
+  });
+
+  it('compares with the line ids the bill had when it was ticked, also after a kept draft came back', () => {
+    expect(page).toContain('rememberTickedLines(tickedLinesRef.current, selectedInvoiceIds, allInvoices)');
+    expect(page).toContain('known: tickedLinesRef.current');
+  });
+
+  it('shows the box under the invoice list, before the late note box, and ends it with a tick, a save or a change of customer', () => {
+    const box = page.indexOf('<EditedBillsNotice notice={editedNotice}');
+    const late = page.indexOf('<LateNoteWarning warning={lateWarning}');
+    expect(box).toBeGreaterThan(page.indexOf('Pick the invoices'));
+    expect(box).toBeLessThan(late);
+    expect(page).toContain('editedBillsMarkHolds(editedMark, { ledgerId: selectedLedgerId, direction, ticked: selectedInvoiceIds })');
+    expect(page).toMatch(/draft\.saved\(\);\s+setEditedMark\(null\);/);
+  });
+
+  it('scrolls to the box once it is on screen', () => {
+    expect(page).toContain("editedBoxRef.current?.scrollIntoView({ block: 'center' });");
+  });
+});
+
 describe('the late note box follows the server (issue 1811 follow-up)', () => {
   const page = readFileSync(new URL('./CreditNotesPage.tsx', import.meta.url), 'utf8');
 
