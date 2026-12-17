@@ -56,7 +56,7 @@ import type {
 import formatCurrency, { formatDate, plural } from '../utils/formatting';
 import { roundMoney } from '../utils/invoiceTotals';
 import { backdatedNoteWarning, creditNoteDateChoice as nextCreditNoteDateChoice, shownCreditNoteDate } from '../utils/creditNoteDate';
-import { lateNoteWarning } from '../utils/creditNoteDeadline';
+import { invoicesBeingCredited, lateNoteWarning } from '../utils/creditNoteDeadline';
 import LateNoteWarning from './credit-notes/LateNoteWarning';
 import { creditNoteInvoiceLabels } from '../utils/creditNoteInvoices';
 import { CREDIT_NOTE_NOTICE_TITLE, creditNoteSaveLabel, hasSerialTicks, type RestoredCreditNote } from '../utils/creditNoteDraft';
@@ -828,11 +828,12 @@ export default function CreditNotesPage() {
     const customerName = ledgers.find((ledger) => String(ledger.id) === selectedLedgerId)?.name || 'this customer';
     return lateNoteWarning(
       creditNoteDate,
-      filteredInvoices.filter((invoice) => selectedInvoiceMap.has(invoice.id)),
+      // Like the server, an invoice counts only when the note credits one of its lines.
+      invoicesBeingCredited(filteredInvoices.filter((invoice) => selectedInvoiceMap.has(invoice.id)), payloadItems),
       customerName,
       direction,
     );
-  }, [creditNoteDate, direction, filteredInvoices, ledgers, selectedInvoiceMap, selectedLedgerId]);
+  }, [creditNoteDate, direction, filteredInvoices, ledgers, payloadItems, selectedInvoiceMap, selectedLedgerId]);
 
   /* The customer whose name was typed over (#1393): nobody is picked, so Save is off, until a pick or Escape. */
   const unpickedLedgerRef = useRef('');

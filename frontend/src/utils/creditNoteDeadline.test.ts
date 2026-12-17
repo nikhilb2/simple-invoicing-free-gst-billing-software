@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gstDeadline, isPastGstDeadline, lateNoteWarning, LATE_NOTE_HEADLINE } from './creditNoteDeadline';
+import { gstDeadline, invoicesBeingCredited, isPastGstDeadline, lateNoteWarning, LATE_NOTE_HEADLINE } from './creditNoteDeadline';
 
 const old1 = { id: 1, invoice_number: 'INV-2025-001', invoice_date: '2025-08-10' };
 const old2 = { id: 2, invoice_number: 'INV-2025-002', invoice_date: '2025-09-01' };
@@ -93,5 +93,32 @@ describe('lateNoteWarning', () => {
     expect(lateNoteWarning('2026-12-16', [old1, old2, newer], name)?.body).toBe(
       '2 of these invoices are past their GST deadline. Make a separate note for the others, so those still do.',
     );
+  });
+});
+
+describe('invoicesBeingCredited (the server only counts an invoice the note has an item for)', () => {
+  /* Only lines with a quantity (or a discount amount) above 0 are in the payload. */
+  const itemsOf = (...invoiceIds: number[]) => invoiceIds.map((invoice_id) => ({ invoice_id }));
+
+  it('leaves out a ticked invoice whose lines are all 0', () => {
+    expect(invoicesBeingCredited([old1, newer], itemsOf(3))).toEqual([newer]);
+  });
+
+  it('does not warn for a late invoice ticked with 0 beside a newer one with 1', () => {
+    const credited = invoicesBeingCredited([old1, newer], itemsOf(3));
+    expect(lateNoteWarning('2026-12-16', credited, 'Ravi Stores')).toBeNull();
+  });
+
+  it('warns when the late invoice has a line above 0, and counts the others', () => {
+    const credited = invoicesBeingCredited([old1, newer], itemsOf(1, 3));
+    expect(lateNoteWarning('2026-12-16', credited, 'Ravi Stores')?.body).toContain('Make a separate note for the other invoice');
+  });
+
+  it('does not warn when every ticked invoice is 0', () => {
+    expect(lateNoteWarning('2026-12-16', invoicesBeingCredited([old1, old2], []), 'Ravi Stores')).toBeNull();
+  });
+
+  it('keeps the order of the ticked invoices', () => {
+    expect(invoicesBeingCredited([old2, old1, newer2], itemsOf(1, 2, 4))).toEqual([old2, old1, newer2]);
   });
 });

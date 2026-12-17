@@ -27,6 +27,19 @@ export interface DeadlineInvoice {
   invoice_date?: string | null;
 }
 
+/**
+ * The ticked invoices the note really credits. The server counts an invoice only when one of
+ * the note's items names it, and an item has a quantity (or, for a discount note, an amount)
+ * above 0: a ticked invoice whose lines are all 0 is not credited and moves no GST.
+ */
+export function invoicesBeingCredited<T extends { id: number }>(
+  ticked: readonly T[],
+  items: readonly { invoice_id: number }[],
+): T[] {
+  const credited = new Set(items.map((item) => item.invoice_id));
+  return ticked.filter((invoice) => credited.has(invoice.id));
+}
+
 export interface LateNoteWarning {
   /** The bold first sentence. */
   headline: string;

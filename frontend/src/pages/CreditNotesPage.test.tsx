@@ -458,3 +458,12 @@ describe('a kept unfinished credit note (issue 870, step 5)', () => {
     expect(page.match(/setLoadingBootstrap\(true\)/g)).toHaveLength(1);
   });
 });
+
+describe('the late note box follows the server (issue 1811 follow-up)', () => {
+  const page = readFileSync(new URL('./CreditNotesPage.tsx', import.meta.url), 'utf8');
+
+  it('counts a ticked invoice only when the note has a line for it (quantity or amount above 0)', () => {
+    expect(page).toContain('invoicesBeingCredited(filteredInvoices.filter((invoice) => selectedInvoiceMap.has(invoice.id)), payloadItems)');
+    expect(page).toContain('payloadItems, selectedInvoiceMap, selectedLedgerId]);');
+  });
+});
