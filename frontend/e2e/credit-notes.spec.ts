@@ -90,7 +90,9 @@ test.describe('Credit notes', () => {
 
     // Their document, not ours — this is what reconciles against GSTR-2B.
     await page.fill('#credit-note-supplier-number', 'SUP/CN/E2E');
-    await page.fill('#credit-note-supplier-date', '2026-09-01');
+    // Today in India: a note dated before its bill, or after today, is refused (#1798).
+    const indiaToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+    await page.fill('#credit-note-supplier-date', indiaToday);
 
     await page.locator('label:has(input[type="checkbox"])').first().click();
     // A supplier's note never says it won't reduce GST (#1808).
