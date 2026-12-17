@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   AMOUNT_NOT_POSITIVE,
-  AMOUNT_TOO_PRECISE,
   DATE_REQUIRED,
   ENTRY_DATE_AFTER_TODAY,
   PAYMENT_DATE_AFTER_TODAY,
@@ -79,7 +78,7 @@ describe('paymentFieldProblems: the amount, what the browser used to check (#180
   });
 
   it('refuses more than 2 decimals (step) and accepts 2', () => {
-    expect(paymentFieldProblems({ ...base, amount: 1.005 }).amount).toBe(AMOUNT_TOO_PRECISE);
+    expect(paymentFieldProblems({ ...base, amount: 1.005 }).amount).toBe('Use up to 2 decimals.');
     expect(paymentFieldProblems({ ...base, amount: 0.1 + 0.2 }).amount).toBeUndefined();
     expect(paymentFieldProblems({ ...base, amount: 1113.5 }).amount).toBeUndefined();
     expect(paymentFieldProblems({ ...base, amount: 0.01 }).amount).toBeUndefined();

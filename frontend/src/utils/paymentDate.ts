@@ -4,7 +4,7 @@ import { endOfIndiaTodayInput, indiaToday } from './invoiceRepeat';
 /**
  * Shared rules for the date and amount of a receipt, payment or Cash & Bank entry (#1809).
  * The server refuses a receipt or payment dated after today in India (#1764); these
- * checks say so under the field before any request is sent. The texts are the server's.
+ * checks say so under the field before any request is sent. The date texts are the server's.
  */
 
 /** `datetime-local` for the ledger forms, `date` for Cash & Bank. */
@@ -16,7 +16,8 @@ export const PAYMENT_DATE_AFTER_TODAY = 'The payment date can’t be after today
 export const ENTRY_DATE_AFTER_TODAY = 'The date can’t be after today.';
 export const DATE_REQUIRED = 'Enter a date.';
 export const AMOUNT_NOT_POSITIVE = 'Amount must be greater than 0';
-export const AMOUNT_TOO_PRECISE = 'Amount can have at most 2 decimal places.';
+/** The same text as every other money field (useFormFieldErrors). */
+export const AMOUNT_TOO_PRECISE = 'Use up to 2 decimals.';
 
 /** The `max` of the date field: today in India, whatever the browser's timezone. */
 export function paymentDateMax(type: PaymentDateInputType, now: Date = new Date()): string {
