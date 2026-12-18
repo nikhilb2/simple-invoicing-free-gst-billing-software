@@ -223,3 +223,44 @@ describe('dialogs on the bill and payment paths use the hook (issue 1198)', () =
     expect(product).toContain('active: showProductCreateModal');
   });
 });
+
+describe('catalogue dialogs keep keyboard focus inside (issue 1198)', () => {
+  const catalogue = (file: string) =>
+    readFileSync(new URL(`../pages/catalogue/${file}`, import.meta.url), 'utf8');
+
+  const dialogs = [
+    'ProductFormModal.tsx',
+    'StockAdjustModal.tsx',
+    'BulkUpdateModal.tsx',
+    'ImportModal.tsx',
+    'SerialHistoryDrawer.tsx',
+  ];
+
+  for (const file of dialogs) {
+    it(`${file} gives its panel to useDialogFocus`, () => {
+      const source = catalogue(file);
+      expect(source).toContain('useDialogFocus(panelRef');
+      expect(source).toContain('ref={panelRef}');
+      expect(source).toContain('tabIndex={-1}');
+      expect(source).toContain("outline: 'none'");
+    });
+  }
+
+  it('ProductFormModal starts on the stock checkbox only when asked and enabled, otherwise the first field', () => {
+    const source = catalogue('ProductFormModal.tsx');
+    expect(source).toContain(
+      "initialFocus === 'stock' && !form.track_serials ? stockCheckRef : firstFieldRef",
+    );
+    expect(source).not.toContain('firstFieldRef.current?.focus()');
+  });
+
+  it('StockAdjustModal leaves the first field to the hook so touch screens do not open the keyboard', () => {
+    expect(catalogue('StockAdjustModal.tsx')).not.toContain('autoFocus');
+  });
+
+  it('ImportModal starts on the file picker through the hook', () => {
+    const source = catalogue('ImportModal.tsx');
+    expect(source).toContain('useDialogFocus(panelRef, { initialFocus: fileInputRef })');
+    expect(source).not.toContain('fileInputRef.current?.focus()');
+  });
+});
