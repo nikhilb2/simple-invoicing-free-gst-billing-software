@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { isTextFieldElement, nextFocusIndex, pickInitialTarget, shouldInterceptTab } from './useDialogFocus';
 
@@ -196,5 +197,29 @@ describe('shouldInterceptTab', () => {
     expect(shouldInterceptTab(-1, 3, false)).toBe(true);
     expect(shouldInterceptTab(-1, 3, true)).toBe(true);
     expect(shouldInterceptTab(5, 3, false)).toBe(true);
+  });
+});
+
+describe('dialogs on the bill and payment paths use the hook (issue 1198)', () => {
+  const dialogs = [
+    '../components/ShareModal.tsx',
+    '../components/SendEmailModal.tsx',
+    '../pages/invoices/components/LedgerQuickCreateModal.tsx',
+    '../pages/invoices/components/ProductQuickCreateModal.tsx',
+  ];
+
+  for (const file of dialogs) {
+    it(`${file.split('/').pop()} gives its panel to useDialogFocus`, () => {
+      const source = readFileSync(new URL(file, import.meta.url), 'utf8');
+      expect(source).toContain('useDialogFocus(panelRef');
+      expect(source).toContain('ref={panelRef} tabIndex={-1}');
+    });
+  }
+
+  it('the two always-mounted dialogs only trap focus while open', () => {
+    const ledger = readFileSync(new URL(dialogs[2], import.meta.url), 'utf8');
+    const product = readFileSync(new URL(dialogs[3], import.meta.url), 'utf8');
+    expect(ledger).toContain('initialFocus: nameInput, active: showLedgerCreateModal');
+    expect(product).toContain('active: showProductCreateModal');
   });
 });

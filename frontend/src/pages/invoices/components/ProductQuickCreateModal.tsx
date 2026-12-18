@@ -1,8 +1,9 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import ModalCloseButton from '../../../components/ModalCloseButton';
 import { useQueryClient } from '@tanstack/react-query';
 import api, { getApiErrorMessage } from '../../../api/client';
 import { useEscapeClose } from '../../../hooks/useEscapeClose';
+import { useDialogFocus } from '../../../hooks/useDialogFocus';
 import { busyClass, createSubmitGuard, isConnectionOrServerError, SAVE_FAILED_MESSAGE } from '../../../utils/saveFeedback';
 import { invoiceQueryKeys } from '../../../features/invoices/queryKeys';
 import { useInvoiceComposerStore } from '../../../store/useInvoiceComposerStore';
@@ -196,6 +197,9 @@ export default function ProductQuickCreateModal({ countsStockByDefault, showSeri
     }
   });
 
+  const panelRef = useRef<HTMLDivElement>(null);
+  useDialogFocus(panelRef, { active: showProductCreateModal });
+
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     return save();
@@ -280,7 +284,7 @@ export default function ProductQuickCreateModal({ countsStockByDefault, showSeri
 
   return (
     <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="product-modal-title">
-      <div className="modal-panel">
+      <div ref={panelRef} tabIndex={-1} className="modal-panel" style={{ outline: 'none' }}>
         <div className="panel__header">
           <div>
             <p className="eyebrow">Quick add</p>
