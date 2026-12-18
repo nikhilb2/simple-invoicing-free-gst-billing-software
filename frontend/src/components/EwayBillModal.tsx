@@ -10,6 +10,8 @@ import { COMPANY_ADDRESS_PATH, hasCompanyAddress } from '../utils/companySetup';
 import {
   ROAD_MODE,
   SUB_SUPPLY_EXPORT,
+  beforeCatalogueWord,
+  catalogueSearchPath,
   ewayBillPayload,
   ewayTextProblems,
   isCatalogueProblem,
@@ -24,6 +26,7 @@ import {
 type EwayBillValidationError = {
   field: string;
   message: string;
+  product_name?: string | null;
 };
 
 type EwayBillFormData = {
@@ -391,7 +394,7 @@ export default function EwayBillModal({ invoice, challan, onClose }: Props) {
   };
   const itemTextProblems = invoiceErrors.filter(e => isItemTextProblem(e.field));
   const shownTexts = new Set(textProblems.map(p => p.message));
-  const errors = [
+  const errors: EwayBillValidationError[] = [
     // A server answer for text the form now fixes is stale; one already listed below is a duplicate.
     ...formErrors.filter(e => !textProblemFields.has(e.field) && !shownTexts.has(e.message)),
     ...textProblems,
@@ -441,18 +444,35 @@ export default function EwayBillModal({ invoice, challan, onClose }: Props) {
           <div role="alert" style={{ background: 'rgb(var(--rgb-danger) / 0.1)', border: '1px solid rgb(var(--rgb-danger) / 0.3)', borderRadius: '16px', padding: '16px', marginBottom: '20px' }}>
             <p style={{ color: 'var(--danger)', fontWeight: 700, marginBottom: '8px' }}>{ewayIssuesTitle(errors.length, !!thresholdWarning)}</p>
             <ul style={{ margin: 0, paddingLeft: '20px', color: 'var(--muted)', fontSize: '0.9rem' }}>
-              {errors.map((e, i) => (
-                <li key={i} style={{ marginTop: i === 0 ? 0 : '8px' }}>
-                  {e.message}
-                  {isCatalogueProblem(e.field) && (
-                    <div style={{ marginTop: '8px' }}>
-                      <Link to="/catalogue" onClick={onClose} className="button button--small button--secondary eway-address-warning__action">
-                        Open Catalogue
-                      </Link>
-                    </div>
-                  )}
-                </li>
-              ))}
+              {errors.map((e, i) => {
+                // #1601: in "…Add it in Catalogue" the word itself is the link
+                // to that item in Catalogue (closing this form on the way);
+                // the name/description problems below keep their button.
+                const catalogueBefore = e.field.endsWith('_hsn') && e.product_name
+                  ? beforeCatalogueWord(e.message)
+                  : null;
+                return (
+                  <li key={i} style={{ marginTop: i === 0 ? 0 : '8px' }}>
+                    {catalogueBefore !== null && e.product_name ? (
+                      <>
+                        {catalogueBefore}
+                        <Link to={catalogueSearchPath(e.product_name)} onClick={onClose} className="link-button link-button--tap">
+                          Catalogue
+                        </Link>
+                      </>
+                    ) : (
+                      e.message
+                    )}
+                    {catalogueBefore === null && isCatalogueProblem(e.field) && (
+                      <div style={{ marginTop: '8px' }}>
+                        <Link to="/catalogue" onClick={onClose} className="button button--small button--secondary eway-address-warning__action">
+                          Open Catalogue
+                        </Link>
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           </div>
         )}
