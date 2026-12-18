@@ -1480,6 +1480,11 @@ export default function CreditNotesPage() {
                             <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
                               <div>
                                 <strong>{invoice.invoice_number || `#${invoice.id}`}</strong>
+                                {invoice.supplier_invoice_number ? (
+                                  <p style={{ margin: '4px 0 0', fontWeight: 600, overflowWrap: 'anywhere' }}>
+                                    Supplier's bill {invoice.supplier_invoice_number}
+                                  </p>
+                                ) : null}
                                 <p style={{ margin: '4px 0 0', color: 'var(--text-muted)' }}>Date {formatDate(invoice.invoice_date)} • {plural(invoice.items.length, 'item')}</p>
                                 {fullyReturned ? (
                                   <p style={{ margin: '4px 0 0', color: 'var(--text-muted)', fontSize: '0.8rem' }}>Nothing left to return.</p>

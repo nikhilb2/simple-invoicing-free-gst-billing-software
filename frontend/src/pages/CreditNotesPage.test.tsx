@@ -520,3 +520,13 @@ describe('the late note box follows the server (issue 1811 follow-up)', () => {
     expect(page).toContain('payloadItems, selectedInvoiceMap, selectedLedgerId]);');
   });
 });
+
+describe('supplier credit note bill picker shows the supplier bill number (issue 1830)', () => {
+  const source = readFileSync(new URL('./CreditNotesPage.tsx', import.meta.url), 'utf8');
+
+  it('shows the supplier invoice number under ours, only when the bill has one', () => {
+    expect(source).toContain('{invoice.supplier_invoice_number ? (');
+    expect(source).toContain("Supplier's bill {invoice.supplier_invoice_number}");
+    expect(source).toContain("overflowWrap: 'anywhere'");
+  });
+});
