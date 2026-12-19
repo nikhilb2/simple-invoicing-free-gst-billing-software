@@ -130,6 +130,7 @@ def _change_inventory_quantity(
     context: str,
     company_id: int | None = None,
     document: str | None = None,
+    action: str = "return",
 ) -> None:
     inventory_query = db.query(Inventory).filter(Inventory.product_id == product_id)
     if company_id is not None:
@@ -146,7 +147,7 @@ def _change_inventory_quantity(
             status_code=400,
             detail=(
                 shortfall_detail(
-                    "return",
+                    action,
                     document,
                     inventory.product.name if inventory.product else None,
                     Decimal(str(inventory.quantity)),
@@ -1039,6 +1040,8 @@ def cancel_credit_note(
                     )
 
                 kwargs = {"company_id": company_id} if company_id is not None else {}
+                if direction == "outward":
+                    kwargs.update(document=cn.credit_note_number, action="cancel_return")
                 # Creating the note negated the invoice's effect on stock, so
                 # cancelling it simply applies that effect again.
                 _change_inventory_quantity(

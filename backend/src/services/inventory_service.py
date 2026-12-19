@@ -46,7 +46,7 @@ def shortfall_detail(
     """The 400 text for stock that can't cover a reversal, edit or return.
 
     Names the document by its number and the item by its name, never a database
-    id. ``action`` is "cancel", "edit" or "return"; anything else reads as the
+    id. ``action`` is "cancel", "cancel_return", "edit" or "return"; anything else reads as the
     general "not enough in stock" line. Without a product name it falls back to
     the older wording.
 
@@ -60,6 +60,12 @@ def shortfall_detail(
     if not product_name:
         return f"Insufficient inventory while {context}"
     stock, need = _plain_quantity(on_hand), _plain_quantity(needed)
+    if action == "cancel_return" and document:
+        return (
+            f"Can't cancel credit note {document}: it put back {need} {product_name}, but stock is now "
+            f"{stock}. Add stock for {product_name} first, or undo the sales, challans or "
+            "stock changes that used it."
+        )
     if action == "cancel" and document:
         return (
             f"Can't cancel bill {document}: it added {need} {product_name}, but stock is now "
