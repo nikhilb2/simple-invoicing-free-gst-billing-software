@@ -272,12 +272,14 @@ def validate_invoice(
             errors.append(EwayBillValidationError(
                 field=f"item_{inv_item.id}_hsn",
                 message=f"{product_name} has no HSN code. Add it in Catalogue",
+                product_name=product_name,
             ))
         elif not HSN_SAC_REGEX.fullmatch(hsn):
             every_code_valid = False
             errors.append(EwayBillValidationError(
                 field=f"item_{inv_item.id}_hsn",
                 message=f"Item '{product_name}' has HSN/SAC code '{hsn}'. It must be 4, 6 or 8 digits.",
+                product_name=product_name,
             ))
         elif not hsn.startswith("99"):
             goods_found = True

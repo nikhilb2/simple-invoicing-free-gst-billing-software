@@ -128,6 +128,22 @@ export function isCatalogueProblem(field: string): boolean {
   return /^item_\d+_(name|description)$/.test(field);
 }
 
+/** The Catalogue search for one item by name: the page reads it from `q` (#1601). */
+export function catalogueSearchPath(productName: string): string {
+  return `/catalogue?q=${encodeURIComponent(productName)}`;
+}
+
+/**
+ * The part of a message before its trailing word "Catalogue", or null when
+ * the message does not end with that word. The modal renders the word itself
+ * as the link ("…Add it in Catalogue", #1601), so the visible text is
+ * unchanged and only its end becomes clickable.
+ */
+export function beforeCatalogueWord(message: string): string | null {
+  const word = 'Catalogue';
+  return message.endsWith(word) ? message.slice(0, -word.length) : null;
+}
+
 /** An item name or description the file would leave empty, wherever the owner fixes it (Catalogue or the bill line). */
 export function isItemTextProblem(field: string): boolean {
   return /^item_\d+_(name|description|line_description)$/.test(field);
