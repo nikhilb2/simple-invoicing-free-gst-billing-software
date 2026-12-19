@@ -25,6 +25,7 @@ import {
   stockTypedProblem,
   type ProductFieldKey,
 } from '../../catalogue/productFormRules';
+import { createProductFormTracker } from './productFormEvents';
 
 type ProductQuickCreateModalProps = {
   /**
@@ -119,6 +120,16 @@ export default function ProductQuickCreateModal({ countsStockByDefault, showSeri
   const [submitGuard] = useState(createSubmitGuard);
   // A network failure or a 5xx, shown under Save with the typed values kept.
   const [saveFailed, setSaveFailed] = useState(false);
+  // Opens, refused Save presses and give-ups, for issue 1853. Field names only.
+  const [tracker] = useState(() => createProductFormTracker());
+
+  useEffect(() => {
+    if (showProductCreateModal) {
+      tracker.opened();
+    } else {
+      tracker.closed();
+    }
+  }, [showProductCreateModal, tracker]);
 
   useEffect(() => {
     if (showProductCreateModal) {
@@ -191,9 +202,15 @@ export default function ProductQuickCreateModal({ countsStockByDefault, showSeri
     if (reveal) revealFieldError(reveal.id);
   }, [reveal]);
 
+  /* Close button and Escape. A save on its way is not a give-up: it may still succeed. */
+  function closeWithoutSaving() {
+    if (!submitGuard.busy) tracker.abandoned(productForm);
+    closeProductCreateModal();
+  }
+
   useEscapeClose(() => {
     if (showProductCreateModal) {
-      closeProductCreateModal();
+      closeWithoutSaving();
     }
   });
 
@@ -217,6 +234,7 @@ export default function ProductQuickCreateModal({ countsStockByDefault, showSeri
       setFlagged(missing);
       setFeedbackError('');
       setReveal({ id: FIELD_IDS[missing[0]] });
+      tracker.refused('missing_fields', missing);
       return;
     }
     setFlagged([]);
@@ -224,6 +242,7 @@ export default function ProductQuickCreateModal({ countsStockByDefault, showSeri
     if (stockTypedErr) {
       setFeedbackError('');
       setReveal({ id: FIELD_IDS.stock });
+      tracker.refused('opening_stock', ['stock']);
       return;
     }
 
@@ -232,11 +251,13 @@ export default function ProductQuickCreateModal({ countsStockByDefault, showSeri
       setFeedbackError('');
       setHsnRefused(true);
       setReveal({ id: 'modal-product-hsn-sac' });
+      tracker.refused('hsn', ['hsn']);
       return;
     }
     setHsnRefused(false);
     if (asksOpeningStock && (Number.isNaN(openingQuantity) || openingQuantity < 0)) {
       setFeedbackError('Opening stock cannot be negative.');
+      tracker.refused('negative_stock', ['stock']);
       return;
     }
 
@@ -259,6 +280,7 @@ export default function ProductQuickCreateModal({ countsStockByDefault, showSeri
       };
 
       const created = await api.post<Product>('/products/', payload);
+      tracker.saved();
       setProductForm(createInitialProductForm(countsStockByDefault));
       closeProductCreateModal();
       const notes = [hsnSavedNote(hsnCode, created.data.hsn_warning), noOpeningStock ? NO_STOCK_SAVED_NOTE : null].filter(Boolean);
@@ -272,6 +294,7 @@ export default function ProductQuickCreateModal({ countsStockByDefault, showSeri
         setSaveFailed(true);
       } else {
         setFeedbackError(plainProductError(getApiErrorMessage(err, 'Unable to create product')));
+        tracker.refused('server', []);
       }
     } finally {
       setProductSubmitting(false);
@@ -306,7 +329,7 @@ export default function ProductQuickCreateModal({ countsStockByDefault, showSeri
             >
               {productSubmitting ? 'Saving…' : 'Save'}
             </button>
-            <ModalCloseButton onClick={closeProductCreateModal} label="Close create product" disabled={productSubmitting} />
+            <ModalCloseButton onClick={closeWithoutSaving} label="Close create product" disabled={productSubmitting} />
           </div>
         </div>
         {saveFailed ? (
