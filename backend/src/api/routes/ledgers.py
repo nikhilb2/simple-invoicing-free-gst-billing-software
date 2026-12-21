@@ -54,7 +54,7 @@ from src.services.pdf_templates.builders import _e, _fmt_rate
 from src.services.share_documents import get_ledger as get_shared_ledger, render_statement_pdf
 from src.services.gst_tax_service import b2cl_limit, gstr1_section, india_now, invoice_filing_pos, is_b2cl_invoice, is_interstate_pos, needs_place_of_supply
 from src.services.uqc import hsn_uqc
-from src.core.currency import format_inr
+from src.core.currency import format_currency, format_inr
 from src.core.validation import GSTIN_REGEX, GST_STATE_NAMES, GSTR1_DOCUMENT_NUMBER_RULE, HSN_SAC_REGEX, is_gst_rate_slab, is_gstr1_document_number, is_known_hsn_sac
 from src.services.company_access import company_scope, legacy_default_company
 
@@ -1898,10 +1898,10 @@ def _build_tax_ledger_pdf_html(
             <td class="party">{_e(entry.ledger_name)}</td>
             <td>{_e(entry.ledger_gst or '')}</td>
             <td>{_fmt_rate(entry.gst_rate)}%</td>
-            <td style="text-align:right">₹{entry.taxable_amount:,.2f}</td>
-            <td style="text-align:right">₹{cgst:,.2f}</td>
-            <td style="text-align:right">₹{sgst:,.2f}</td>
-            <td style="text-align:right">₹{igst:,.2f}</td>
+            <td style="text-align:right">{format_currency(entry.taxable_amount, currency)}</td>
+            <td style="text-align:right">{format_currency(cgst, currency)}</td>
+            <td style="text-align:right">{format_currency(sgst, currency)}</td>
+            <td style="text-align:right">{format_currency(igst, currency)}</td>
         </tr>"""
 
     a5_style = f"<style>{_A5_PLAIN_REPORT_CSS}{_A5_TAX_LEDGER_CSS}</style>" if paper == "a5" else ""
@@ -1939,19 +1939,19 @@ def _build_tax_ledger_pdf_html(
 </table>
 <div class="totals">
     <table>
-        <tr><th>Net Taxable Value</th><td>₹{totals.net_taxable:,.2f}</td></tr>
-        <tr><th>Net CGST</th><td>₹{totals.net_cgst:,.2f}</td></tr>
-        <tr><th>Net SGST</th><td>₹{totals.net_sgst:,.2f}</td></tr>
-        <tr><th>Net IGST</th><td>₹{totals.net_igst:,.2f}</td></tr>
-        <tr><th>Net Total Tax</th><td>₹{totals.net_total_tax:,.2f}</td></tr>
-        <tr><th>Net Gross Value</th><td>₹{totals.net_gross:,.2f}</td></tr>
+        <tr><th>Net Taxable Value</th><td>{format_currency(totals.net_taxable, currency)}</td></tr>
+        <tr><th>Net CGST</th><td>{format_currency(totals.net_cgst, currency)}</td></tr>
+        <tr><th>Net SGST</th><td>{format_currency(totals.net_sgst, currency)}</td></tr>
+        <tr><th>Net IGST</th><td>{format_currency(totals.net_igst, currency)}</td></tr>
+        <tr><th>Net Total Tax</th><td>{format_currency(totals.net_total_tax, currency)}</td></tr>
+        <tr><th>Net Gross Value</th><td>{format_currency(totals.net_gross, currency)}</td></tr>
     </table>
     <table style="margin-top:12px">
-        <tr><th>Output Tax</th><td>₹{liability.output_tax:,.2f}</td></tr>
-        <tr><th>Input Credit</th><td>₹{liability.input_credit:,.2f}</td></tr>
-        <tr><th>Credit Set Off</th><td>₹{liability.credit_used:,.2f}</td></tr>
-        <tr><th>Payable in Cash</th><td><b>₹{liability.payable:,.2f}</b></td></tr>
-        <tr><th>Credit Carried Forward</th><td>₹{liability.credit_carried_forward:,.2f}</td></tr>
+        <tr><th>Output Tax</th><td>{format_currency(liability.output_tax, currency)}</td></tr>
+        <tr><th>Input Credit</th><td>{format_currency(liability.input_credit, currency)}</td></tr>
+        <tr><th>Credit Set Off</th><td>{format_currency(liability.credit_used, currency)}</td></tr>
+        <tr><th>Payable in Cash</th><td><b>{format_currency(liability.payable, currency)}</b></td></tr>
+        <tr><th>Credit Carried Forward</th><td>{format_currency(liability.credit_carried_forward, currency)}</td></tr>
     </table>
 </div>
 </body></html>"""
@@ -3607,6 +3607,93 @@ def gstr1_export_csv(
     )
 
 
+def _build_gstr1_pdf_html(
+    *,
+    company,
+    from_date: date,
+    to_date: date,
+    b2b_invoices: list,
+    b2cl_invoices: list,
+    b2cs_invoices: list,
+    nil_rated_count: int,
+    nil_rated_value: float,
+    credit_notes: list,
+    currency: str = "INR",
+    paper: str = "a4",
+) -> str:
+    """Build the HTML for the GSTR-1 filing summary PDF."""
+    def _invoice_tax(inv) -> float:
+        return float(inv.cgst_amount or 0) + float(inv.sgst_amount or 0) + float(inv.igst_amount or 0)
+
+    def _note_tax(cn) -> float:
+        return float(cn.cgst_amount or 0) + float(cn.sgst_amount or 0) + float(cn.igst_amount or 0)
+
+    fmt = lambda amount: format_currency(amount, currency)
+    a5_style = f"<style>{_A5_PLAIN_REPORT_CSS}{_A5_GSTR1_CSS}</style>" if paper == "a5" else ""
+    return f"""<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+    {page_css(paper) if paper == "a5" else ""}
+    body {{ font-family: Arial, sans-serif; font-size: 11px; margin: 24px; }}
+    h1 {{ font-size: 18px; margin-bottom: 4px; }}
+    h2 {{ font-size: 14px; margin-top: 20px; }}
+    .meta {{ color: #555; margin-bottom: 16px; }}
+    table {{ border-collapse: collapse; width: 100%; margin-bottom: 16px; }}
+    th, td {{ border: 1px solid #ccc; padding: 5px 8px; font-size: 10px; }}
+    th {{ background: #f5f5f5; text-align: left; }}
+    .right {{ text-align: right; }}
+</style>
+{a5_style}</head><body>
+<h1>GSTR-1 Filing Report</h1>
+<p class="meta">
+    {_e(company.name if company else '')} &mdash;
+    {from_date} to {to_date}
+</p>
+<h2>Filing Summary</h2>
+<table>
+    <thead><tr>
+        <th>Category</th><th>Invoices</th><th>Taxable Value</th>
+        <th>CGST</th><th>SGST</th><th>IGST</th><th>Total Tax</th>
+    </tr></thead>
+    <tbody>
+        <tr><td class="category">B2B (with GSTIN)</td><td>{len(b2b_invoices)}</td>
+            <td class="right">{fmt(sum(float(inv.taxable_amount or 0) for inv in b2b_invoices))}</td>
+            <td class="right">{fmt(sum(float(inv.cgst_amount or 0) for inv in b2b_invoices))}</td>
+            <td class="right">{fmt(sum(float(inv.sgst_amount or 0) for inv in b2b_invoices))}</td>
+            <td class="right">{fmt(sum(float(inv.igst_amount or 0) for inv in b2b_invoices))}</td>
+            <td class="right">{fmt(sum(_invoice_tax(inv) for inv in b2b_invoices))}</td>
+        </tr>
+        <tr><td class="category">B2CL (large interstate, no GSTIN)</td><td>{len(b2cl_invoices)}</td>
+            <td class="right">{fmt(sum(float(inv.taxable_amount or 0) for inv in b2cl_invoices))}</td>
+            <td class="right">{fmt(sum(float(inv.cgst_amount or 0) for inv in b2cl_invoices))}</td>
+            <td class="right">{fmt(sum(float(inv.sgst_amount or 0) for inv in b2cl_invoices))}</td>
+            <td class="right">{fmt(sum(float(inv.igst_amount or 0) for inv in b2cl_invoices))}</td>
+            <td class="right">{fmt(sum(_invoice_tax(inv) for inv in b2cl_invoices))}</td>
+        </tr>
+        <tr><td class="category">B2CS (other sales, no GSTIN, before credit notes)</td><td>{len(b2cs_invoices)}</td>
+            <td class="right">{fmt(sum(float(inv.taxable_amount or 0) for inv in b2cs_invoices))}</td>
+            <td class="right">{fmt(sum(float(inv.cgst_amount or 0) for inv in b2cs_invoices))}</td>
+            <td class="right">{fmt(sum(float(inv.sgst_amount or 0) for inv in b2cs_invoices))}</td>
+            <td class="right">{fmt(sum(float(inv.igst_amount or 0) for inv in b2cs_invoices))}</td>
+            <td class="right">{fmt(sum(_invoice_tax(inv) for inv in b2cs_invoices))}</td>
+        </tr>
+        <tr><td class="category">B2C sales with no tax (filed in B2CS at rate 0)</td><td>{nil_rated_count}</td>
+            <td class="right">{fmt(nil_rated_value)}</td>
+            <td colspan="4" class="right">-</td>
+        </tr>
+        <tr><td class="category">Credit notes</td><td>{len(credit_notes)}</td>
+            <td class="right">{fmt(sum(float(cn.taxable_amount or 0) for cn in credit_notes))}</td>
+            <td class="right">{fmt(sum(float(cn.cgst_amount or 0) for cn in credit_notes))}</td>
+            <td class="right">{fmt(sum(float(cn.sgst_amount or 0) for cn in credit_notes))}</td>
+            <td class="right">{fmt(sum(float(cn.igst_amount or 0) for cn in credit_notes))}</td>
+            <td class="right">{fmt(sum(_note_tax(cn) for cn in credit_notes))}</td>
+        </tr>
+    </tbody>
+</table>
+<p style="font-size: 9px; color: #888;">Generated on {datetime.now().strftime('%Y-%m-%d %H:%M')}</p>
+</body></html>"""
+
+
 @router.get("/tax-ledger/gstr1/export-pdf")
 def gstr1_export_pdf(
     from_date: date = Query(...),
@@ -3647,69 +3734,19 @@ def gstr1_export_pdf(
     nil_rated_value = sum(float(inv.taxable_amount or 0) for inv in nil_rated_invoices)
     credit_notes = _gstr1_credit_notes(db, from_date, to_date, company_id)
 
-    a5_style = f"<style>{_A5_PLAIN_REPORT_CSS}{_A5_GSTR1_CSS}</style>" if resolved_paper == "a5" else ""
-    html = f"""<!DOCTYPE html>
-<html><head><meta charset="utf-8">
-<style>
-    {page_css(resolved_paper) if resolved_paper == "a5" else ""}
-    body {{ font-family: Arial, sans-serif; font-size: 11px; margin: 24px; }}
-    h1 {{ font-size: 18px; margin-bottom: 4px; }}
-    h2 {{ font-size: 14px; margin-top: 20px; }}
-    .meta {{ color: #555; margin-bottom: 16px; }}
-    table {{ border-collapse: collapse; width: 100%; margin-bottom: 16px; }}
-    th, td {{ border: 1px solid #ccc; padding: 5px 8px; font-size: 10px; }}
-    th {{ background: #f5f5f5; text-align: left; }}
-    .right {{ text-align: right; }}
-</style>
-{a5_style}</head><body>
-<h1>GSTR-1 Filing Report</h1>
-<p class="meta">
-    {_e(company.name if company else '')} &mdash;
-    {from_date} to {to_date}
-</p>
-<h2>Filing Summary</h2>
-<table>
-    <thead><tr>
-        <th>Category</th><th>Invoices</th><th>Taxable Value</th>
-        <th>CGST</th><th>SGST</th><th>IGST</th><th>Total Tax</th>
-    </tr></thead>
-    <tbody>
-        <tr><td class="category">B2B (with GSTIN)</td><td>{len(b2b_invoices)}</td>
-            <td class="right">₹{sum(float(inv.taxable_amount or 0) for inv in b2b_invoices):,.2f}</td>
-            <td class="right">₹{sum(float(inv.cgst_amount or 0) for inv in b2b_invoices):,.2f}</td>
-            <td class="right">₹{sum(float(inv.sgst_amount or 0) for inv in b2b_invoices):,.2f}</td>
-            <td class="right">₹{sum(float(inv.igst_amount or 0) for inv in b2b_invoices):,.2f}</td>
-            <td class="right">₹{sum(_invoice_tax(inv) for inv in b2b_invoices):,.2f}</td>
-        </tr>
-        <tr><td class="category">B2CL (large interstate, no GSTIN)</td><td>{len(b2cl_invoices)}</td>
-            <td class="right">₹{sum(float(inv.taxable_amount or 0) for inv in b2cl_invoices):,.2f}</td>
-            <td class="right">₹{sum(float(inv.cgst_amount or 0) for inv in b2cl_invoices):,.2f}</td>
-            <td class="right">₹{sum(float(inv.sgst_amount or 0) for inv in b2cl_invoices):,.2f}</td>
-            <td class="right">₹{sum(float(inv.igst_amount or 0) for inv in b2cl_invoices):,.2f}</td>
-            <td class="right">₹{sum(_invoice_tax(inv) for inv in b2cl_invoices):,.2f}</td>
-        </tr>
-        <tr><td class="category">B2CS (other sales, no GSTIN, before credit notes)</td><td>{len(b2cs_invoices)}</td>
-            <td class="right">₹{sum(float(inv.taxable_amount or 0) for inv in b2cs_invoices):,.2f}</td>
-            <td class="right">₹{sum(float(inv.cgst_amount or 0) for inv in b2cs_invoices):,.2f}</td>
-            <td class="right">₹{sum(float(inv.sgst_amount or 0) for inv in b2cs_invoices):,.2f}</td>
-            <td class="right">₹{sum(float(inv.igst_amount or 0) for inv in b2cs_invoices):,.2f}</td>
-            <td class="right">₹{sum(_invoice_tax(inv) for inv in b2cs_invoices):,.2f}</td>
-        </tr>
-        <tr><td class="category">B2C sales with no tax (filed in B2CS at rate 0)</td><td>{nil_rated_count}</td>
-            <td class="right">₹{nil_rated_value:,.2f}</td>
-            <td colspan="4" class="right">-</td>
-        </tr>
-        <tr><td class="category">Credit notes</td><td>{len(credit_notes)}</td>
-            <td class="right">₹{sum(float(cn.taxable_amount or 0) for cn in credit_notes):,.2f}</td>
-            <td class="right">₹{sum(float(cn.cgst_amount or 0) for cn in credit_notes):,.2f}</td>
-            <td class="right">₹{sum(float(cn.sgst_amount or 0) for cn in credit_notes):,.2f}</td>
-            <td class="right">₹{sum(float(cn.igst_amount or 0) for cn in credit_notes):,.2f}</td>
-            <td class="right">₹{sum(_note_tax(cn) for cn in credit_notes):,.2f}</td>
-        </tr>
-    </tbody>
-</table>
-<p style="font-size: 9px; color: #888;">Generated on {datetime.now().strftime('%Y-%m-%d %H:%M')}</p>
-</body></html>"""
+    html = _build_gstr1_pdf_html(
+        company=company,
+        from_date=from_date,
+        to_date=to_date,
+        b2b_invoices=b2b_invoices,
+        b2cl_invoices=b2cl_invoices,
+        b2cs_invoices=b2cs_invoices,
+        nil_rated_count=nil_rated_count,
+        nil_rated_value=nil_rated_value,
+        credit_notes=credit_notes,
+        currency=currency,
+        paper=resolved_paper,
+    )
 
     pdf_bytes = render_pdf(html, resolved_paper)
     buf = BytesIO(pdf_bytes)

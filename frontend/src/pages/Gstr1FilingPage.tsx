@@ -681,7 +681,7 @@ export function Gstr1ValidationIssues({ errors }: { errors: Gstr1ValidationError
           ) : (
             <div className="table-wrap">
               <table className="invoice-feed-table">
-                <caption className="sr-only">GSTR-1 validation errors</caption>
+                <caption className="sr-only">GSTR-1 errors and warnings</caption>
                 <thead>
                   <tr>
                     <th scope="col">Invoice #</th>
