@@ -186,6 +186,44 @@ def test_real_weasyprint_render():
     assert round(width_mm) == 148  # A5
 
 
+_WORDS = f"Bill of Supply {COMPOSITION_DECLARATION}"
+
+
+def _pdf_text(html: str) -> str:
+    from pypdf import PdfReader
+    from src.services.pdf_paper import render_pdf
+
+    pages = PdfReader(BytesIO(render_pdf(html, "a4"))).pages
+    return " ".join(" ".join(page.extract_text() for page in pages).split()).lower()
+
+
+@pytest.mark.parametrize("page", [
+    f"<html><head><title>{_WORDS}</title></head><body><h1>Invoice</h1></body></html>",
+    f"<html><head><style>/* {_WORDS} */</style></head><body><h1>Invoice</h1></body></html>",
+    f"<html><body><!-- {_WORDS} --><h1>Invoice</h1></body></html>",
+    f"<html><body><!-- <b>{_WORDS}</b> --><h1>Invoice</h1></body></html>",
+    f"<html><body><template>{_WORDS}</template><h1>Invoice</h1></body></html>",
+    f"<!-- <body> {_WORDS} --><html><body><h1>Invoice</h1></body></html>",  # not the real <body>
+    f"<html><head><TITLE lang='en'>{_WORDS}</TITLE></head><BODY class='a'><h1>Invoice</h1></BODY></html>",
+    f"<style>/* {_WORDS} */</style><h1>Invoice</h1>",  # no <body> at all
+])
+def test_bill_of_supply_words_that_do_not_print_are_added(page):
+    assert "bill of supply" not in _pdf_text(page)
+    text = _pdf_text(ensure_bill_of_supply_wording(page))
+    assert text.count("bill of supply") == 1 and text.count(COMPOSITION_DECLARATION.lower()) == 1
+    assert "invoice" in text
+
+
+@pytest.mark.parametrize("page", [
+    f"<html><head><title>Bill</title></head><body><h1>BILL <b>of</b> Supply</h1><p>{COMPOSITION_DECLARATION}</p></body></html>",
+    f"<html><head>{_WORDS}</head><body><h1>Invoice</h1></body></html>",  # the parser moves this to the body
+    f"<!-- a > b --><style>p > b {{color: red}}</style><p>{_WORDS}</p>",
+])
+def test_a_bill_of_supply_that_prints_its_words_is_left_alone(page):
+    assert "bill of supply" in _pdf_text(page)
+    assert ensure_bill_of_supply_wording(page) == page
+
+
 def test_remote_urls_are_not_fetched():
     ctx = sample_context("tax_invoice", composition=False)
     pdf = render_template_pdf('<img src="http://127.0.0.1:9/x.png"><p>ok</p>', "body{background:url(file:///etc/passwd)}", ctx, paper="a4")
@@ -294,7 +332,8 @@ def test_checking_a_hostile_template_is_quick(html):
         check(html)
     except TemplateValidationError:
         pass
-    ensure_bill_of_supply_wording("<" * 1_000_000)
+    for page in ("<" * 1_000_000, "<title>" * 150_000, "<!--" * 250_000, "<title></title>" * 70_000):
+        ensure_bill_of_supply_wording(page)
     assert perf_counter() - start < 5
 
 

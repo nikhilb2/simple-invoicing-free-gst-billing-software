@@ -515,13 +515,49 @@ def _require_bill_of_supply_wording(html: str, used: set[str]) -> None:
         )
 
 
+_MARKUP_RE = re.compile(r"<!--|-->|<[^<>]+>")
+_UNPRINTED_RE = re.compile(r"<(title|style|template)\b", re.IGNORECASE)
+_BODY_RE = re.compile(r"<body\b", re.IGNORECASE)
+
+
+def _printed_text(rendered: str) -> tuple[str, int]:
+    """The text of a page that reaches the paper, and where its body starts (0 without one).
+
+    Comments and the content of <title>, <style> and <template> are never printed. Other
+    text inside <head> is: the HTML parser moves it to the body. One pass over the tags,
+    so an unclosed one cannot make this slow.
+    """
+    text: list[str] = []
+    body_at = at = 0
+    closing = None  # what ends the unprinted part we are in
+    for match in _MARKUP_RE.finditer(rendered):
+        tag = match.group(0).lower()
+        if closing is None:
+            text.append(rendered[at : match.start()])
+            opening = _UNPRINTED_RE.match(tag)
+            if tag == "<!--":
+                closing = "-->"
+            elif opening:
+                closing = f"</{opening.group(1)}"
+            elif not body_at and _BODY_RE.match(tag):
+                body_at = match.end()
+        elif tag.endswith("-->") if closing == "-->" else tag.startswith(closing):
+            closing = None
+        at = match.end()
+    if closing is None:
+        text.append(rendered[at:])
+    return " ".join(" ".join(text).split()), body_at
+
+
 def ensure_bill_of_supply_wording(rendered: str) -> str:
     """Put the title and declaration on a rendered bill of supply that lacks them.
 
     Saving already insists on both; a template can still hide them behind an
-    {% if %}, so the print checks its own output and adds what is missing at the top.
+    {% if %} or use them only in its <title>, so the print checks what its own output
+    prints and adds what is missing at the top.
     """
-    text = " ".join(re.sub(r"<[^<>]+>", " ", rendered).lower().split())
+    text, body_at = _printed_text(rendered)
+    text = text.lower()
     missing = []
     if BILL_OF_SUPPLY_TITLE.lower() not in text:
         missing.append(f'<div style="text-align:center;font-weight:bold;font-size:14pt">{BILL_OF_SUPPLY_TITLE.upper()}</div>')
@@ -529,11 +565,7 @@ def ensure_bill_of_supply_wording(rendered: str) -> str:
         missing.append(f'<div style="text-align:center;font-size:9pt">{COMPOSITION_DECLARATION}</div>')
     if not missing:
         return rendered
-    banner = "".join(missing)
-    match = re.search(r"<body[^<>]*>", rendered, re.IGNORECASE)
-    if match:
-        return rendered[: match.end()] + banner + rendered[match.end():]
-    return banner + rendered
+    return rendered[:body_at] + "".join(missing) + rendered[body_at:]
 
 
 def validate_css(css: str) -> None:
