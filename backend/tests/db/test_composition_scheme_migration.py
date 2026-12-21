@@ -108,3 +108,14 @@ def test_filed_figures_are_empty_on_quarters_filed_earlier(conn):
 
     _load(FILED_FIGURES).down(conn)
     assert conn.execute(text("SELECT status, tax_paid FROM composition_return_filings")).one() == ("filed", 382)
+
+
+def test_filings_table_from_an_early_draft_gets_its_rate_column(conn):
+    conn.execute(text(
+        "CREATE TABLE composition_return_filings (id SERIAL PRIMARY KEY, status VARCHAR(16) NOT NULL)"
+    ))
+    conn.execute(text("INSERT INTO composition_return_filings (status) VALUES ('paid')"))
+    _load(FILED_FIGURES).up(conn)
+    assert conn.execute(text(
+        "SELECT status, rate, filed_value, filed_tax FROM composition_return_filings"
+    )).one() == ("paid", None, None, None)
