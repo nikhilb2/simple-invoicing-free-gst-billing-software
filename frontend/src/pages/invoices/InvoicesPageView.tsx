@@ -2392,6 +2392,7 @@ export default function InvoicesPage() {
         setSuccess(invoiceToastMessage({
           action: 'edit',
           voucherType: voucherType === 'purchase' ? 'purchase' : 'sales',
+          billOfSupply: Boolean(res.data.bill_of_supply),
           number: res.data.invoice_number,
           lines: payload.items,
           products,
@@ -2432,6 +2433,7 @@ export default function InvoicesPage() {
         const baseMsg = invoiceToastMessage({
           action: 'create',
           voucherType: voucherType === 'purchase' ? 'purchase' : 'sales',
+          billOfSupply: Boolean(res.data.bill_of_supply),
           number: res.data.invoice_number,
           lines: payload.items,
           products,
@@ -2875,7 +2877,7 @@ export default function InvoicesPage() {
     ? typeOptions.find((option) => option.value === keptTypeLine.from)?.label
     : undefined;
   const billTypeBlock = billTypeRow ? (
-    <BillTypeRow onChange={() => setBillTypeChanged(true)} />
+    <BillTypeRow billOfSupply={isBillOfSupply} onChange={() => setBillTypeChanged(true)} />
   ) : (
     <VoucherTypeSelect
       openedAsQuote={openedAsQuote}
@@ -4112,9 +4114,19 @@ export default function InvoicesPage() {
                   {submitting ? 'Saving...' : `${editingQuotation ? 'Update' : 'Create'} ${documentName}`}
                 </button>
               ) : (
-                <button data-tour="create-invoice" className={createInvoiceQuiet ? 'button button--ghost' : 'button button--primary'} disabled={submitting} title={editingInvoiceId ? 'Update invoice' : 'Create invoice'} aria-label={editingInvoiceId ? 'Update invoice' : 'Create invoice'} aria-describedby={showSubmitHint ? COMPOSER_SUBMIT_HINT_ID : undefined}>
-                  {submitting ? (editingInvoiceId ? 'Updating invoice...' : 'Creating invoice...') : editingInvoiceId ? 'Update invoice' : 'Create invoice'}
-                </button>
+                (() => {
+                  const billLabel = isBillOfSupply
+                    ? (editingInvoiceId ? 'Update bill of supply' : 'Create bill of supply')
+                    : (editingInvoiceId ? 'Update invoice' : 'Create invoice');
+                  const busyLabel = isBillOfSupply
+                    ? (editingInvoiceId ? 'Updating bill of supply...' : 'Creating bill of supply...')
+                    : (editingInvoiceId ? 'Updating invoice...' : 'Creating invoice...');
+                  return (
+                    <button data-tour="create-invoice" className={createInvoiceQuiet ? 'button button--ghost' : 'button button--primary'} disabled={submitting} title={billLabel} aria-label={billLabel} aria-describedby={showSubmitHint ? COMPOSER_SUBMIT_HINT_ID : undefined}>
+                      {submitting ? busyLabel : billLabel}
+                    </button>
+                  );
+                })()
               )}
               </div>
             </div>

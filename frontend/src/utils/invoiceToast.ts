@@ -1,4 +1,5 @@
 import type { Product } from '../types/api';
+import { BILL_OF_SUPPLY } from '../features/composition/composition';
 
 export type InvoiceToastAction =
   | 'create'
@@ -15,6 +16,8 @@ type ToastProduct = Pick<Product, 'id' | 'maintain_inventory'>;
 export type InvoiceToastInput = {
   action: InvoiceToastAction;
   voucherType?: 'sales' | 'purchase';
+  /** True when the saved sales bill is a composition-scheme Bill of Supply. */
+  billOfSupply?: boolean;
   /** The saved document's number, from the API response. */
   number: string | null | undefined;
   /** For `fromQuotation`: the number of the quotation it came from. */
@@ -42,14 +45,15 @@ function stockVerb(action: InvoiceToastAction, voucherType: 'sales' | 'purchase'
 }
 
 function firstSentence(input: InvoiceToastInput, voucherType: 'sales' | 'purchase'): string {
-  const { action, number, sourceNumber } = input;
+  const { action, number, sourceNumber, billOfSupply } = input;
   const withNumber = (label: string) => (number ? `${label} ${number}` : label);
   const invoiceLabel = voucherType === 'purchase' ? 'Purchase invoice' : 'Invoice';
+  const saveLabel = voucherType === 'sales' && billOfSupply ? BILL_OF_SUPPLY : invoiceLabel;
   switch (action) {
     case 'create':
-      return `${withNumber(invoiceLabel)} saved.`;
+      return `${withNumber(saveLabel)} saved.`;
     case 'edit':
-      return `${withNumber(invoiceLabel)} updated.`;
+      return `${withNumber(saveLabel)} updated.`;
     case 'fromQuotation':
       return `${withNumber('Invoice')} created${sourceNumber ? ` from ${sourceNumber}` : ''}.`;
     case 'cancel':

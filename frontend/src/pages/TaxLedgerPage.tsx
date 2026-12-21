@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
 import { FirstBillOnlyPage } from '../components/FirstBillEmptyState';
 import { useCompanyHasInvoice } from '../features/firstInvoiceTour/useCompanyHasInvoice';
+import { companySetupQuery } from '../lib/companySetupQuery';
+import { isComposition } from '../features/composition/composition';
 import { isFirstRun } from '../utils/getStarted';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import api, { getApiErrorMessage, getBlobErrorMessage } from '../api/client';
@@ -35,7 +38,9 @@ function defaultDateRange() {
 }
 
 /** `rows` is left out when no row count applies, which shows no chip. `bare` is the title alone (the first load failed). */
-function TaxLedgerHero({ rows, bare = false }: { rows?: number; bare?: boolean }) {
+export function TaxLedgerHero({ rows, bare = false }: { rows?: number; bare?: boolean }) {
+  const companySetup = useQuery(companySetupQuery);
+  const composition = isComposition(companySetup.data);
   return (
     <section className="page-hero">
       <div>
@@ -50,8 +55,8 @@ function TaxLedgerHero({ rows, bare = false }: { rows?: number; bare?: boolean }
         {rows === undefined ? null : <div className="status-chip">{plural(rows, 'row')}</div>}
         {/* Filing used to be the second half of this page. It has its own
             route now, so the ledger keeps the link that the tab bar was. */}
-        <Link className="button button--ghost button--small" to="/gstr1">
-          GSTR-1 filing
+        <Link className="button button--ghost button--small" to={composition ? '/composition-returns' : '/gstr1'}>
+          {composition ? 'CMP-08 & GSTR-4' : 'GSTR-1 filing'}
         </Link>
       </div>
       )}
