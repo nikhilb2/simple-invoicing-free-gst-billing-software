@@ -5,7 +5,7 @@ description: "Set up Simple Invoicing, the free GST billing software, and send y
 
 # Quick start
 
-This page takes you from a new account to your first invoice. It takes about ten minutes.
+This page takes you from a new account to your first invoice. It takes about ten minutes. Hinglish mein padhna hai? [GST bill kaise banaye](../hi/gst-bill-kaise-banaye) dekhiye.
 
 Simple Invoicing runs in your browser on a laptop or phone, with nothing to install. These steps use the hosted version at [app.gstbill.in](https://app.gstbill.in). If you [run your own copy](../integrations/self-hosting), start at step 2.
 
