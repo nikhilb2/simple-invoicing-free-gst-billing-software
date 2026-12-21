@@ -133,6 +133,9 @@ class FilingRecord:
     notes: str | None = None
     # The rate recorded with a paid or filed quarter (see CompositionReturnFiling.rate).
     rate: Decimal | None = None
+    # Turnover and tax in the books when a CMP-08 quarter was marked filed.
+    filed_value: Decimal | None = None
+    filed_tax: Decimal | None = None
 
 
 # ── Results ──────────────────────────────────────────────────────────────────
@@ -367,6 +370,22 @@ def build_cmp08(
     tax_exact = _q(base * rate / Decimal("100"))
     cgst = sgst = head_tax(base, rate)
     tax = cgst + sgst
+    if filing.status == "filed" and filing.filed_value is not None and filing.filed_tax is not None:
+        # The filed tax was worked out on the category's own tax base, so compare on that
+        # one: ticking "tax the exempt sales too" is not a change in the books.
+        default_base = outward if rule.tax_base == "turnover" else _q(outward - exempt)
+        tax_now = 2 * head_tax(default_base, rate)
+        if (outward, tax_now) != (filing.filed_value, filing.filed_tax):
+            findings.insert(
+                0,
+                Finding(
+                    "changed_after_filing",
+                    "warning",
+                    f"Changed after filing: turnover is now ₹{outward:,.2f} and tax ₹{tax_now:,.2f}. When you "
+                    f"marked this quarter filed they were ₹{filing.filed_value:,.2f} and ₹{filing.filed_tax:,.2f}. "
+                    "A filed CMP-08 cannot be revised, so correct the difference in the next quarter's statement.",
+                ),
+            )
 
     rcm_note = (
         "Reverse charge on inward supplies is not recorded in this app. Work out tax on "
@@ -697,6 +716,8 @@ def filing_record(row) -> FilingRecord | None:
         arn=row.arn,
         notes=row.notes,
         rate=to_decimal(row.rate) if getattr(row, "rate", None) is not None else None,
+        filed_value=to_decimal(row.filed_value) if row.filed_value is not None else None,
+        filed_tax=to_decimal(row.filed_tax) if row.filed_tax is not None else None,
     )
 
 

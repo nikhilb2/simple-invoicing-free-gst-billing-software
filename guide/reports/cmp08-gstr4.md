@@ -51,6 +51,7 @@ The page applies the default for your category and explains it in row 1's note. 
 
 The page never shows a silent zero for something it cannot work out. It lists what needs your attention:
 
+- **Changed after filing:** the quarter's turnover or tax is no longer what it was when you marked it filed. Check which bill or credit note changed, and correct the difference in the next quarter's CMP-08.
 - **Tax invoices dated after you joined:** bills that charged GST although they are dated on or after your **Composition scheme from** date, for example because you entered an earlier date later on. They are listed and left out of the figures. Check the date first; if it is right, ask your accountant how to correct the bills.
 - **Bills of Supply to another state,** or in a foreign currency: a composition dealer may not make these, so check them.
 - **Credit notes** against tax invoices, or with no source bill.
@@ -65,6 +66,8 @@ The page also totals your purchase bills for the quarter. The GST you paid suppl
 Pay on the portal (cash only) and file CMP-08. Then fill in **Payment and filing**: status (Pending, Tax paid or Filed), tax paid, interest paid, dates and the ARN. The quarter cards and GSTR-4 use this record, so you can see at a glance what is still pending.
 
 When you mark a quarter **Tax paid** or **Filed**, the app records the composition rate with it. If the rate changes later, that quarter keeps the rate it was paid at. Set it back to **Pending** to use today's rate again.
+
+To mark a quarter **Filed**, enter the tax you paid (0 for a nil quarter) and the date you filed it. The app also remembers the quarter's turnover and tax at that moment. If you later add, edit or cancel a bill or credit note in that quarter, **Things to check by hand** starts with **Changed after filing** and shows both sets of figures. If you marked the quarter filed too early, set it to **Pending**, save, and mark it **Filed** again to use today's figures.
 
 Other rules from the GST portal FAQ:
 

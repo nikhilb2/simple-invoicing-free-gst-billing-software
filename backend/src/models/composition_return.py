@@ -8,9 +8,10 @@ from src.db.base import Base
 class CompositionReturnFiling(Base):
     """What the owner recorded about one CMP-08 quarter or one GSTR-4 year.
 
-    Only what they told us: paid or filed, when, the ARN. The figures themselves
-    are always computed from the books (src/services/gst_returns/cmp08.py), so
-    an edited bill shows up in the statement instead of a stale copy.
+    What they told us: paid or filed, when, the ARN. The figures shown are always
+    computed from the books (src/services/gst_returns/cmp08.py), so an edited bill
+    shows up in the statement instead of a stale copy. ``filed_value`` and
+    ``filed_tax`` are only there to say when that has happened.
     """
 
     __tablename__ = "composition_return_filings"
@@ -40,4 +41,8 @@ class CompositionReturnFiling(Base):
     # The composition rate (percent) in force when the quarter was recorded paid or
     # filed, so a later rate change does not rewrite a quarter that is done.
     rate = Column(Numeric(5, 2), nullable=True)
+    # A CMP-08 quarter's turnover and tax in the books when it was marked filed. NULL
+    # unless the status is 'filed', and on quarters filed before this was recorded.
+    filed_value = Column(Numeric(14, 2), nullable=True)
+    filed_tax = Column(Numeric(14, 2), nullable=True)
     updated_at = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)

@@ -214,3 +214,43 @@ def test_a_paid_quarter_keeps_the_rate_it_was_paid_at():
     # A pending quarter follows today's rate.
     s = run([bill(1, (1000, 5))], rate="2", filing=FilingRecord(rate=D("1")))
     assert s.rate == D("2") and not s.rate_recorded
+
+
+def _filed(value, tax, **kw):
+    return FilingRecord(status="filed", filed_on=date(2026, 7, 10), tax_paid=D(tax), rate=D("1"),
+                        filed_value=D(value), filed_tax=D(tax), **kw)
+
+
+def _changed(statement):
+    return next((f for f in statement.findings if f.code == "changed_after_filing"), None)
+
+
+def test_a_filed_quarter_whose_figures_moved_says_so_first():
+    s = run([bill(1, (39200, 5))], filing=_filed("38200", "382"))
+    assert s.tax == D("392.00") and s.findings[0] is _changed(s)
+    assert _changed(s).severity == "warning"
+    for figure in ("₹39,200.00", "₹392.00", "₹38,200.00", "₹382.00"):
+        assert figure in _changed(s).message
+
+
+def test_a_filed_quarter_with_the_same_figures_has_no_warning():
+    assert _changed(run([bill(1, (38200, 5))], filing=_filed("38200", "382"))) is None
+
+
+def test_a_change_too_small_to_move_the_rounded_tax_still_counts():
+    # The value column of the CMP-08 is wrong too, not only the tax.
+    s = run([bill(1, (38210, 5))], filing=_filed("38200", "382"))
+    assert s.tax == D("382.00") and _changed(s) is not None
+
+
+def test_taxing_the_exempt_sales_too_is_not_a_change_in_the_books():
+    filing = _filed("1500", "10")
+    s = run([bill(1, (1000, 5), (500, 0))], filing=filing, exempt_in_tax_base=True)
+    assert s.tax == D("16.00") and _changed(s) is None
+
+
+def test_a_quarter_filed_before_the_figures_were_kept_or_only_paid_has_no_warning():
+    old = FilingRecord(status="filed", filed_on=date(2026, 7, 10), tax_paid=D("5"), rate=D("1"))
+    assert _changed(run([bill(1, (1000, 5))], filing=old)) is None
+    paid = FilingRecord(status="paid", paid_on=date(2026, 7, 10), tax_paid=D("5"), rate=D("1"))
+    assert _changed(run([bill(1, (1000, 5))], filing=paid)) is None

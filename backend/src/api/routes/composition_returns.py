@@ -317,8 +317,23 @@ def cmp08_export_pdf(
     return _download(render_pdf(html, resolved), "application/pdf", _cmp08_name(stmt, "pdf"))
 
 
+def _require_filed_details(payload: FilingUpdate) -> None:
+    """A CMP-08 quarter marked filed says when it was filed and what was paid (0 for a nil quarter)."""
+    missing = []
+    if payload.tax_paid is None:
+        missing.append("the tax you paid (0 if there was none)")
+    if payload.filed_on is None:
+        missing.append("the date you filed it")
+    if missing:
+        raise HTTPException(
+            status_code=400, detail=f"To mark this quarter filed, enter {' and '.join(missing)}."
+        )
+
+
 def _save_filing(db: Session, company: CompanyProfile, return_type: str, fy: int, quarter: int, payload: FilingUpdate) -> FilingOut:
     _require_composition(company)
+    if return_type == "cmp08" and payload.status == "filed":
+        _require_filed_details(payload)
     if payload.filed_on and payload.filed_on > india_today():
         raise HTTPException(status_code=400, detail="The filing date cannot be in the future.")
     if payload.paid_on and payload.paid_on > india_today():
@@ -336,6 +351,15 @@ def _save_filing(db: Session, company: CompanyProfile, return_type: str, fy: int
         row.rate = None
     elif row.rate is None:
         row.rate = composition_rate(company)
+    # Keep the figures the quarter was filed with, so the statement can say when the books
+    # no longer match. Correcting the ARN or a date later does not move them.
+    if payload.status != "filed":
+        row.filed_value = row.filed_tax = None
+    elif return_type == "cmp08" and row.filed_value is None:
+        stmt = compute_cmp08(
+            db, company, resolve_quarter(fy, quarter), today=india_today(), filing=filing_record(row)
+        )
+        row.filed_value, row.filed_tax = stmt.outward_value, stmt.tax
     db.commit()
     db.refresh(row)
     return FilingOut.model_validate(vars(filing_record(row)))

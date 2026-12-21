@@ -384,8 +384,8 @@ def test_cmp08_and_gstr4_exports(client, books, suffix, kind):
 
 def test_filing_dates_cannot_be_in_the_future(client, books):
     _ok(_set_scheme(client))
-    response = client.put(f"{CMP08}/filing", params=Q1, json={"status": "filed", "filed_on": "2999-01-01"})
-    assert response.status_code == 400
+    response = client.put(f"{CMP08}/filing", params=Q1, json={"status": "filed", "tax_paid": 0, "filed_on": "2999-01-01"})
+    assert response.status_code == 400 and "future" in response.json()["detail"]
 
 
 def test_cmp08_starts_on_the_joining_date_and_skips_earlier_quarters(client, books):
@@ -418,3 +418,77 @@ def test_a_paid_quarter_keeps_its_rate_after_the_rate_changes(client, books):
     _ok(client.put(f"{CMP08}/filing", params=Q1, json={"status": "pending"}))
     s = _ok(client.get(CMP08, params=Q1))
     assert s["rate"] == 2 and s["rate_recorded"] is False and s["tax"] == 20
+
+
+FILED = {"status": "filed", "tax_paid": 382, "paid_on": "2026-07-10", "filed_on": "2026-07-12"}
+
+
+def _changed_after_filing(client):
+    s = _ok(client.get(CMP08, params=Q1))
+    return next((f["message"] for f in s["findings"] if f["code"] == "changed_after_filing"), None)
+
+
+@pytest.mark.parametrize("body,asks_for,not_for", [
+    ({}, ["tax you paid", "date you filed"], []),
+    ({"tax_paid": 10}, ["date you filed"], ["tax you paid"]),
+    ({"filed_on": "2026-07-12"}, ["tax you paid"], ["date you filed"]),
+])
+def test_marking_a_quarter_filed_needs_the_tax_paid_and_the_filing_date(client, books, body, asks_for, not_for):
+    _ok(_set_scheme(client))
+    response = client.put(f"{CMP08}/filing", params=Q1, json={"status": "filed", **body})
+    assert response.status_code == 400
+    detail = response.json()["detail"]
+    assert all(words in detail for words in asks_for) and not any(words in detail for words in not_for)
+    assert _ok(client.get(CMP08, params=Q1))["filing"]["status"] == "pending"
+
+
+def test_a_nil_quarter_can_be_filed_with_no_tax(client, books):
+    _ok(_set_scheme(client))
+    _ok(client.put(f"{CMP08}/filing", params=Q1, json={"status": "filed", "tax_paid": 0, "filed_on": "2026-07-12"}))
+    assert _changed_after_filing(client) is None
+    _invoice(client, books.walk_in, [(books.at5, 1, 1000)])
+    assert "₹1,000.00" in _changed_after_filing(client)
+
+
+def test_a_bill_added_or_cancelled_after_filing_is_reported(client, books):
+    _ok(_set_scheme(client))
+    _invoice(client, books.walk_in, [(books.at5, 1, 38200)])
+    _ok(client.put(f"{CMP08}/filing", params=Q1, json=FILED))
+    assert _changed_after_filing(client) is None
+
+    late = _invoice(client, books.walk_in, [(books.at5, 1, 1000)])
+    message = _changed_after_filing(client)
+    assert "tax ₹392.00" in message and "₹382.00" in message
+    exported = client.get(f"{CMP08}/export-csv", params=Q1).content.decode("utf-8-sig")
+    assert "changed_after_filing" in exported
+    brief = _ok(client.get(GSTR4, params={"financial_year_start": 2026}))["quarters"][0]
+    assert brief["check_count"] == 2  # this and the reverse-charge note
+
+    # Correcting the record keeps the filed figures.
+    _ok(client.put(f"{CMP08}/filing", params=Q1, json={**FILED, "arn": "AA2907260012345"}))
+    assert _changed_after_filing(client) == message
+
+    # The books match what was filed again.
+    _ok(client.delete(f"/api/invoices/{late['id']}"))
+    assert _changed_after_filing(client) is None
+
+
+def test_filing_again_after_pending_uses_the_new_figures(client, books):
+    _ok(_set_scheme(client))
+    _invoice(client, books.walk_in, [(books.at5, 1, 38200)])
+    _ok(client.put(f"{CMP08}/filing", params=Q1, json=FILED))
+    _invoice(client, books.walk_in, [(books.at5, 1, 1000)])
+    assert _changed_after_filing(client)
+    _ok(client.put(f"{CMP08}/filing", params=Q1, json={"status": "pending"}))
+    assert _changed_after_filing(client) is None
+    _ok(client.put(f"{CMP08}/filing", params=Q1, json={**FILED, "tax_paid": 392}))
+    assert _changed_after_filing(client) is None
+
+
+def test_the_filed_figures_use_the_rate_the_quarter_was_paid_at(client, books):
+    _ok(_set_scheme(client))
+    _invoice(client, books.walk_in, [(books.at5, 1, 38200)])
+    _ok(client.put(f"{CMP08}/filing", params=Q1, json={"status": "paid", "tax_paid": 382, "paid_on": "2026-07-10"}))
+    _ok(_set_scheme(client, rate=2))
+    _ok(client.put(f"{CMP08}/filing", params=Q1, json=FILED))
+    assert _changed_after_filing(client) is None

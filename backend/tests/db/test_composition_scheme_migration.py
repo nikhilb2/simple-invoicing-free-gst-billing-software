@@ -10,13 +10,15 @@ from sqlalchemy.exc import IntegrityError
 
 from src.core.config import settings
 
-MIGRATION = Path(__file__).resolve().parents[2] / "migrations" / "20261218000001_add_gst_composition_scheme.py"
+MIGRATIONS = Path(__file__).resolve().parents[2] / "migrations"
+MIGRATION = MIGRATIONS / "20261218000001_add_gst_composition_scheme.py"
+FILED_FIGURES = MIGRATIONS / "20261221000001_add_filed_figures_to_composition_filings.py"
 
 pytestmark = pytest.mark.skipif(not settings.DATABASE_URL.startswith("postgres"), reason="migrations are Postgres DDL")
 
 
-def _load():
-    spec = importlib.util.spec_from_file_location(MIGRATION.stem, MIGRATION)
+def _load(path=MIGRATION):
+    spec = importlib.util.spec_from_file_location(path.stem, path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -85,3 +87,24 @@ def test_existing_rows_stay_regular_and_tax_invoices(conn):
         "SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'company_profiles'"
     )).scalars())
     assert "gst_registration_type" not in columns and "composition_since" not in columns
+
+
+def test_filed_figures_are_empty_on_quarters_filed_earlier(conn):
+    conn.execute(text("CREATE TABLE company_profiles (id INTEGER PRIMARY KEY, name VARCHAR NOT NULL)"))
+    conn.execute(text("CREATE TABLE invoices (id INTEGER PRIMARY KEY)"))
+    conn.execute(text("CREATE TABLE invoice_items (id INTEGER PRIMARY KEY, invoice_id INTEGER)"))
+    conn.execute(text("INSERT INTO company_profiles VALUES (1, 'Sharma Store')"))
+    _load().up(conn)
+    conn.execute(text(
+        "INSERT INTO composition_return_filings (company_id, return_type, financial_year_start, quarter, status, tax_paid) "
+        "VALUES (1, 'cmp08', 2026, 1, 'filed', 382)"
+    ))
+
+    _load(FILED_FIGURES).up(conn)
+    _load(FILED_FIGURES).up(conn)  # idempotent
+    assert conn.execute(text(
+        "SELECT status, tax_paid, filed_value, filed_tax FROM composition_return_filings"
+    )).one() == ("filed", 382, None, None)
+
+    _load(FILED_FIGURES).down(conn)
+    assert conn.execute(text("SELECT status, tax_paid FROM composition_return_filings")).one() == ("filed", 382)
