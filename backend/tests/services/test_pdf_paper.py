@@ -16,6 +16,9 @@ import base64
 from io import BytesIO
 import shutil
 import subprocess
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime
 from decimal import Decimal
 
@@ -1013,3 +1016,39 @@ def test_a5_with_five_short_terms_lines_keeps_the_two_columns_and_the_bill_on_on
     assert 'class="invoice-sheet__sign-row"' not in html
     ok, page_count = _first_page_has_totals_and_signature(html, "a5")
     assert ok and page_count == 1
+
+
+@pytest.mark.parametrize("paper", ["a4", "thermal80"])
+def test_pdfs_are_drawn_one_at_a_time(monkeypatch, paper):
+    drawing = []
+    most = []
+
+    def draw(html, paper):
+        drawing.append(html)
+        most.append(len(drawing))
+        time.sleep(0.02)
+        drawing.remove(html)
+        return b"%PDF"
+
+    monkeypatch.setattr(pdf_paper, "_draw", draw)
+    start = threading.Barrier(4)
+
+    def request(number):
+        start.wait()
+        return render_pdf(f"<p>{number}</p>", paper)
+
+    with ThreadPoolExecutor(4) as pool:
+        assert list(pool.map(request, range(4))) == [b"%PDF"] * 4
+    assert max(most) == 1
+
+
+def test_a_pdf_that_fails_does_not_block_the_next_one(monkeypatch):
+    def fail(html, paper):
+        raise ValueError("no")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(pdf_paper, "_draw", fail)
+        with pytest.raises(ValueError):
+            render_pdf("<p>1</p>")
+    with ThreadPoolExecutor(1) as pool:
+        assert pool.submit(render_pdf, "<p>2</p>").result(timeout=30).startswith(b"%PDF")

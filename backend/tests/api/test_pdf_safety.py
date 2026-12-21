@@ -181,3 +181,16 @@ def test_no_pdf_is_written_outside_the_paper_module():
         for node in ast.walk(ast.parse(path.read_text())):
             if isinstance(node, ast.Attribute) and node.attr == "write_pdf":
                 raise AssertionError(f"{path}:{node.lineno} writes a PDF outside pdf_paper.render_pdf")
+
+
+def test_async_routes_draw_pdfs_in_a_thread():
+    """``render_pdf`` waits for its turn, which must never happen on the event loop."""
+    for path in SRC.rglob("*.py"):
+        for function in ast.walk(ast.parse(path.read_text())):
+            if not isinstance(function, ast.AsyncFunctionDef):
+                continue
+            for node in ast.walk(function):
+                if isinstance(node, ast.Call) and getattr(node.func, "id", None) in {
+                    "render_pdf", "render_invoice_pdf", "_unscoped_invoice_pdf"
+                }:
+                    raise AssertionError(f"{path}:{node.lineno} draws a PDF on the event loop")

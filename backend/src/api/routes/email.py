@@ -184,7 +184,9 @@ async def send_invoice_email(
             render_invoice_pdf, db, company_id, invoice_id, share_url=share_url, paper=paper
         )
     else:
-        pdf_buf = _unscoped_invoice_pdf(db, invoice, active_company, share_url, paper)
+        pdf_buf = await run_in_threadpool(
+            _unscoped_invoice_pdf, db, invoice, active_company, share_url, paper
+        )
     pdf_bytes = pdf_buf.read()
 
     inv_number = invoice.invoice_number or f"#{invoice.id}"
@@ -301,7 +303,7 @@ async def send_ledger_statement_email(
         currency=currency_code,
         paper=statement_paper,
     )
-    pdf_bytes: bytes = render_pdf(html_pdf, statement_paper) or b""
+    pdf_bytes: bytes = await run_in_threadpool(render_pdf, html_pdf, statement_paper) or b""
 
     # Summarise invoice debits and payment credits separately for the email body
     total_invoiced = sum(entry.debit for entry in statement_data.entries if entry.entry_type == "invoice")
@@ -431,7 +433,7 @@ async def send_sales_report_email(
         paper=paper,
         currency=currency_code,
     )
-    pdf_bytes: bytes = render_pdf(html_pdf, paper) or b""
+    pdf_bytes: bytes = await run_in_threadpool(render_pdf, html_pdf, paper) or b""
     filename = sales_report_pdf_filename(person.name, payload.from_date, payload.to_date, payload.status)
 
     date_from = _day_year(payload.from_date)
