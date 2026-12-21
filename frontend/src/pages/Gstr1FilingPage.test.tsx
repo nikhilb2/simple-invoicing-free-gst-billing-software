@@ -89,6 +89,7 @@ describe('Gstr1FilingPage', () => {
         severity: 'warning',
       };
       const html = render([b2csWarning, invoiceIssue, hsnWarning]);
+      expect(html).toContain('<caption class="sr-only">GSTR-1 errors and warnings</caption>');
       expect(html).toContain('status-chip status-chip--error">1 error to fix<');
       expect(html).toContain('status-chip status-chip--attention">2 warnings to check<');
       expect(html).not.toContain('max-height:480');
