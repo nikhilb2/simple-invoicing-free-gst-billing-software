@@ -3721,7 +3721,9 @@ export default function InvoicesPage() {
             {stockShortage ? (
               <div ref={stockShortageRef} className="form-error stock-shortage" role="alert" data-testid="stock-shortage">
                 <p style={{ margin: 0 }}>
-                  Only {stockShortage.available} {stockShortage.productName} in stock. This bill needs {stockShortage.required}.
+                  {editingInvoiceId
+                    ? <>Only {stockShortage.available} {stockShortage.productName} in stock. This change needs {stockShortage.required} more.</>
+                    : <>Only {stockShortage.available} {stockShortage.productName} in stock. This bill needs {stockShortage.required}.</>}
                 </p>
                 <p style={{ margin: 0 }}>
                   Your bill stays as you filled it in. Add the stock, then tap {editingInvoiceId ? 'Update invoice' : 'Create invoice'} again.

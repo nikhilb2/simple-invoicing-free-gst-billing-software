@@ -24,6 +24,7 @@ describe('stock shortage mobile scroll, focus, and copy (#1696)', () => {
 
   it('renders the exact panel copy, edit-mode wording, and 44px button height', () => {
     expect(viewSource).toContain('Only {stockShortage.available} {stockShortage.productName} in stock. This bill needs {stockShortage.required}.');
+    expect(viewSource).toContain('Only {stockShortage.available} {stockShortage.productName} in stock. This change needs {stockShortage.required} more.');
     expect(viewSource).toContain("editingInvoiceId ? 'Update invoice' : 'Create invoice'");
     expect(viewSource).toContain("minHeight: '44px'");
     expect(viewSource).toContain('Maintain inventory');

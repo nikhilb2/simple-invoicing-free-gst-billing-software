@@ -450,3 +450,175 @@ def test_sale_with_no_stock_says_how_much_is_short_and_names_the_product(client)
     assert body["code"] == "insufficient_stock"
     assert body["product_id"] == product["id"]
     assert (body["available"], body["required"]) == ("0", "3")
+
+
+def test_editing_sales_invoice_past_stock_returns_insufficient_stock_and_purchase_edit_has_no_code(client):
+    sugar = client.post(
+        "/api/products/",
+        json={
+            "sku": "EDITSTOCK1",
+            "name": "Sugar 1kg",
+            "price": 50,
+            "gst_rate": 5,
+            "maintain_inventory": True,
+            "initial_quantity": 20,
+        },
+    ).json()
+    salt = client.post(
+        "/api/products/",
+        json={
+            "sku": "EDITSTOCK2",
+            "name": "Salt 1kg",
+            "price": 20,
+            "gst_rate": 5,
+            "maintain_inventory": True,
+            "initial_quantity": 2,
+        },
+    ).json()
+    ledger = client.post(
+        "/api/ledgers/",
+        json={
+            "name": "Corner Shop",
+            "address": "1 Main St",
+            "gst": "27AADCB2230M1ZT",
+            "phone_number": "9876543210",
+            "email": "shop@example.com",
+            "website": "",
+            "bank_name": "",
+            "branch_name": "",
+            "account_name": "",
+            "account_number": "",
+            "ifsc_code": "",
+            "opening_balance": 0,
+        },
+    ).json()
+
+    created_sale = client.post(
+        "/api/invoices/",
+        json={
+            "ledger_id": ledger["id"],
+            "voucher_type": "sales",
+            "tax_inclusive": False,
+            "apply_round_off": False,
+            "items": [{"product_id": sugar["id"], "quantity": 12, "unit_price": 50}],
+        },
+    )
+    assert created_sale.status_code == 200, created_sale.text
+    sale = created_sale.json()
+
+    # Raising an existing line past remaining stock (8 left, edit needs 18 more)
+    edit_raise = client.put(
+        f"/api/invoices/{sale['id']}",
+        json={
+            "ledger_id": ledger["id"],
+            "voucher_type": "sales",
+            "tax_inclusive": False,
+            "apply_round_off": False,
+            "items": [{"product_id": sugar["id"], "quantity": 30, "unit_price": 50}],
+        },
+    )
+    assert edit_raise.status_code == 400
+    raise_body = edit_raise.json()
+    assert raise_body["code"] == "insufficient_stock"
+    assert raise_body["product_id"] == sugar["id"]
+    assert raise_body["product_name"] == "Sugar 1kg"
+    assert (raise_body["available"], raise_body["required"]) == ("8", "18")
+    assert "Can't save invoice" in raise_body["detail"]
+    assert "8 in stock, this change takes out 18" in raise_body["detail"]
+
+    # Adding a new short-of-stock item on edit also returns structured fields
+    edit_add = client.put(
+        f"/api/invoices/{sale['id']}",
+        json={
+            "ledger_id": ledger["id"],
+            "voucher_type": "sales",
+            "tax_inclusive": False,
+            "apply_round_off": False,
+            "items": [
+                {"product_id": sugar["id"], "quantity": 12, "unit_price": 50},
+                {"product_id": salt["id"], "quantity": 5, "unit_price": 20},
+            ],
+        },
+    )
+    assert edit_add.status_code == 400
+    add_body = edit_add.json()
+    assert add_body["code"] == "insufficient_stock"
+    assert add_body["product_id"] == salt["id"]
+    assert add_body["product_name"] == "Salt 1kg"
+    assert (add_body["available"], add_body["required"]) == ("2", "5")
+    assert "Can't save invoice" in add_body["detail"]
+
+    # Adding the missing 10 units lets the edit succeed and brings stock to 0
+    restock = client.post(
+        "/api/inventory/adjust",
+        json={"product_id": sugar["id"], "quantity": 10},
+    )
+    assert restock.status_code == 200, restock.text
+    retry_edit = client.put(
+        f"/api/invoices/{sale['id']}",
+        json={
+            "ledger_id": ledger["id"],
+            "voucher_type": "sales",
+            "tax_inclusive": False,
+            "apply_round_off": False,
+            "items": [{"product_id": sugar["id"], "quantity": 30, "unit_price": 50}],
+        },
+    )
+    assert retry_edit.status_code == 200, retry_edit.text
+    listing = client.get("/api/inventory/?search=Sugar&page=1&page_size=50")
+    assert listing.status_code == 200
+    sugar_row = next(i for i in listing.json()["items"] if i["sku"] == "EDITSTOCK1")
+    assert sugar_row["quantity"] == 0
+
+    # Lowering a purchase bill below what was already sold stays a plain 400 with no code
+    flour = client.post(
+        "/api/products/",
+        json={
+            "sku": "EDITPURCH1",
+            "name": "Flour 5kg",
+            "price": 200,
+            "gst_rate": 5,
+            "maintain_inventory": True,
+            "initial_quantity": 0,
+        },
+    ).json()
+    created_purchase = client.post(
+        "/api/invoices/",
+        json={
+            "ledger_id": ledger["id"],
+            "voucher_type": "purchase",
+            "tax_inclusive": False,
+            "apply_round_off": False,
+            "items": [{"product_id": flour["id"], "quantity": 5, "unit_price": 200}],
+        },
+    )
+    assert created_purchase.status_code == 200, created_purchase.text
+    purchase = created_purchase.json()
+
+    sell_flour = client.post(
+        "/api/invoices/",
+        json={
+            "ledger_id": ledger["id"],
+            "voucher_type": "sales",
+            "tax_inclusive": False,
+            "apply_round_off": False,
+            "items": [{"product_id": flour["id"], "quantity": 4, "unit_price": 220}],
+        },
+    )
+    assert sell_flour.status_code == 200, sell_flour.text
+
+    edit_purchase = client.put(
+        f"/api/invoices/{purchase['id']}",
+        json={
+            "ledger_id": ledger["id"],
+            "voucher_type": "purchase",
+            "tax_inclusive": False,
+            "apply_round_off": False,
+            "items": [{"product_id": flour["id"], "quantity": 1, "unit_price": 200}],
+        },
+    )
+    assert edit_purchase.status_code == 400
+    purchase_body = edit_purchase.json()
+    assert "Can't save bill" in purchase_body["detail"]
+    assert "code" not in purchase_body
+
