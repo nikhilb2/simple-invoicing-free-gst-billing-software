@@ -231,6 +231,9 @@ def test_a_filed_quarter_whose_figures_moved_says_so_first():
     assert _changed(s).severity == "warning"
     for figure in ("₹39,200.00", "₹392.00", "₹38,200.00", "₹382.00"):
         assert figure in _changed(s).message
+    # Lakhs, as on the rest of the page.
+    s = run([bill(1, (1500000, 5))], filing=_filed("1400000", "14000"))
+    assert "₹15,00,000.00" in _changed(s).message and "₹14,00,000.00" in _changed(s).message
 
 
 def test_a_filed_quarter_with_the_same_figures_has_no_warning():

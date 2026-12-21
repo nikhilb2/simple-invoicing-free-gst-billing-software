@@ -31,6 +31,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy.orm import Session, selectinload
 
+from src.core.currency import format_inr
 from src.models.credit_note import CreditNote
 from src.models.invoice import Invoice, InvoiceItem
 from src.services.company_access import company_scope
@@ -381,8 +382,8 @@ def build_cmp08(
                 Finding(
                     "changed_after_filing",
                     "warning",
-                    f"Changed after filing: turnover is now ₹{outward:,.2f} and tax ₹{tax_now:,.2f}. When you "
-                    f"marked this quarter filed they were ₹{filing.filed_value:,.2f} and ₹{filing.filed_tax:,.2f}. "
+                    f"Changed after filing: turnover is now {format_inr(outward)} and tax {format_inr(tax_now)}. When you "
+                    f"marked this quarter filed they were {format_inr(filing.filed_value)} and {format_inr(filing.filed_tax)}. "
                     "A filed CMP-08 cannot be revised, so correct the difference in the next quarter's statement.",
                 ),
             )
