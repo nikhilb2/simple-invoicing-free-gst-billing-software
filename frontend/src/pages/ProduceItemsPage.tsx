@@ -135,8 +135,13 @@ export default function ProduceItemsPage() {
   }
 
   const qty = Number(quantity) || 0;
-  const analysis = analyseProduceStock(bom, qty, selectedProduct?.allow_decimal ?? false);
-  const isShort = analysis.firstShort !== null;
+  const analysis = analyseProduceStock(
+    bom,
+    qty,
+    selectedProduct?.allow_decimal ?? false,
+    selectedProduct?.track_serials,
+  );
+  const isBlocked = analysis.firstShort !== null || analysis.serialBlock !== null;
 
   return (
     <div className="page-grid">
@@ -244,11 +249,15 @@ export default function ProduceItemsPage() {
                           />
                         </div>
                       </div>
-                      <ProduceShortfall analysis={analysis} onSetQuantity={(n) => setQuantity(String(n))} />
+                      <ProduceShortfall
+                        analysis={analysis}
+                        productName={selectedProduct.name}
+                        onSetQuantity={(n) => setQuantity(String(n))}
+                      />
                       <div className="button-row">
                         <button
                           className="button button--primary"
-                          disabled={producing || bom.length === 0 || qty <= 0 || isShort}
+                          disabled={producing || bom.length === 0 || qty <= 0 || isBlocked}
                           title="Start production run"
                           aria-label="Start production run"
                         >

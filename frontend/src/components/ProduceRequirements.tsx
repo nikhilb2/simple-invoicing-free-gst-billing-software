@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import {
   formatPartQuantity,
   maxLineText,
+  serialSentence,
   shortByText,
   shortageSentence,
   type ProduceStock,
@@ -39,9 +40,9 @@ export function ProduceRequirements({ analysis, productName, quantity }: Require
               <strong>{p.tracked ? formatPartQuantity(p.stock) : '—'}</strong>
               <span className="table-subtext">{p.part.component_unit}</span>
             </span>
-            {p.shortBy > 0 ? (
+            {p.part.component_track_serials || p.shortBy > 0 ? (
               <span className="field-error field-error--block produce-part__short" role="alert">
-                {shortByText(p)}
+                {p.part.component_track_serials ? 'Has serial numbers' : shortByText(p)}
               </span>
             ) : null}
           </div>
@@ -54,11 +55,25 @@ export function ProduceRequirements({ analysis, productName, quantity }: Require
 
 type ShortfallProps = {
   analysis: ProduceStock;
+  productName: string;
   onSetQuantity: (quantity: number) => void;
 };
 
-/** The reason above a disabled Produce button, with the two ways out. Nothing when the run fits. */
-export function ProduceShortfall({ analysis, onSetQuantity }: ShortfallProps) {
+/** The reason above a disabled Produce button, with the ways out. Nothing when the run fits. */
+export function ProduceShortfall({ analysis, productName, onSetQuantity }: ShortfallProps) {
+  const serial = serialSentence(analysis, productName);
+  if (serial) {
+    return (
+      <div className="form-error produce-shortfall" role="alert">
+        <p className="produce-shortfall__text">{serial}</p>
+        <div className="produce-shortfall__actions">
+          <Link to="/catalogue" className="button button--ghost button--small">
+            Open Products &amp; Stock
+          </Link>
+        </div>
+      </div>
+    );
+  }
   const sentence = shortageSentence(analysis);
   if (!sentence) return null;
   return (

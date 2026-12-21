@@ -122,6 +122,7 @@ def get_bom_components(
                     component_allow_decimal=component.allow_decimal,
                     component_maintain_inventory=component.maintain_inventory,
                     component_stock=stock_by_product.get(component.id, 0.0),
+                    component_track_serials=component.track_serials,
                 )
             )
 
@@ -328,7 +329,7 @@ def execute_production(
     if product.track_serials:
         return {
             "success": False,
-            "message": "Serial-tracked products can't be produced yet",
+            "message": f"{product.name} has serial numbers, so it can't be produced yet.",
         }
 
     if not product.allow_decimal and quantity != quantity.to_integral_value():

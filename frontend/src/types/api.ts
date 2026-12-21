@@ -1491,6 +1491,7 @@ export type BOMComponent = {
   component_stock: number;
   /** False for parts that don't keep stock: production skips them. */
   component_maintain_inventory: boolean;
+  component_track_serials?: boolean;
 };
 
 export type BOMCreate = {

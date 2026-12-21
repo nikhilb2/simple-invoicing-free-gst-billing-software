@@ -21,7 +21,7 @@ const table = (qty: number) =>
 const strip = (qty: number) =>
   renderToStaticMarkup(
     <StaticRouter location="/produce">
-      <ProduceShortfall analysis={analyseProduceStock(chair, qty, false)} onSetQuantity={() => {}} />
+      <ProduceShortfall analysis={analyseProduceStock(chair, qty, false)} productName="Office Chair" onSetQuantity={() => {}} />
     </StaticRouter>,
   );
 
@@ -67,7 +67,7 @@ describe('ProduceShortfall', () => {
   it('offers no Set quantity when nothing can be made', () => {
     const html = renderToStaticMarkup(
       <StaticRouter location="/produce">
-        <ProduceShortfall analysis={analyseProduceStock([part(1, 'Seat', 1, 0)], 5, false)} onSetQuantity={() => {}} />
+        <ProduceShortfall analysis={analyseProduceStock([part(1, 'Seat', 1, 0)], 5, false)} productName="Office Chair" onSetQuantity={() => {}} />
       </StaticRouter>,
     );
     expect(html).toContain('Not enough Seat. Add 1 Seat to stock to make any.');
@@ -86,5 +86,39 @@ describe('ProduceRequirements singular Short by', () => {
     );
     expect(html).toContain('Short by 1 Piece');
     expect(html).not.toContain('Short by 1 Pieces');
+  });
+});
+
+describe('serial numbers', () => {
+  const board = { ...part(1, 'Charging Board', 1, 0), component_track_serials: true };
+  const render = (bom: BOMComponent[], productTracksSerials = false) => {
+    const analysis = analyseProduceStock(bom, 5, false, productTracksSerials);
+    return renderToStaticMarkup(
+      <StaticRouter location="/produce">
+        <ProduceRequirements analysis={analysis} productName="LED Lamp" quantity={5} />
+        <ProduceShortfall analysis={analysis} productName="LED Lamp" onSetQuantity={() => {}} />
+      </StaticRouter>,
+    );
+  };
+
+  it('a serial-numbered part replaces Short by, the max line and the add-stock advice', () => {
+    const html = render([board]);
+    expect(html).toContain('Has serial numbers');
+    expect(html).not.toContain('Short by');
+    expect(html).not.toContain('You can');
+    expect(html).not.toContain('to stock');
+    expect(html).toContain(
+      'Charging Board has serial numbers, so it can&#x27;t be used up in production yet. Remove it from the recipe of LED Lamp.',
+    );
+    expect(html).toMatch(/href="\/catalogue"[^>]*>Open Products &amp; Stock/);
+    expect(html).not.toContain('Set quantity');
+  });
+
+  it('a serial-numbered product wins over a serial-numbered part', () => {
+    const html = render([board], true);
+    expect(html).toContain('LED Lamp has serial numbers, so it can&#x27;t be produced here yet.');
+    expect(html).not.toContain('Remove it from the recipe');
+    expect(html).not.toContain('You can');
+    expect(html).not.toContain('to stock');
   });
 });

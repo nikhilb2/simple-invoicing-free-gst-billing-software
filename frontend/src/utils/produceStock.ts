@@ -30,6 +30,8 @@ export type ProduceStock = {
   limiting: PartStock | null;
   /** First short part in BOM order, or when nothing can be made, the first part that is out. */
   firstShort: PartStock | null;
+  /** Why serial numbers rule the run out, whatever the stock or quantity; null when they don't. */
+  serialBlock: { kind: 'product' } | { kind: 'part'; part: PartStock } | null;
 };
 
 function roundDown(value: number, allowDecimal: boolean): number {
@@ -41,6 +43,7 @@ export function analyseProduceStock(
   bom: BOMComponent[],
   quantity: number,
   allowDecimal: boolean,
+  productTracksSerials = false,
 ): ProduceStock {
   const parts: PartStock[] = bom.map((part) => {
     const tracked = part.component_maintain_inventory !== false;
@@ -68,7 +71,12 @@ export function analyseProduceStock(
   // which is not always the first one that is short for a large run.
   const blocker = maxUnits <= 0 && firstShort ? (parts.find((p) => p.tracked && p.maxUnits <= 0) ?? firstShort) : firstShort;
 
-  return { parts, maxUnits, limiting, firstShort: blocker };
+  const serialPart = parts.find((p) => p.part.component_track_serials) ?? null;
+  const serialBlock: ProduceStock['serialBlock'] = productTracksSerials
+    ? { kind: 'product' }
+    : serialPart && { kind: 'part', part: serialPart };
+
+  return { parts, maxUnits, limiting, firstShort: blocker, serialBlock };
 }
 
 /** "Short by 97 Pieces", or "Short by 1 Piece" */
@@ -84,14 +92,24 @@ function countOf(count: number, productName: string): string {
 
 /** The "You can make up to 3 Office Chairs…" line; null when no part keeps stock. */
 export function maxLineText(analysis: ProduceStock, productName: string): string | null {
-  const { limiting, maxUnits } = analysis;
-  if (!limiting) return null;
+  const { limiting, maxUnits, serialBlock } = analysis;
+  if (!limiting || serialBlock) return null;
   const name = limiting.part.component_name;
   if (maxUnits <= 0) {
     const why = limiting.stock <= 0 ? `${name} is out of stock.` : `${name} doesn't have enough in stock.`;
     return `You can't make any ${productName}s right now. ${why}`;
   }
   return `You can make up to ${countOf(maxUnits, productName)} with the stock you have (${name} runs out first).`;
+}
+
+/** Why serial numbers stop this run; null when they don't. */
+export function serialSentence(analysis: ProduceStock, productName: string): string | null {
+  const block = analysis.serialBlock;
+  if (!block) return null;
+  if (block.kind === 'product') {
+    return `${productName} has serial numbers, so it can't be produced here yet. Add finished units with their serial numbers in Products & Stock.`;
+  }
+  return `${block.part.part.component_name} has serial numbers, so it can't be used up in production yet. Remove it from the recipe of ${productName}.`;
 }
 
 /** The sentence in the strip above Produce; null when nothing is short. */

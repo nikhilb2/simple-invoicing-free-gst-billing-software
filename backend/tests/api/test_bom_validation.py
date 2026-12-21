@@ -574,3 +574,31 @@ def test_produce_still_succeeds_for_normal_recipe(client, db_session):
         == Decimal("4")
     )
 
+
+
+def test_bom_response_flags_serial_tracked_components(client, db_session):
+    finished, raw, phone, _ = _serial_ingredient_setup(db_session, add_bom_row=True)
+
+    response = client.get(f"/api/bom/product/{finished.id}")
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    components = body if isinstance(body, list) else body["components"]
+    flags = {c["component_product_id"]: c["component_track_serials"] for c in components}
+    assert flags == {raw.id: False, phone.id: True}
+
+
+def test_produce_refusal_names_serial_tracked_product(client, db_session):
+    finished, _, _, _ = _serial_ingredient_setup(db_session, add_bom_row=False)
+    finished.track_serials = True
+    db_session.commit()
+
+    response = client.post(
+        "/api/inventory/produce",
+        json={"product_id": finished.id, "quantity": 1},
+    )
+
+    assert response.status_code == 400, response.text
+    assert response.json()["detail"] == (
+        "Finished has serial numbers, so it can't be produced yet."
+    )
