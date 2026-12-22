@@ -12,6 +12,12 @@
 
 Free hosted app: no credit card, no time limit, nothing to install. · [Website](https://gstbill.in)
 
+**Your first GST bill in 3 steps**
+
+**1.** [Sign up](https://app.gstbill.in/register?utm_source=github&utm_medium=readme&utm_campaign=first-bill) with Google or your email<br>
+**2.** Type your business name (GSTIN is optional)<br>
+**3.** Add a customer and an item, then save the bill and download the PDF
+
 [![GitHub stars](https://img.shields.io/github/stars/nikhilb2/simple-invoicing-free-gst-billing-software?style=social)](https://github.com/nikhilb2/simple-invoicing-free-gst-billing-software/stargazers)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
