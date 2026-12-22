@@ -411,7 +411,10 @@ def test_cancelling_that_return_by_hand_still_refuses_to_go_below_zero(client, r
 
     assert response.status_code == 400, response.text
     assert response.json()["detail"] == (
-        f"Insufficient inventory while cancelling return credit note {resold_return.note['credit_note_number']}"
+        f"Can't cancel credit note {resold_return.note['credit_note_number']}: "
+        "it put back 10 Widget WID-1, but stock is now 0. "
+        "Add stock for Widget WID-1 first, or undo the sales, challans or "
+        "stock changes that used it."
     )
     assert ok(client.get(f"/api/credit-notes/{resold_return.note['id']}"))["status"] == "active"
     assert stock(client, resold_return.widget) == 0
