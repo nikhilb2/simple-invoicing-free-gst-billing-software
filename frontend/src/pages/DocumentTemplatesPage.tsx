@@ -30,6 +30,7 @@ import {
   exportFileName,
   inputFrom,
   insertAt,
+  openForComposition,
   paletteGroups,
   parseImportFile,
   problemText,
@@ -263,7 +264,8 @@ function TemplateEditor({
   initial: Editing;
   onClose: (savedName: string | null) => void;
 }) {
-  const [input, setInput] = useState<TemplateInput>(initial.input);
+  const opened = useMemo(() => openForComposition(initial.input, meta), [initial.input, meta]);
+  const [input, setInput] = useState<TemplateInput>(opened.input);
   const [rows, setRows] = useState<CustomRow[]>(() => customRows(initial.input.custom_fields));
   const [problem, setProblem] = useState<TemplateProblem | null>(null);
   // Counts the presses of Save, Check or Preview PDF that were refused, so the same problem is shown again.
@@ -273,7 +275,7 @@ function TemplateEditor({
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState<'save' | 'pdf' | 'check' | null>(null);
   const [filter, setFilter] = useState('');
-  const [previewType, setPreviewType] = useState<TemplateDocumentType>(initial.input.document_types[0] ?? 'bill_of_supply');
+  const [previewType, setPreviewType] = useState<TemplateDocumentType>(opened.input.document_types[0] ?? 'bill_of_supply');
   const [previewDoc, setPreviewDoc] = useState('');
   const [leaving, setLeaving] = useState(false);
   const startFields = useMemo(() => customFieldsFrom(customRows(initial.input.custom_fields)).fields, [initial]);
@@ -468,6 +470,11 @@ function TemplateEditor({
               </div>
               <fieldset className="field field--full" style={{ border: 0, padding: 0, margin: 0 }}>
                 <legend style={{ fontWeight: 600, marginBottom: 6 }}>Used for</legend>
+                {opened.migratedFromTaxInvoice ? (
+                  <small className="field-hint" style={{ display: 'block', marginBottom: 6 }}>
+                    This was a Tax Invoice design. Under the composition scheme it is for Bill of Supply. Save to keep the change.
+                  </small>
+                ) : null}
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 6 }}>
                   {types.map((type) => {
                     const on = input.document_types.includes(type);

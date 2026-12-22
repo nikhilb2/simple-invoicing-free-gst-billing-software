@@ -130,6 +130,34 @@ export function inputFrom(template: DocumentTemplate): TemplateInput {
   return { name, description, document_types, default_for, paper, html, css, custom_fields: custom_fields ?? {} };
 }
 
+/**
+ * Adjusts a saved template when opened by a composition company: Tax Invoice
+ * becomes Bill of Supply, any untouched starter HTML drops GST columns, and
+ * defaults only keep types that remain ticked (so Bill of Supply starts unticked).
+ */
+export function openForComposition(
+  input: TemplateInput,
+  meta: StarterMeta,
+): { input: TemplateInput; migratedFromTaxInvoice: boolean } {
+  if (!meta.composition || !input.document_types.includes('tax_invoice')) {
+    return { input, migratedFromTaxInvoice: false };
+  }
+  const types: TemplateDocumentType[] = [];
+  for (const type of input.document_types) {
+    const mapped: TemplateDocumentType = type === 'tax_invoice' ? 'bill_of_supply' : type;
+    if (!types.includes(mapped)) types.push(mapped);
+  }
+  return {
+    migratedFromTaxInvoice: true,
+    input: {
+      ...input,
+      document_types: types,
+      default_for: cleanDefaults(types, input.default_for.filter((d) => d !== 'bill_of_supply')),
+      html: starterFor(input.html, types, meta),
+    },
+  };
+}
+
 /** Custom fields as editable rows, and back. */
 export type CustomRow = { key: string; value: string };
 

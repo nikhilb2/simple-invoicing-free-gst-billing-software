@@ -6,6 +6,7 @@ import {
   customFieldsFrom,
   exportFileName,
   insertAt,
+  openForComposition,
   paletteGroups,
   parseImportFile,
   pressProblem,
@@ -173,6 +174,51 @@ describe('the starter design', () => {
     expect(starterFor('with GST', ['delivery_challan'], meta)).toBe('plain');
     expect(starterFor('plain', ['quotation'], meta)).toBe('with GST');
     expect(starterFor('with GST, edited', ['delivery_challan'], meta)).toBe('with GST, edited');
+  });
+
+  it('maps a saved tax invoice template to bill of supply when opened under composition', () => {
+    const compMeta = { ...meta, composition: true };
+    const saved = {
+      name: 'Shop bill',
+      description: null,
+      document_types: ['tax_invoice'] as TemplateDocumentType[],
+      default_for: ['tax_invoice'] as TemplateDocumentType[],
+      paper: 'a4' as const,
+      html: 'with GST',
+      css: '',
+      custom_fields: {},
+    };
+    const opened = openForComposition(saved, compMeta);
+    expect(opened.migratedFromTaxInvoice).toBe(true);
+    expect(opened.input.document_types).toEqual(['bill_of_supply']);
+    expect(opened.input.default_for).toEqual([]);
+    expect(opened.input.html).toBe('plain');
+
+    // Keeps other ticked types and their defaults, drops Bill of Supply default, keeps custom HTML
+    const mixed = {
+      ...saved,
+      document_types: ['tax_invoice', 'quotation'] as TemplateDocumentType[],
+      default_for: ['tax_invoice', 'quotation'] as TemplateDocumentType[],
+      html: '<p>{{ item.cgst }}</p>',
+    };
+    const openedMixed = openForComposition(mixed, compMeta);
+    expect(openedMixed.migratedFromTaxInvoice).toBe(true);
+    expect(openedMixed.input.document_types).toEqual(['bill_of_supply', 'quotation']);
+    expect(openedMixed.input.default_for).toEqual(['quotation']);
+    expect(openedMixed.input.html).toBe('<p>{{ item.cgst }}</p>');
+
+    // Deduplicates if bill_of_supply was already ticked alongside tax_invoice
+    const dup = openForComposition(
+      { ...saved, document_types: ['tax_invoice', 'bill_of_supply'], default_for: ['bill_of_supply'] },
+      compMeta,
+    );
+    expect(dup.input.document_types).toEqual(['bill_of_supply']);
+    expect(dup.input.default_for).toEqual([]);
+
+    // Regular companies and composition templates without tax_invoice are untouched
+    expect(openForComposition(saved, meta)).toEqual({ input: saved, migratedFromTaxInvoice: false });
+    const bosOnly = { ...saved, document_types: ['bill_of_supply'] as TemplateDocumentType[], default_for: ['bill_of_supply'] as TemplateDocumentType[], html: 'plain' };
+    expect(openForComposition(bosOnly, compMeta)).toEqual({ input: bosOnly, migratedFromTaxInvoice: false });
   });
 });
 
