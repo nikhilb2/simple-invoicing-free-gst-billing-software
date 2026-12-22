@@ -121,6 +121,21 @@ def test_a_per_line_rate_that_differs_from_the_product_is_flagged(setup):
     assert _codes(draft(client, challan["id"])) == {"rate_changed"}
 
 
+def test_a_composition_challan_conversion_gets_no_gst_rate_warning(client):
+    """#1882: the challan is 0% because no GST is charged, so 0% to 18% is not a change."""
+    seed_company(client)
+    ok(client.put("/api/company/gst-registration", json={
+        "gst_registration_type": "composition",
+        "composition_category": "trader",
+        "composition_since": "2026-04-01",
+    }))
+    ledger = create_ledger(client)
+    product = create_product(client)  # GST 18% on the product
+    challan = create_challan(client, ledger["id"], [(product["id"], 1)])
+
+    assert "rate_changed" not in _codes(draft(client, challan["id"]))
+
+
 def test_tax_split_warning_when_a_gstin_moved_state(setup, db_session):
     client, ledger, product = setup
     walk_in = create_ledger(client, "Walk-in", gst="")

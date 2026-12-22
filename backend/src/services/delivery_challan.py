@@ -658,7 +658,9 @@ def _draft_warnings(
             continue
         challan_rate = Decimal(str(item.gst_rate or 0))
         current_rate = Decimal(str(product.gst_rate or 0))
-        if challan_rate != current_rate:
+        # A composition shop charges no GST, so its challan is always 0% and
+        # the bill of supply keeps that: a rate warning would change nothing (#1882).
+        if challan_rate != current_rate and not is_composition(company):
             warn(
                 "rate_changed",
                 f"GST on {product.name} was {_fmt_rate(challan_rate)}% on this challan and is now "

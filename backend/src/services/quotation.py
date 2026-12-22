@@ -715,7 +715,9 @@ def _draft_warnings(
             continue
         quoted_rate = Decimal(str(item.gst_rate or 0))
         current_rate = Decimal(str(product.gst_rate or 0))
-        if quoted_rate != current_rate:
+        # A composition shop charges no GST, so its quote is always 0% and the
+        # bill of supply keeps that: a rate warning would change nothing (#1882).
+        if quoted_rate != current_rate and not is_composition(company):
             # The price stays as quoted, so which figure moves depends on whether
             # that price already includes tax.
             effect = (

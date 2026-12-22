@@ -46,6 +46,16 @@ describe('invoiceToastMessage', () => {
     expect(invoiceToastMessage({ ...base, lines: all })).toBe('Invoice INV-1 created from QUO-7. Stock updated for 2 items.');
     expect(invoiceToastMessage({ ...base, lines: none })).toBe('Invoice INV-1 created from QUO-7.');
   });
+  it('from a quotation by a composition shop: a bill of supply (#1882)', () => {
+    const base = { action: 'fromQuotation' as const, billOfSupply: true, number: 'INV-2026-001', sourceNumber: 'PI-2026-002', products };
+    expect(invoiceToastMessage({ ...base, lines: all })).toBe('Bill of Supply INV-2026-001 created from PI-2026-002. Stock updated for 2 items.');
+    expect(invoiceToastMessage({ ...base, lines: none })).toBe('Bill of Supply INV-2026-001 created from PI-2026-002.');
+  });
+  it('from a delivery challan: named by what it makes, with no stock sentence (#1882)', () => {
+    const base = { action: 'fromChallan' as const, number: 'INV-2026-001', sourceNumber: 'DC-2026-001', products };
+    expect(invoiceToastMessage({ ...base, lines: all })).toBe('Invoice INV-2026-001 created from delivery challan DC-2026-001.');
+    expect(invoiceToastMessage({ ...base, billOfSupply: true, lines: all })).toBe('Bill of Supply INV-2026-001 created from delivery challan DC-2026-001.');
+  });
   it('cancel: put back', () => {
     const base = { action: 'cancel' as const, voucherType: 'sales' as const, number: 'INV-1', products };
     expect(invoiceToastMessage({ ...base, lines: all })).toBe('Invoice INV-1 cancelled. Stock put back for 2 items.');
@@ -111,7 +121,7 @@ describe('invoiceToastMessage', () => {
     expect(invoiceToastMessage({ action: 'edit', voucherType: 'sales', billOfSupply: true, number: 'INV-2026-001', lines: all, products }))
       .toBe('Bill of Supply INV-2026-001 updated. Stock adjusted for 2 items.');
   });
-  it('bill of supply: does not change purchase, cancel, restore or quotation conversion messages', () => {
+  it('bill of supply: does not change purchase, cancel or restore messages', () => {
     expect(invoiceToastMessage({ action: 'create', voucherType: 'purchase', billOfSupply: true, number: 'PUR-1', lines: none, products }))
       .toBe('Purchase invoice PUR-1 saved.');
     expect(invoiceToastMessage({ action: 'edit', voucherType: 'purchase', billOfSupply: true, number: 'PUR-1', lines: none, products }))
@@ -121,7 +131,7 @@ describe('invoiceToastMessage', () => {
     expect(invoiceToastMessage({ action: 'restore', voucherType: 'sales', billOfSupply: true, number: 'INV-1', lines: none, products }))
       .toBe('Invoice INV-1 restored.');
     expect(invoiceToastMessage({ action: 'fromQuotation', voucherType: 'sales', billOfSupply: true, number: 'INV-1', sourceNumber: 'QUO-7', lines: none, products }))
-      .toBe('Invoice INV-1 created from QUO-7.');
+      .toBe('Bill of Supply INV-1 created from QUO-7.');
   });
 });
 

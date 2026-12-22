@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   billCarriesTax,
+  conversionBannerTitle,
   defaultFilingQuarter,
   effectiveRate,
   filingStatusLabel,
@@ -36,6 +37,17 @@ describe('scheme', () => {
 });
 
 describe('documents', () => {
+  it('titles a conversion by what it makes (#1882)', () => {
+    expect(conversionBannerTitle(true, 'PI-2026-001')).toBe('Creating a bill of supply from PI-2026-001');
+    expect(conversionBannerTitle(false, 'PI-2026-001')).toBe('Creating a tax invoice from PI-2026-001');
+    expect(conversionBannerTitle(true, 'delivery challan DC-2026-001')).toBe(
+      'Creating a bill of supply from delivery challan DC-2026-001',
+    );
+    expect(conversionBannerTitle(false, 'delivery challan DC-2026-001')).toBe(
+      'Creating a tax invoice from delivery challan DC-2026-001',
+    );
+  });
+
   it('names a bill of supply, a tax invoice and a B2C sale', () => {
     expect(salesDocumentTitle({ bill_of_supply: true, ledger_gst: '29ABC' })).toBe('Bill of Supply');
     expect(salesDocumentTitle({ bill_of_supply: false, ledger_gst: '29ABC' })).toBe('Tax Invoice');

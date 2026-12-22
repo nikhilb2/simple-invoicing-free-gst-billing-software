@@ -61,7 +61,7 @@ import {
 } from '../../utils/invoiceRepeat';
 import { EMPTY_TCS_FORM, buildTcsPayload, effectiveTcsRate, findTcsSection, reconcileTcsSection, tcsFormForCopy, tcsFormFromDocument, tcsFormOnBuyerChange, tcsTotalsInput, type TcsFormState } from './tcsForm';
 import { editingInvoiceTitle } from './editingTitle';
-import { billCarriesTax, BILL_OF_SUPPLY, isComposition } from '../../features/composition/composition';
+import { billCarriesTax, BILL_OF_SUPPLY, conversionBannerTitle, isComposition } from '../../features/composition/composition';
 import { duplicatedFromFields } from './duplicatedFrom';
 import { lineNeedsSerials, unserialedProductIds } from './serialLines';
 import TcsFields from './components/TcsFields';
@@ -2403,7 +2403,15 @@ export default function InvoicesPage() {
         }
       } else if (challanConversion) {
         saved = await convertDeliveryChallan(challanConversion.challan_id, { ...payload, challan_updated_at: challanConversion.invoice.challan_updated_at });
-        setSuccess(`Invoice ${saved.invoice_number} created from delivery challan ${challanConversion.challan_number}.`);
+        setSuccess(invoiceToastMessage({
+          action: 'fromChallan',
+          voucherType: 'sales',
+          billOfSupply: Boolean(saved.bill_of_supply),
+          number: saved.invoice_number,
+          sourceNumber: challanConversion.challan_number,
+          lines: payload.items,
+          products,
+        }));
         setPreviewInvoice(saved);
         clearQuotationParams();
         await queryClient.invalidateQueries({ queryKey: deliveryChallanQueryKeys.all });
@@ -2413,6 +2421,7 @@ export default function InvoicesPage() {
         setSuccess(invoiceToastMessage({
           action: 'fromQuotation',
           voucherType: 'sales',
+          billOfSupply: Boolean(res.data.bill_of_supply),
           number: res.data.invoice_number,
           sourceNumber: conversion.quotation_number,
           lines: payload.items,
@@ -2871,6 +2880,7 @@ export default function InvoicesPage() {
     openedAsQuote,
     firstRunChange: billTypeChanged && isFirstRun(companyHasInvoice) && !urlPicksDocument && !composerLocked,
     allowOffers: !editingInvoiceId && !conversion && !challanConversion,
+    billOfSupply: isBillOfSupply && Boolean(conversion || challanConversion),
   });
   /* The name is the option's own in the list now on screen; a type the list does not offer (a composer opened as a quotation) cannot be gone back to, so nothing is said. */
   const keptTypeLabel = keptTypeLine && draftEligible && keptTypeLine.companyId === activeCompanyId()
@@ -3605,7 +3615,7 @@ export default function InvoicesPage() {
 
           {conversion ? (
             <div className="summary-box" data-testid="quotation-conversion-banner">
-              <p className="eyebrow">Creating a tax invoice from {conversion.quotation_number}</p>
+              <p className="eyebrow">{conversionBannerTitle(isBillOfSupply, conversion.quotation_number)}</p>
               <p className="muted-text">
                 Review it, scan any serials and save. This takes stock out, uses the next invoice number and closes the {conversion.document_type === 'proforma' ? 'proforma' : 'quotation'}.
               </p>
@@ -3658,7 +3668,7 @@ export default function InvoicesPage() {
 
           {challanConversion ? (
             <div className="summary-box" data-testid="challan-conversion-banner">
-              <p className="eyebrow">Creating a tax invoice from delivery challan {challanReferenceText(challanConversion.challan_number, challanConversion.challan_date)}</p>
+              <p className="eyebrow">{conversionBannerTitle(isBillOfSupply, `delivery challan ${challanReferenceText(challanConversion.challan_number, challanConversion.challan_date)}`)}</p>
               <p className="muted-text">
                 Review it and save. The challan&apos;s goods are already out of stock, so only quantity changes move stock now. Saving marks the challan as invoiced.
               </p>
@@ -3782,6 +3792,7 @@ export default function InvoicesPage() {
                   inputRef: billDiscountInputRef,
                 }}
                 taxableAmount={totals.taxableAmount}
+                valueOfSupply={!chargesGst}
                 gstRows={!chargesGst
                   ? []
                   : composerInterstateSupply

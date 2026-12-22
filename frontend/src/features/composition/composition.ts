@@ -50,6 +50,11 @@ export function formatRate(rate: number): string {
 }
 
 /** What a sales document is called on screen and on paper. */
+/** The banner over a conversion: a composition shop makes a bill of supply, not a tax invoice (#1882). */
+export function conversionBannerTitle(billOfSupply: boolean, source: string): string {
+  return billOfSupply ? `Creating a bill of supply from ${source}` : `Creating a tax invoice from ${source}`;
+}
+
 export function salesDocumentTitle(invoice: Pick<Invoice, 'bill_of_supply' | 'ledger_gst'> | null | undefined): string {
   if (invoice?.bill_of_supply) return BILL_OF_SUPPLY;
   return invoice?.ledger_gst ? 'Tax Invoice' : 'Sales Invoice';

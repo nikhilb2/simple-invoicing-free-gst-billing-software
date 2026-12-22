@@ -108,10 +108,13 @@ export function voucherTypeOptions({
   openedAsQuote = false,
   firstRunChange,
   allowOffers = true,
+  billOfSupply = false,
 }: {
   openedAsQuote?: boolean;
   firstRunChange: boolean;
   allowOffers?: boolean;
+  /** A locked conversion by a composition shop: its sales bill is a Bill of Supply (#1882). */
+  billOfSupply?: boolean;
 }): VoucherTypeOption[] {
   const offers: VoucherTypeOption[] = [
     { value: 'quotation', label: 'Quotation' },
@@ -122,7 +125,7 @@ export function voucherTypeOptions({
     return [{ value: 'sales', label: 'Sales invoice' }, { value: 'purchase', label: 'Purchase' }, ...offers];
   }
   return [
-    { value: 'sales', label: 'Sales' },
+    { value: 'sales', label: billOfSupply ? 'Bill of Supply' : 'Sales' },
     { value: 'purchase', label: 'Purchase' },
     { value: 'payment', label: 'Payment' },
     { value: 'receipt', label: 'Receipt' },
