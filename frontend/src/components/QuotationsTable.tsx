@@ -58,7 +58,7 @@ export default function QuotationsTable({ quotations, onOpen, onConvert }: Quota
                 </td>
                 <td style={{ whiteSpace: 'nowrap' }}>
                   {quotation.converted_invoice_number ? (
-                    <Link to={`/invoices-view?search=${encodeURIComponent(quotation.converted_invoice_number)}`}>
+                    <Link className="quotation-converted-link" to={`/invoices-view?search=${encodeURIComponent(quotation.converted_invoice_number)}`}>
                       {quotation.converted_invoice_number}
                     </Link>
                   ) : '—'}
@@ -103,7 +103,7 @@ export default function QuotationsTable({ quotations, onOpen, onConvert }: Quota
                 </span>
               ) : 'No expiry'}
               {quotation.converted_invoice_number ? (
-                <> · Invoice <Link to={`/invoices-view?search=${encodeURIComponent(quotation.converted_invoice_number)}`}>
+                <> · Invoice <Link className="quotation-converted-link" to={`/invoices-view?search=${encodeURIComponent(quotation.converted_invoice_number)}`}>
                   {quotation.converted_invoice_number}
                 </Link></>
               ) : null}

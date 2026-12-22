@@ -8085,10 +8085,41 @@ a.ledger-chip:focus-visible {
   }
 
   .sidebar-toggle {
-    min-height: 40px;
+    min-width: 44px;
+    min-height: 44px;
   }
 
   .field-hint .link-button {
+    min-height: 44px;
+  }
+
+  /* Top-bar and menu icon buttons, and the menu links under them (#1884). */
+  .theme-toggle,
+  .sidebar__close {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .sidebar__link {
+    min-height: 44px;
+  }
+
+  /* Date range chips and the report filter boxes beside them (#1884). */
+  .scope-preset {
+    min-height: 44px;
+  }
+
+  .scope-bar .input {
+    min-height: 44px;
+  }
+
+  /* Ledger name and its call / WhatsApp chips, and the converted bill
+     number link on the Quotations list (#1884). */
+  .ledger-card__name,
+  .ledger-chip,
+  .quotation-converted-link {
+    display: inline-flex;
+    align-items: center;
     min-height: 44px;
   }
 }
