@@ -14,6 +14,7 @@ from src.services.gst_returns.classification import (
     classify_rate,
     gstin_problem,
     is_unregistered,
+    NotesOnLine,
     note_line_exceeds_source,
     note_line_head_differs,
     note_line_overrides_direction,
@@ -211,6 +212,55 @@ def test_discount_note_is_measured_against_the_whole_line():
     over = _note_line(taxable=Decimal("250"), source_line_taxable=Decimal("200"), source_line_quantity=Decimal("2"))
     assert not note_line_exceeds_source("discount", within)
     assert note_line_exceeds_source("discount", over)
+
+
+def _notes_on_line(count, taxable, returned_count=None, returned_taxable=None, returned_quantity="0") -> NotesOnLine:
+    return NotesOnLine(
+        count=count,
+        taxable=Decimal(taxable),
+        returned_count=count if returned_count is None else returned_count,
+        returned_taxable=Decimal(taxable if returned_taxable is None else returned_taxable),
+        returned_quantity=Decimal(returned_quantity),
+    )
+
+
+@pytest.mark.parametrize(
+    "taxable, exceeds",
+    [("1.00", False), ("1.03", False), ("1.04", True)],
+)
+def test_returns_on_a_line_are_measured_together_with_a_paisa_each(taxable, exceeds):
+    # Three returns of 1 out of 300 at 1/3 each: their share is 1.00, plus 0.03.
+    line = _note_line(
+        taxable=Decimal("0.35"),
+        quantity=Decimal("1"),
+        source_line_taxable=Decimal("100"),
+        source_line_quantity=Decimal("300"),
+        source_line_notes=_notes_on_line(3, taxable, returned_quantity="3"),
+    )
+    assert note_line_exceeds_source("return", line) is exceeds
+
+
+def test_notes_that_are_each_small_enough_are_flagged_when_they_add_up_to_too_much():
+    line = _note_line(
+        taxable=Decimal("150"),
+        source_line_taxable=Decimal("200"),
+        source_line_quantity=Decimal("2"),
+        source_line_notes=_notes_on_line(2, "300", returned_count=0, returned_taxable="0"),
+    )
+    assert note_line_exceeds_source("discount", line)
+
+
+def test_a_discount_note_does_not_make_a_return_look_too_big():
+    # Half the line returned at its share, and a discount on the rest.
+    line = _note_line(
+        taxable=Decimal("100"),
+        quantity=Decimal("1"),
+        source_line_taxable=Decimal("200"),
+        source_line_quantity=Decimal("2"),
+        source_line_notes=_notes_on_line(2, "150", 1, "100", "1"),
+    )
+    assert not note_line_exceeds_source("return", line)
+    assert not note_line_exceeds_source("discount", line)
 
 
 def test_to_decimal_does_not_carry_float_noise():

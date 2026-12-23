@@ -317,10 +317,11 @@ _WARNINGS: dict[str, _WarningSpec] = {
     "note_exceeds_source": _WarningSpec(
         "warning",
         "Credit notes larger than the invoice line they reverse",
-        "The stored value is more than the share of the invoice line being reversed. Known causes, "
-        "on notes from before they were fixed: a return on a tax-inclusive invoice or a discounted "
-        "line (#572), and a discount note bigger than its line (#603). The worksheet uses the stored value, as the GSTR-1 export "
-        "does, so the reduction may be overstated. Check these notes.",
+        "Together, the notes on an invoice line take off more than the line was billed for, or more "
+        "than the share for the quantity returned. The worksheet uses the stored values, as the "
+        "GSTR-1 export does, so the reduction may be overstated. Open each note, compare its "
+        "taxable value and quantity with the invoice line, and check whether another note already "
+        "reverses the same line. If a note is wrong, cancel it and make it again.",
     ),
     "unregistered_supplier_gst": _WarningSpec(
         "warning",

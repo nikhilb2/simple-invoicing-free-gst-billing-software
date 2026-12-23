@@ -75,6 +75,21 @@ class InvoiceDoc:
 
 
 @dataclass(frozen=True)
+class NotesOnLine:
+    """The note lines that reverse one invoice line, added up.
+
+    Discount notes have no quantity of their own, so the lines that do are also
+    kept apart as ``returned_*``.
+    """
+
+    count: int
+    taxable: Decimal
+    returned_count: int
+    returned_taxable: Decimal
+    returned_quantity: Decimal
+
+
+@dataclass(frozen=True)
 class NoteLine:
     gst_rate: Decimal
     taxable: Decimal
@@ -85,6 +100,9 @@ class NoteLine:
     source_status: str | None = None
     source_line_taxable: Decimal | None = None
     source_line_quantity: Decimal | None = None
+    # Every active note line against the source line up to the end of the period.
+    # None when they were not looked up: this line is then the only one.
+    source_line_notes: NotesOnLine | None = None
     # Whether the source line was taxed as IGST. None when the line is unknown.
     source_line_is_igst: bool | None = None
     source_invoice_date: datetime | None = None
@@ -211,15 +229,32 @@ def is_unregistered(gstin: str | None) -> bool:
     return not (gstin or "").strip()
 
 
-def note_line_exceeds_source(note_type: str, line: NoteLine) -> bool:
-    """Whether a note line's stored value is more than the invoice line it reverses.
+_PAISA = Decimal("0.01")
 
-    A return or adjustment is measured against the quantity's share of the line;
-    a discount note has no quantity of its own, so against the whole line.
+
+def note_line_exceeds_source(note_type: str, line: NoteLine) -> bool:
+    """Whether the notes on an invoice line store more than the line they reverse.
+
+    The notes are measured together, with a paisa of room for each: every note is
+    rounded on its own and the last one makes up the difference, so one small
+    note can be off its share while the total is right.
+
+    All of them are held to the whole line. Returns and adjustments are also held
+    to their quantity's share of it; a discount note has no quantity of its own.
     """
     if line.source_line_taxable is None:
         return False
-    limit = line.source_line_taxable
-    if note_type != "discount" and line.source_line_quantity:
-        limit = limit * line.quantity / line.source_line_quantity
-    return line.taxable - limit > Decimal("0.01")
+    is_return = note_type != "discount"
+    notes = line.source_line_notes or NotesOnLine(
+        count=1,
+        taxable=line.taxable,
+        returned_count=1 if is_return else 0,
+        returned_taxable=line.taxable if is_return else Decimal("0"),
+        returned_quantity=line.quantity if is_return else Decimal("0"),
+    )
+    if notes.taxable - line.source_line_taxable > _PAISA * notes.count:
+        return True
+    if not is_return or not line.source_line_quantity:
+        return False
+    share = line.source_line_taxable * notes.returned_quantity / line.source_line_quantity
+    return notes.returned_taxable - share > _PAISA * notes.returned_count
