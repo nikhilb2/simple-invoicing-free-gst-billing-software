@@ -40,6 +40,8 @@ from src.services.gst_returns.classification import (
     gstin_problem,
     is_unregistered,
     note_line_exceeds_source,
+    note_lines_exceed_source,
+    source_line_limit,
     note_line_head_differs,
     note_line_overrides_direction,
     split_note_tax,
@@ -317,9 +319,9 @@ _WARNINGS: dict[str, _WarningSpec] = {
     "note_exceeds_source": _WarningSpec(
         "warning",
         "Credit notes larger than the invoice line they reverse",
-        "The stored value is more than the share of the invoice line being reversed. Known causes, "
-        "on notes from before they were fixed: a return on a tax-inclusive invoice or a discounted "
-        "line (#572), and a discount note bigger than its line (#603). The worksheet uses the stored value, as the GSTR-1 export "
+        "The notes against an invoice line credit more than the line allowed, by more than a paisa "
+        "for each note. A return on a tax-inclusive invoice or a discounted line, or a discount note "
+        "bigger than its line, does that. The worksheet uses the stored value, as the GSTR-1 export "
         "does, so the reduction may be overstated. Check these notes.",
     ),
     "unregistered_supplier_gst": _WarningSpec(
@@ -518,7 +520,44 @@ def _read_invoices(
                 )
 
 
+def _source_line_key(note_type: str, line: NoteLine) -> tuple | None:
+    """What identifies the invoice line a note line reverses, for totalling.
+
+    None when the line is unknown, and for a discount note, which is measured
+    against the whole line and so cannot be added up with the returns on it.
+    """
+    if line.source_line_taxable is None or note_type == "discount":
+        return None
+    return (
+        line.source_invoice_number,
+        line.source_line_taxable,
+        line.source_line_quantity,
+        line.gst_rate,
+    )
+
+
+def _notes_per_source_line(notes: list[NoteDoc]) -> dict[tuple, tuple[Decimal, Decimal, int]]:
+    """What the notes credit out of each invoice line, what that line allowed, and how many notes.
+
+    The worksheet compares these totals rather than each note on its own, so a
+    line returned in many small notes does not warn about a paisa per note.
+    """
+    totals: dict[tuple, tuple[Decimal, Decimal, int]] = {}
+    for note in notes:
+        for line in note.lines:
+            key = _source_line_key(note.note_type, line)
+            if key is None:
+                continue
+            allowed = source_line_limit(note.note_type, line)
+            if allowed is None:
+                continue
+            credited, limits, count = totals.get(key, (Decimal("0"), Decimal("0"), 0))
+            totals[key] = (credited + line.taxable, limits + allowed, count + 1)
+    return totals
+
+
 def _read_notes(notes: list[NoteDoc], period: ReturnPeriod, tally: _Tally, warnings: _Warnings) -> None:
+    per_line = _notes_per_source_line(notes)
     for note in notes:
         note_side = classify_note(note.direction, note.status)
         if note_side is Side.EXCLUDED:
@@ -579,7 +618,12 @@ def _read_notes(notes: list[NoteDoc], period: ReturnPeriod, tally: _Tally, warni
                         f"{source} has {'CGST/SGST' if note.igst_total > 0 else 'IGST'}"
                     ),
                 )
-            exceeds_source = exceeds_source or note_line_exceeds_source(note.note_type, line)
+            key = _source_line_key(note.note_type, line)
+            if key is None:
+                exceeds_source = exceeds_source or note_line_exceeds_source(note.note_type, line)
+            else:
+                credited, allowed, count = per_line[key]
+                exceeds_source = exceeds_source or note_lines_exceed_source(credited, allowed, count)
             cgst, sgst, igst = split_note_tax(line.tax, note.igst_total)
             if line_side is Side.OUTWARD:
                 is_zero = classify_rate(line.gst_rate) is RateClass.UNCLASSIFIED_ZERO

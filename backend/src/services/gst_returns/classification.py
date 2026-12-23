@@ -211,15 +211,42 @@ def is_unregistered(gstin: str | None) -> bool:
     return not (gstin or "").strip()
 
 
-def note_line_exceeds_source(note_type: str, line: NoteLine) -> bool:
-    """Whether a note line's stored value is more than the invoice line it reverses.
+def source_line_limit(note_type: str, line: NoteLine) -> Decimal | None:
+    """What this note line may credit out of the invoice line it reverses.
 
     A return or adjustment is measured against the quantity's share of the line;
     a discount note has no quantity of its own, so against the whole line.
+    None when the source line is unknown.
     """
     if line.source_line_taxable is None:
-        return False
+        return None
     limit = line.source_line_taxable
     if note_type != "discount" and line.source_line_quantity:
         limit = limit * line.quantity / line.source_line_quantity
+    return limit
+
+
+def note_line_exceeds_source(note_type: str, line: NoteLine) -> bool:
+    """Whether one note line's stored value is more than the invoice line it reverses.
+
+    A note rounds its share to the paisa, so a small quantity can sit a paisa
+    above its exact share with nothing wrong. The worksheet compares the notes
+    against a line together instead; see `note_lines_exceed_source`.
+    """
+    limit = source_line_limit(note_type, line)
+    if limit is None:
+        return False
     return line.taxable - limit > Decimal("0.01")
+
+
+def note_lines_exceed_source(credited: Decimal, allowed: Decimal, notes: int) -> bool:
+    """Whether the notes against one invoice line credit more than the line allowed.
+
+    Each note rounds its share to the paisa, so a line returned in many small
+    notes can sit a paisa per note above its exact share while the notes
+    together still stay inside the line. Compare them together, with one paisa
+    of tolerance for each note.
+    """
+    if notes <= 0:
+        return False
+    return credited - allowed > Decimal("0.01") * notes

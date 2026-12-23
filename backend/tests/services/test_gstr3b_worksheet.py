@@ -70,14 +70,14 @@ def _note(*lines, direction="outward", status="active", igst=0, note_type="retur
     )
 
 
-def _note_line(taxable, rate=18, source_voucher=None, source_status=None, **extra) -> NoteLine:
+def _note_line(taxable, rate=18, source_voucher=None, source_status=None, quantity="1", **extra) -> NoteLine:
     taxable = _d(taxable)
     rate = _d(rate)
     return NoteLine(
         gst_rate=rate,
         taxable=taxable,
         tax=(taxable * rate / 100).quantize(Decimal("0.01")),
-        quantity=Decimal("1"),
+        quantity=_d(quantity),
         source_voucher_type=source_voucher,
         source_status=source_status,
         **extra,
@@ -598,7 +598,53 @@ def test_oversized_note_is_flagged_but_used_as_stored():
         ))],
     )
     assert _row(sheet, "3.1a").taxable_value == _d("882.00")
-    assert "#572" in _warning(sheet, "note_exceeds_source").message
+    message = _warning(sheet, "note_exceeds_source").message
+    assert "more than the line allowed" in message
+    # The text says what to check; the issues that once caused it are not the reader's business.
+    assert "#" not in message
+
+
+def test_notes_that_round_up_and_down_on_a_line_are_not_flagged():
+    """One note rounds its share up and the next down; together they stay inside the line."""
+    invoice = _invoice(_line(1000))
+    notes = [
+        _note(
+            _note_line(
+                "0.13", source_voucher="sales", source_status="active",
+                quantity="0.001",
+                source_line_taxable=_d("333.33"), source_line_quantity=_d(3),
+            ),
+            doc_id=10, number="CN-1",
+        ),
+        _note(
+            _note_line(
+                "0.10", source_voucher="sales", source_status="active",
+                quantity="0.001",
+                source_line_taxable=_d("333.33"), source_line_quantity=_d(3),
+            ),
+            doc_id=11, number="CN-2",
+        ),
+    ]
+    sheet = _sheet([invoice], notes)
+    assert _warning(sheet, "note_exceeds_source") is None
+
+
+def test_the_notes_together_going_past_the_line_still_warns():
+    """Small notes are tolerated per note, not without limit."""
+    invoice = _invoice(_line(1000))
+    notes = [
+        _note(
+            _note_line(
+                "0.20", source_voucher="sales", source_status="active",
+                quantity="0.001",
+                source_line_taxable=_d("333.33"), source_line_quantity=_d(3),
+            ),
+            doc_id=10 + index, number=f"CN-{index + 1}",
+        )
+        for index in range(5)
+    ]
+    sheet = _sheet([invoice], notes)
+    assert _warning(sheet, "note_exceeds_source") is not None
 
 
 def test_supplier_note_dated_outside_the_period_is_reported():
