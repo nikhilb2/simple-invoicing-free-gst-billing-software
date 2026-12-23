@@ -122,6 +122,38 @@ def test_invoice_email_shows_the_due_date(client, db_session, monkeypatch, recip
         assert "Due date" not in html_body
 
 
+@pytest.mark.parametrize("share_url", [None, "https://example.com/s/token"])
+@pytest.mark.parametrize("bill_of_supply", [True, False])
+def test_invoice_email_names_the_document_it_carries(
+    client, db_session, monkeypatch, recipients, bill_of_supply, share_url,
+):
+    invoice = db_session.get(Invoice, recipients[0][1])
+    invoice.bill_of_supply = bill_of_supply
+    db_session.commit()
+    send = AsyncMock()
+    monkeypatch.setattr(email_routes, "send_email", send)
+    monkeypatch.setattr(email_routes, "document_share_url", lambda *args, **kwargs: share_url)
+
+    response = _send(client, "invoice", recipients[0])
+
+    assert response.status_code == 200, response.text
+    sent = send.call_args.kwargs
+    html_body = " ".join(sent["html_body"].split())
+    document, noun, date_label = (
+        ("Bill of Supply", "bill", "Bill date") if bill_of_supply else ("Invoice", "invoice", "Invoice date")
+    )
+    assert sent["subject"] == f"{document} INV-0"
+    assert f"<title>{document} INV-0</title>" in html_body
+    assert f"{document} from Email Test Co" in html_body
+    assert f"Please find attached {document.lower()} INV-0 for your reference" in html_body
+    assert date_label in html_body
+    assert f"The {noun} PDF is attached to this email." in html_body
+    assert f"questions about this {noun}, just reply" in html_body
+    if bill_of_supply:
+        for old in ("Invoice INV-0", "Invoice from", "Invoice date", "attached invoice", "this invoice"):
+            assert old not in html_body
+
+
 @pytest.mark.parametrize("kind", ["invoice", "payment-reminder", "due-reminders"])
 @pytest.mark.parametrize(
     ("currency", "expected"),

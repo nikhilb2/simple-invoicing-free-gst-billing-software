@@ -410,7 +410,7 @@ export default function InvoicePreview({ invoice, onClose, onError, onSuccess, o
           type="invoice"
           entityId={invoice.id}
           defaultTo={invoice.ledger?.email || ''}
-          defaultSubject={`Invoice ${invoice.invoice_number || `#${invoice.id}`} from ${invoice.company_name || 'Company'}`}
+          defaultSubject={`${invoice.bill_of_supply ? 'Bill of Supply' : 'Invoice'} ${invoice.invoice_number || `#${invoice.id}`} from ${invoice.company_name || 'Company'}`}
           onClose={() => setShowEmailModal(false)}
           onSuccess={() => {
             setShowEmailModal(false);

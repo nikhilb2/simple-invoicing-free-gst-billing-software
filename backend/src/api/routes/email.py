@@ -217,9 +217,10 @@ async def send_invoice_email(
         # open a URL, and a QR they would have to scan with a second device is
         # friction. It also keeps this path clear of inline-image MIME entirely.
         share_url=share_url,
+        bill_of_supply=bool(invoice.bill_of_supply),
     )
 
-    subject = payload.subject or f"Invoice {inv_number}"
+    subject = payload.subject or f"{'Bill of Supply' if invoice.bill_of_supply else 'Invoice'} {inv_number}"
     filename = f"invoice_{(invoice.invoice_number or str(invoice.id)).replace('/', '_')}.pdf"
     cc_list = [payload.cc] if payload.cc else None
 

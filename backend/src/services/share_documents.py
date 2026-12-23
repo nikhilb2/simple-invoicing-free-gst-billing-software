@@ -911,7 +911,11 @@ def build_share_summary(db: Session, link: ShareLink) -> ShareSummary | None:
         invoice = get_invoice(db, link.company_id, link.resource_id)
         if invoice is None:
             return None
-        label = "Purchase Invoice" if invoice.voucher_type == "purchase" else "Invoice"
+        if invoice.voucher_type == "purchase":
+            label = "Purchase Invoice"
+        else:
+            # Saved on the bill, so a scheme change does not rename an old one.
+            label = "Bill of Supply" if invoice.bill_of_supply else "Invoice"
         number = invoice.invoice_number or f"#{invoice.id}"
         invoice_currency = invoice.company_currency_code or currency
         pay_summary = (

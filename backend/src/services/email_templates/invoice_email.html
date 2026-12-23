@@ -15,36 +15,40 @@
     items_count     (int)         — Number of line items on the invoice
     message         (str|None)    — Optional custom message from the sender
     share_url       (str|None)    — Public share page for this invoice; drives the button
+    bill_of_supply  (bool)        — Issued as a Bill of Supply; names the document that way
 #}
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
 
-{% block title %}Invoice {{ invoice_number }}{% endblock %}
+{% set document = "Bill of Supply" if bill_of_supply else "Invoice" %}
+{% set noun = "bill" if bill_of_supply else "invoice" %}
+
+{% block title %}{{ "Bill of Supply" if bill_of_supply else "Invoice" }} {{ invoice_number }}{% endblock %}
 
 {% block content %}
 {{ ui.letter(buyer_name, message,
-             "Please find attached invoice " ~ invoice_number ~ " for your reference. The summary is below.") }}
+             "Please find attached " ~ document | lower ~ " " ~ invoice_number ~ " for your reference. The summary is below.") }}
 
 {% set items = [
     ("Billed to", buyer_name, None),
-    ("Invoice date", invoice_date, None),
+    ("Bill date" if bill_of_supply else "Invoice date", invoice_date, None),
 ] %}
 {% if due_date %}{% set items = items + [("Due date", due_date, "alert")] %}{% endif %}
 {% if tcs_label and tcs_amount %}{% set items = items + [(tcs_label, tcs_amount, None)] %}{% endif %}
 {% set items = items + [("Items", items_count ~ " item" ~ ("" if items_count == 1 else "s"), None)] %}
 
-{% call ui.recap("Invoice from " ~ (company_name or "us"), "Invoice " ~ invoice_number) %}
+{% call ui.recap(document ~ " from " ~ (company_name or "us"), document ~ " " ~ invoice_number) %}
     {{ ui.amount("Total amount", total_amount) }}
     {{ ui.rows(items) }}
     {% if share_url %}
     {# A link rather than an embedded QR: the reader is already in something that
        opens URLs, so a code they would scan with a second device is friction. #}
     {{ ui.button(share_url, "View & pay online") }}
-    {{ ui.hint("The invoice PDF is attached to this email.") }}
+    {{ ui.hint("The " ~ noun ~ " PDF is attached to this email.") }}
     {% else %}
-    <p style="margin: 2px 0 0 0; font-size: 12.5px; color: #a29d91;">The invoice PDF is attached to this email.</p>
+    <p style="margin: 2px 0 0 0; font-size: 12.5px; color: #a29d91;">The {{ noun }} PDF is attached to this email.</p>
     {% endif %}
 {% endcall %}
 
-{{ ui.closing("If you have any questions about this invoice, just reply to this email.") }}
+{{ ui.closing("If you have any questions about this " ~ noun ~ ", just reply to this email.") }}
 {% endblock %}
