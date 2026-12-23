@@ -332,8 +332,7 @@ def get_dashboard_metrics(
             CreditNoteItem.product_id,
             CreditNote.credit_note_type,
             CreditNoteItem.quantity,
-            CreditNoteItem.taxable_amount,
-            CreditNoteItem.tax_amount,
+            CreditNoteItem.line_total,
         )
         .join(CreditNote, CreditNoteItem.credit_note_id == CreditNote.id)
         .filter(
@@ -344,12 +343,12 @@ def get_dashboard_metrics(
         )
         .all()
     )
-    for product_id, note_type, note_qty, note_taxable, note_tax in credit_note_product_lines:
+    for product_id, note_type, note_qty, note_total in credit_note_product_lines:
         if product_id not in product_totals:
             continue
         name, quantity, revenue = product_totals[product_id]
         returned_qty = Decimal(str(note_qty or 0)) if note_type == "return" else Decimal("0")
-        credited_revenue = Decimal(str(note_taxable or 0)) + Decimal(str(note_tax or 0))
+        credited_revenue = Decimal(str(note_total or 0))
         product_totals[product_id] = (name, quantity - returned_qty, revenue - credited_revenue)
 
     ranked = sorted(product_totals.items(), key=lambda entry: (-entry[1][2], entry[0]))

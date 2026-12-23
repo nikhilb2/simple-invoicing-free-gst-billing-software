@@ -650,6 +650,9 @@ def thermal_credit_note_doc(credit_note, invoices, products, company, ledger, se
     totals = (
         [("Value", float(credit_note.taxable_amount or 0))] if no_tax else _gst_totals(credit_note, interstate)
     )
+    round_off = float(getattr(credit_note, "round_off_amount", 0) or 0)
+    if round_off:
+        totals.append(("Round off", round_off))
     tcs = float(getattr(credit_note, "tcs_amount", 0) or 0)
     if tcs:
         totals.append(("TCS reversed", tcs))

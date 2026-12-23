@@ -189,6 +189,10 @@ def _build_credit_note_html(
             f"{tax_breakup_rows}"
             f"<p>Total tax: {_fmt_currency(total_tax, currency)}</p>"
         )
+    # In the total, but not part of the taxable value or the GST (#1892).
+    round_off = float(getattr(credit_note, "round_off_amount", 0) or 0)
+    if round_off:
+        totals_head_html += f"<p>Round off: {_fmt_currency(round_off, currency)}</p>"
     tcs_reversed = float(getattr(credit_note, "tcs_amount", 0) or 0)
     tcs_reversed_html = (
         f"<p>TCS reversed: {_fmt_currency(tcs_reversed, currency)}</p>\n    " if tcs_reversed != 0 else ""
