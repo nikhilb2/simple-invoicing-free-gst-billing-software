@@ -9,10 +9,11 @@ Simple Invoicing makes GST invoices, quotations and proforma invoices, credit an
 - [Quick start: create your first GST invoice](https://guide.gstbill.in/getting-started/)
 - [Company setup](https://guide.gstbill.in/getting-started/company-setup)
 - [Invoices](https://guide.gstbill.in/sales/invoices)
-- [Send and share an invoice, UPI QR, e-way bill JSON](https://guide.gstbill.in/sales/sending)
+- [Send an invoice by WhatsApp or email, UPI QR, e-way bill JSON](https://guide.gstbill.in/sales/sending)
 - [GSTR-1 JSON file](https://guide.gstbill.in/reports/gstr1)
 - [Credit and debit notes](https://guide.gstbill.in/sales/credit-notes)
 - [Products and stock](https://guide.gstbill.in/catalogue/products)
+- [Serial numbers and IMEIs](https://guide.gstbill.in/catalogue/serials)
 - [Customers and suppliers (ledgers)](https://guide.gstbill.in/ledgers/)
 
 ## Compare and run it yourself

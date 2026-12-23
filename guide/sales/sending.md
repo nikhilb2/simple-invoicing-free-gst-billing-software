@@ -1,9 +1,11 @@
 ---
-title: "Send invoices, UPI QR and e-way bills"
-description: "Share a GST invoice PDF on WhatsApp or by email, add a pay-by-UPI QR code, and build the e-way bill JSON file for the government portal."
+title: "Send an invoice by WhatsApp or email"
+description: "Send a GST invoice on WhatsApp or by email, with a link where your customer can pay by UPI. Also the UPI QR on the PDF and the e-way bill JSON file."
 ---
 
-# Send and share an invoice
+# Send an invoice on WhatsApp or email
+
+To send an invoice, open its preview and click **Share** for a link you can send on WhatsApp, or **Email** to send the PDF. If you add a UPI ID to a bank account, the link also shows your customer how to pay by UPI. It's free on the [hosted app](https://app.gstbill.in/register?utm_source=guide&utm_medium=seo&utm_campaign=sending).
 
 The preview opens after you save an invoice, or from the eye icon in the [Invoice Feed](./invoice-feed). It shows the PDF your customer will receive.
 
