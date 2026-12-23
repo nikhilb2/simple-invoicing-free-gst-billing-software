@@ -446,7 +446,7 @@ class TestCreateCreditNoteValidation:
              pytest.raises(HTTPException) as exc:
             create_credit_note(self._discount_payload("5000"), db, current_user_id=1)
         assert exc.value.status_code == 400
-        assert "would exceed its line total of 118.00" in exc.value.detail
+        assert "is left to credit on this line (118.00 billed" in exc.value.detail
 
     def test_discount_credit_note_stacked_past_line_total_raises_400(self):
         from fastapi import HTTPException
@@ -459,7 +459,7 @@ class TestCreateCreditNoteValidation:
              pytest.raises(HTTPException) as exc:
             create_credit_note(self._discount_payload("19"), db, current_user_id=1)
         assert exc.value.status_code == 400
-        assert "would exceed its line total of 118.00" in exc.value.detail
+        assert "is left to credit on this line (118.00 billed" in exc.value.detail
 
     def test_discount_after_partial_return_is_capped_at_what_is_left(self):
         from fastapi import HTTPException
@@ -472,7 +472,7 @@ class TestCreateCreditNoteValidation:
              pytest.raises(HTTPException) as exc:
             create_credit_note(self._discount_payload("60"), db, current_user_id=1)
         assert exc.value.status_code == 400
-        assert "would exceed its line total of 118.00" in exc.value.detail
+        assert "is left to credit on this line (118.00 billed" in exc.value.detail
 
     def test_discount_equal_to_remaining_amount_is_accepted(self):
         # ₹59 already credited; the remaining ₹59 of the ₹118 line is allowed.

@@ -764,11 +764,14 @@ def create_credit_note(
         credited = _credited_on_line(db, item_id, company_id)
         limit = _billed_line(invoice_item_map[item_id], billed).line_total
         if credited + credit > limit + tolerance:
+            # Name the product and the amount left, so the shop doesn't have to work it out.
+            product_name = db.query(Product.name).filter(Product.id == invoice_item_map[item_id].product_id).scalar()
+            remaining = max(limit - credited, Decimal("0"))
             raise HTTPException(
                 status_code=400,
                 detail=(
-                    f"Credit for item {item_id} would exceed its line total of {limit:.2f}: "
-                    f"{credited:.2f} is already credited and this note adds {credit:.2f}."
+                    f"{product_name or f'Item {item_id}'}: only {remaining:.2f} is left to credit on this line "
+                    f"({limit:.2f} billed, {credited:.2f} already credited). This note adds {credit:.2f}."
                 ),
             )
 
