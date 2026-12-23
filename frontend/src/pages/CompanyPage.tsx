@@ -35,7 +35,7 @@ import { useLoadTimeout } from '../hooks/useLoadTimeout';
 import CompanyProfileLoading from '../components/CompanyProfileLoading';
 import GstRegistrationCard from '../components/GstRegistrationCard';
 import { shouldScrollToRegistration } from '../features/composition/registration';
-import { companySetupQuery } from '../lib/companySetupQuery';
+import { companyPageProfileQuery } from '../lib/companySetupQuery';
 import { useAuth } from '../context/AuthContext';
 
 // ---------------------------------------------------------------------------
@@ -815,8 +815,6 @@ export default function CompanyPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [searchParams] = useSearchParams();
-  // The GST registration card reads the shared profile query, which its own save invalidates.
-  const sharedProfile = useQuery(companySetupQuery);
   const auth = useAuth();
   const canEditRegistration = auth.isAdmin || (auth.companyRole ?? auth.userRole) === 'manager';
   const seriesSectionRef = useRef<HTMLElement>(null);
@@ -854,6 +852,9 @@ export default function CompanyPage() {
     enable_tcs: false,
   });
   const [companyId, setCompanyId] = useState<number>(0);
+  // The GST registration card reads the shared profile query, which its own save
+  // invalidates. Only with a company: see companyPageProfileQuery.
+  const sharedProfile = useQuery(companyPageProfileQuery(companyId));
   const [savedGstin, setSavedGstin] = useState('');
   const [savedCurrency, setSavedCurrency] = useState('');
   // Set once we know the company has invoices and the user is changing currency;
