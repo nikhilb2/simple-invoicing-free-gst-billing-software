@@ -265,6 +265,14 @@ def active_notes_for_invoices(
     return notes
 
 
+def _product_name(db: Session, item: InvoiceItem, company_id: int | None) -> str | None:
+    """The name of the product on a bill line, looked up within the company."""
+    query = db.query(Product.name).filter(Product.id == item.product_id)
+    if company_id is not None:
+        query = query.filter(company_scope(Product.company_id, company_id))
+    return query.scalar()
+
+
 def _left_to_return_refusal(
     db: Session, item: InvoiceItem, invoice: Invoice, returned: Decimal, company_id: int | None
 ) -> HTTPException:
@@ -272,10 +280,7 @@ def _left_to_return_refusal(
 
     It names the item and the bill, never a database id, so the owner can find both.
     """
-    name_query = db.query(Product.name).filter(Product.id == item.product_id)
-    if company_id is not None:
-        name_query = name_query.filter(company_scope(Product.company_id, company_id))
-    name = name_query.scalar() or "of this item"
+    name = _product_name(db, item, company_id) or "of this item"
     sold = Decimal(str(item.quantity))
     left = max(sold - returned, Decimal("0"))
     bill = invoice.invoice_number or f"#{invoice.id}"
@@ -765,15 +770,17 @@ def create_credit_note(
         limit = _billed_line(invoice_item_map[item_id], billed).line_total
         if credited + credit > limit + tolerance:
             # Name the product and the amount left, so the shop doesn't have to work it out.
-            product_name = db.query(Product.name).filter(Product.id == invoice_item_map[item_id].product_id).scalar()
+            name = _product_name(db, invoice_item_map[item_id], company_id) or "This item"
             remaining = max(limit - credited, Decimal("0"))
-            raise HTTPException(
-                status_code=400,
-                detail=(
-                    f"{product_name or f'Item {item_id}'}: only {remaining:.2f} is left to credit on this line "
-                    f"({limit:.2f} billed, {credited:.2f} already credited). This note adds {credit:.2f}."
-                ),
-            )
+            amounts = f"({limit:.2f} billed, {credited:.2f} already credited)."
+            if remaining == 0:
+                detail = f"{name} is already fully credited {amounts}"
+            else:
+                detail = (
+                    f"{name}: only {remaining:.2f} is left to credit on this line {amounts} "
+                    f"This note adds {credit:.2f}."
+                )
+            raise HTTPException(status_code=400, detail=detail)
 
     # ── 7. Persist CreditNote ────────────────────────────────────────────────
     cn = CreditNote(

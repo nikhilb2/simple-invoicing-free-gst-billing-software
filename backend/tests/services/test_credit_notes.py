@@ -474,6 +474,39 @@ class TestCreateCreditNoteValidation:
         assert exc.value.status_code == 400
         assert "is left to credit on this line (118.00 billed" in exc.value.detail
 
+    def test_over_credit_message_names_the_product_and_what_is_left(self):
+        from fastapi import HTTPException
+
+        # The shop sees the product, never the internal line id (#1897).
+        db = self._discount_setup(line_total="840", already_credited="700")
+        db.query.return_value.filter.return_value.scalar.return_value = "Toor Dal 1kg"
+        with patch("src.services.credit_note.get_active_fy", return_value=SimpleNamespace(id=1)), \
+             patch("src.services.credit_note.get_fy_for_date", return_value=None), \
+             patch("src.services.credit_note.generate_next_number", return_value="CN-001"), \
+             pytest.raises(HTTPException) as exc:
+            create_credit_note(self._discount_payload("200"), db, current_user_id=1)
+        assert exc.value.status_code == 400
+        assert exc.value.detail == (
+            "Toor Dal 1kg: only 140.00 is left to credit on this line "
+            "(840.00 billed, 700.00 already credited). This note adds 200.00."
+        )
+
+    def test_over_credit_message_on_a_fully_credited_line(self):
+        from fastapi import HTTPException
+
+        # Nothing is left on the line, so the message says so (#1897).
+        db = self._discount_setup(line_total="840", already_credited="840")
+        db.query.return_value.filter.return_value.scalar.return_value = "Toor Dal 1kg"
+        with patch("src.services.credit_note.get_active_fy", return_value=SimpleNamespace(id=1)), \
+             patch("src.services.credit_note.get_fy_for_date", return_value=None), \
+             patch("src.services.credit_note.generate_next_number", return_value="CN-001"), \
+             pytest.raises(HTTPException) as exc:
+            create_credit_note(self._discount_payload("1"), db, current_user_id=1)
+        assert exc.value.status_code == 400
+        assert exc.value.detail == (
+            "Toor Dal 1kg is already fully credited (840.00 billed, 840.00 already credited)."
+        )
+
     def test_discount_equal_to_remaining_amount_is_accepted(self):
         # ₹59 already credited; the remaining ₹59 of the ₹118 line is allowed.
         db = self._discount_setup(line_total="118", already_credited="59")
