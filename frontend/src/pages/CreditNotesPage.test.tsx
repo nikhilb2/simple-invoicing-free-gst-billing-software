@@ -18,6 +18,10 @@ vi.mock('../store/useAuthStore', () => ({
   ),
 }));
 
+function readSource(url: URL) {
+  return readFileSync(url, 'utf8').replace(/\r\n/g, '\n');
+}
+
 function renderPage(entry = '/credit-notes') {
   return renderToStaticMarkup(
     <QueryClientProvider client={new QueryClient()}>
@@ -97,8 +101,8 @@ describe('CreditNotesPage', () => {
 });
 
 describe('credit-note create guidance (issue 1582)', () => {
-  const source = readFileSync(new URL('./CreditNotesPage.tsx', import.meta.url), 'utf8');
-  const blockerSource = readFileSync(new URL('../utils/creditNoteCreateBlocker.ts', import.meta.url), 'utf8');
+  const source = readSource(new URL('./CreditNotesPage.tsx', import.meta.url));
+  const blockerSource = readSource(new URL('../utils/creditNoteCreateBlocker.ts', import.meta.url));
 
   it('keeps the incomplete create button reachable and connects it to the status hint', () => {
     expect(source).toContain('disabled={submitting}');
@@ -135,7 +139,7 @@ describe('credit-note create guidance (issue 1582)', () => {
 });
 
 describe('credit note form opens with nobody picked (issue 1744)', () => {
-  const source = readFileSync(new URL('./CreditNotesPage.tsx', import.meta.url), 'utf8');
+  const source = readSource(new URL('./CreditNotesPage.tsx', import.meta.url));
 
   it('does not default to the first ledger after loading', () => {
     expect(source).not.toContain('firstLedger');
@@ -216,7 +220,7 @@ describe('CreditNotesList', () => {
 });
 
 describe('the line rows validate inline (issue 1089)', () => {
-  const source = readFileSync(new URL('./CreditNotesPage.tsx', import.meta.url), 'utf8');
+  const source = readSource(new URL('./CreditNotesPage.tsx', import.meta.url));
 
   it('never shows the browser validation bubble', () => {
     expect(source).toContain('<form className="stack" onSubmit={handleSubmit} noValidate>');
@@ -348,7 +352,7 @@ describe('reloading a credit note opened from a bill keeps invoice= (issue 1614)
 });
 
 describe('credit-note bill picker past 500 bills (issue 1641)', () => {
-  const source = readFileSync(new URL('./CreditNotesPage.tsx', import.meta.url), 'utf8');
+  const source = readSource(new URL('./CreditNotesPage.tsx', import.meta.url));
 
   it('pages through every bill instead of asking for one page of 500', () => {
     expect(source).toMatch(/fetchAllPages<Invoice>\(async \(page, pageSize\)/);
@@ -373,7 +377,7 @@ describe('credit-note original bill numbers (issue 1724)', () => {
 });
 
 describe('a goods return knows what already came back (issue 1600)', () => {
-  const source = readFileSync(new URL('./CreditNotesPage.tsx', import.meta.url), 'utf8');
+  const source = readSource(new URL('./CreditNotesPage.tsx', import.meta.url));
 
   it('greys a fully returned bill, disables its tick and swaps the badge, for a goods return only', () => {
     expect(source).toContain("creditNoteType === 'return' ? filteredInvoices.filter(isFullyReturned)");
@@ -409,8 +413,8 @@ describe('a goods return knows what already came back (issue 1600)', () => {
 });
 
 describe('a kept unfinished credit note (issue 870, step 5)', () => {
-  const page = readFileSync(new URL('./CreditNotesPage.tsx', import.meta.url), 'utf8');
-  const hook = readFileSync(new URL('./credit-notes/useCreditNoteDraft.ts', import.meta.url), 'utf8');
+  const page = readSource(new URL('./CreditNotesPage.tsx', import.meta.url));
+  const hook = readSource(new URL('./credit-notes/useCreditNoteDraft.ts', import.meta.url));
 
   it('puts the notice first in the form, above "This note is for", with Start fresh wired in', () => {
     const notice = page.indexOf('<KeptDraftNotice');
@@ -460,7 +464,7 @@ describe('a kept unfinished credit note (issue 870, step 5)', () => {
 });
 
 describe('a bill edited while its credit note is being filled in (issue 1818)', () => {
-  const page = readFileSync(new URL('./CreditNotesPage.tsx', import.meta.url), 'utf8');
+  const page = readSource(new URL('./CreditNotesPage.tsx', import.meta.url));
 
   it('reads the bills only through the take-off, so every read of the list compares the ticked bills', () => {
     expect(page.match(/setAllInvoices\(/g)).toHaveLength(1);
@@ -513,7 +517,7 @@ describe('a bill edited while its credit note is being filled in (issue 1818)', 
 });
 
 describe('the late note box follows the server (issue 1811 follow-up)', () => {
-  const page = readFileSync(new URL('./CreditNotesPage.tsx', import.meta.url), 'utf8');
+  const page = readSource(new URL('./CreditNotesPage.tsx', import.meta.url));
 
   it('counts a ticked invoice only when the note has a line for it (quantity or amount above 0)', () => {
     expect(page).toContain('invoicesBeingCredited(filteredInvoices.filter((invoice) => selectedInvoiceMap.has(invoice.id)), payloadItems)');
@@ -522,7 +526,7 @@ describe('the late note box follows the server (issue 1811 follow-up)', () => {
 });
 
 describe('supplier credit note bill picker shows the supplier bill number (issue 1830)', () => {
-  const source = readFileSync(new URL('./CreditNotesPage.tsx', import.meta.url), 'utf8');
+  const source = readSource(new URL('./CreditNotesPage.tsx', import.meta.url));
 
   it('shows the supplier invoice number under ours, only when the bill has one', () => {
     expect(source).toContain('{invoice.supplier_invoice_number ? (');
@@ -532,7 +536,7 @@ describe('supplier credit note bill picker shows the supplier bill number (issue
 });
 
 describe("a wrong number or date on a supplier's note (issue 1831)", () => {
-  const page = readFileSync(new URL('./CreditNotesPage.tsx', import.meta.url), 'utf8');
+  const page = readSource(new URL('./CreditNotesPage.tsx', import.meta.url));
   const submit = page.slice(page.indexOf('async function handleSubmit('), page.indexOf('const payload: CreditNoteCreate'));
 
   it('is checked on Save for a supplier only, before the lines and before anything is sent', () => {

@@ -487,7 +487,7 @@ describe('phone row, from issue 1278, is unchanged', () => {
 });
 
 describe('styles', () => {
-  const css = readFileSync(new URL('../../styles.css', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../../styles.css', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const desktop = css.slice(
     css.indexOf('@media (min-width: 721px) {\n  /* 10px sides'),
   );

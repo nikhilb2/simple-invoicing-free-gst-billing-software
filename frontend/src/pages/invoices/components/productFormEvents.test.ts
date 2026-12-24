@@ -109,7 +109,7 @@ describe('quick-add item form events (issue 1853)', () => {
 });
 
 /* No DOM in these tests, so the modal's wiring is read from its source. */
-const modalSource = readFileSync(fileURLToPath(new URL('./ProductQuickCreateModal.tsx', import.meta.url)), 'utf8');
+const modalSource = readFileSync(fileURLToPath(new URL('./ProductQuickCreateModal.tsx', import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
 
 describe('ProductQuickCreateModal sends the events (issue 1853)', () => {
   it('counts the open and forgets it on any close', () => {

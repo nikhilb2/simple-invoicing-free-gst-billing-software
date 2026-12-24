@@ -23,6 +23,10 @@ import {
   type NewInvoiceDraft,
 } from './newInvoiceDraft';
 
+function readInvoiceViewSource() {
+  return fs.readFileSync(path.resolve(__dirname, '../pages/invoices/InvoicesPageView.tsx'), 'utf8').replace(/\r\n/g, '\n');
+}
+
 const today = '2026-12-12';
 const form = (over: Partial<Parameters<typeof newInvoiceDraftFrom>[0]> = {}) => newInvoiceDraftFrom({
   ledgerId: '', items: [createItem(1)], referenceNotes: '', invoiceDate: today, today, ...over,
@@ -163,7 +167,7 @@ describe('keptNoticeStays (#870, Naina\'s must)', () => {
 });
 
 describe('kept-bill notice wiring in the composer', () => {
-  const view = fs.readFileSync(path.resolve(__dirname, '../pages/invoices/InvoicesPageView.tsx'), 'utf8');
+  const view = readInvoiceViewSource();
 
   it('hides the notice through keptNoticeStays with draftEligible', () => {
     expect(view).toContain('!keptNoticeStays(keptNotice.snapshot, currentDraftSnapshot, draftEligible)');
@@ -251,7 +255,7 @@ describe('a purchase bill keeps its own draft (#870, step 2)', () => {
 });
 
 describe('purchase draft wiring in the composer (#870, step 2)', () => {
-  const view = fs.readFileSync(path.resolve(__dirname, '../pages/invoices/InvoicesPageView.tsx'), 'utf8');
+  const view = readInvoiceViewSource();
   const block = (name: string) => {
     const start = view.indexOf(`function ${name}(`);
     expect(start, name).toBeGreaterThan(0);
@@ -377,7 +381,7 @@ describe('a quotation and a proforma invoice keep their own drafts (#870, step 3
 });
 
 describe('quotation and proforma draft wiring in the composer (#870, step 3)', () => {
-  const view = fs.readFileSync(path.resolve(__dirname, '../pages/invoices/InvoicesPageView.tsx'), 'utf8');
+  const view = readInvoiceViewSource();
   const block = (name: string) => {
     const start = view.indexOf(`function ${name}(`);
     expect(start, name).toBeGreaterThan(0);
@@ -427,7 +431,7 @@ describe('quotation and proforma draft wiring in the composer (#870, step 3)', (
 });
 
 describe('the kept-draft notice shows every time a draft fills the form (#870, step 4)', () => {
-  const view = fs.readFileSync(path.resolve(__dirname, '../pages/invoices/InvoicesPageView.tsx'), 'utf8');
+  const view = readInvoiceViewSource();
   const restore = view.slice(view.indexOf('async function restoreKeptDraft('), view.indexOf('function switchKeptDraft('));
 
   it('no longer remembers which drafts have shown it in this page load', () => {
@@ -448,7 +452,7 @@ describe('the kept-draft notice shows every time a draft fills the form (#870, s
 });
 
 describe('an offer and a bill are two composers (#1763)', () => {
-  const view = fs.readFileSync(path.resolve(__dirname, '../pages/invoices/InvoicesPageView.tsx'), 'utf8');
+  const view = readInvoiceViewSource();
   const block = (name: string) => {
     const start = view.indexOf(`function ${name}(`);
     expect(start, name).toBeGreaterThan(0);
@@ -544,7 +548,7 @@ describe('what the line under Bill type may claim (#1810)', () => {
 });
 
 describe('the line under Bill type in the composer (#1810)', () => {
-  const view = fs.readFileSync(path.resolve(__dirname, '../pages/invoices/InvoicesPageView.tsx'), 'utf8');
+  const view = readInvoiceViewSource();
   const block = (name: string) => {
     const start = view.indexOf(`function ${name}(`);
     expect(start, name).toBeGreaterThan(0);

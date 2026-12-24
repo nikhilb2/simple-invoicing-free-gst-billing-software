@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 /* #1800. The tests run without a DOM, so the wiring is read from the source. */
-const page = readFileSync(fileURLToPath(new URL('./InvoicesPageView.tsx', import.meta.url)), 'utf8');
+const page = readFileSync(fileURLToPath(new URL('./InvoicesPageView.tsx', import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
 const count = (text: string) => page.split(text).length - 1;
 
 describe('the composer order (#1800)', () => {

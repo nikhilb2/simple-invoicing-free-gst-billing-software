@@ -2,10 +2,13 @@ import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createElement } from 'react';
 import { describe, expect, test, vi } from 'vitest';
+import { CoachCard, PausedStripView } from '../../components/FirstInvoiceTourCoach';
 import { ACTIVE_ATTRIBUTE, createActiveMarker, isWithinBand, stillTyping, visibleBand } from './activeTarget';
 
 // The card's module reaches the auth store, which reads localStorage when it loads.
-vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
+vi.hoisted(() => {
+  vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
+});
 
 const fakeElement = () => {
   const attributes = new Map<string, string>();
@@ -45,8 +48,7 @@ describe('data-tour-active', () => {
 describe('walkthrough card buttons', () => {
   const css = readFileSync(new URL('../../styles.css', import.meta.url), 'utf8');
 
-  test('Exit walkthrough, Finish your first bill and Finish use the 44px button class', async () => {
-    const { CoachCard, PausedStripView } = await import('../../components/FirstInvoiceTourCoach');
+  test('Exit walkthrough, Finish your first bill and Finish use the 44px button class', () => {
     const html =
       renderToStaticMarkup(createElement(CoachCard, { step: 1, title: 't', body: 'b', onExit: () => {}, onFinish: () => {} })) +
       renderToStaticMarkup(createElement(PausedStripView, { step: 1, onBack: () => {}, onExit: () => {} }));
