@@ -8,5 +8,5 @@
 
 ## Verification
 
-- `npm test -- --run` passed the frontend suite.
+- `npm test -- --run` finished with 4,156 passed and 1 skipped.
 - `npm run build` passed.

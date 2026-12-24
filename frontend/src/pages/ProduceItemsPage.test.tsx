@@ -5,15 +5,17 @@ import type { BOMComponent, Product } from '../types/api';
 import ProduceItemsPage from './ProduceItemsPage';
 
 const mocks = vi.hoisted(() => ({
+  useEffect: vi.fn(),
   useState: vi.fn(),
   useRef: vi.fn(),
   fetchBOM: vi.fn(),
+  fetchProductionHistory: vi.fn(async () => ({ items: [], total: 0, total_pages: 1 })),
   produceBatch: vi.fn(),
 }));
 
 vi.mock('../services/bomApi', () => ({
   fetchBOM: mocks.fetchBOM,
-  fetchProductionHistory: vi.fn(async () => ({ items: [], total: 0, total_pages: 1 })),
+  fetchProductionHistory: mocks.fetchProductionHistory,
   produceBatch: mocks.produceBatch,
 }));
 
@@ -21,7 +23,7 @@ vi.mock('react', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react')>();
   return {
     ...actual,
-    useEffect: vi.fn(),
+    useEffect: mocks.useEffect,
     useRef: mocks.useRef,
     useState: (initial: unknown) => mocks.useState(initial) ?? actual.useState(initial as never),
   };
@@ -89,6 +91,8 @@ function setupProducePage(options: {
   const focus = vi.fn();
   const callOrder: string[] = [];
 
+  mocks.useEffect.mockReset();
+  mocks.fetchProductionHistory.mockReset();
   mocks.produceBatch.mockReset().mockImplementation(async () => {
     callOrder.push('produceBatch');
     if (options.produceShouldFail) throw new Error('Stock mismatch');
