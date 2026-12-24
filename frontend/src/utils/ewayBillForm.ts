@@ -132,3 +132,13 @@ export function isCatalogueProblem(field: string): boolean {
 export function isItemTextProblem(field: string): boolean {
   return /^item_\d+_(name|description|line_description)$/.test(field);
 }
+
+/**
+ * A bill or challan with only services (SAC codes): it never needs an E-Way Bill, so there is nothing to fix.
+ * The message is checked as well as the field, because the "too many items" error uses the same field.
+ */
+export function isServicesOnly(errors: { field: string; message: string }[]): boolean {
+  return errors.some(
+    (e) => (e.field === 'invoice_items' || e.field === 'challan_items') && e.message.includes('only has services'),
+  );
+}

@@ -961,6 +961,8 @@ def test_only_services_is_refused(db_session, invoice, product_with_hsn):
     db_session.flush()
     errors = validate_invoice(invoice, [item], {product_with_hsn.id: product_with_hsn})
     assert [e.field for e in errors] == ["invoice_items"]
+    # The E-Way Bill window looks for these words (isServicesOnly in ewayBillForm.ts).
+    assert "only has services" in errors[0].message
 
 
 def test_mixed_goods_and_missing_hsn_reports_only_the_missing_code(

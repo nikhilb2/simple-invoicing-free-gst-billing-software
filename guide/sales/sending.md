@@ -100,6 +100,6 @@ When a bill or challan is at or below your configured limit, the window opens wi
 
 A delivery challan for **Job work** that goes to a job worker in another state needs an e-way bill at any value, so the app never says it probably isn't needed. It also stays quiet when it cannot tell the state, for example when the challan ships to a different address. A job work challan that stays in your own state still gets the box.
 
-An e-way bill needs at least one item of goods, so a services-only invoice is refused.
+E-way bills are only for moving goods. When a bill or challan has only services (SAC codes), the window says it doesn't need one and shows only a **Close** button.
 
 Tick **Save as default transporter** to save a transporter you use often.
