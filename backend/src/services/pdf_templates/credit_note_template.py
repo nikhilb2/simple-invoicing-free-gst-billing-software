@@ -189,14 +189,13 @@ def _build_credit_note_html(
             f"{tax_breakup_rows}"
             f"<p>Total tax: {_fmt_currency(total_tax, currency)}</p>"
         )
-    # In the total, but not part of the taxable value or the GST (#1892).
-    round_off = float(getattr(credit_note, "round_off_amount", 0) or 0)
-    if round_off:
-        totals_head_html += f"<p>Round off: {_fmt_currency(round_off, currency)}</p>"
     tcs_reversed = float(getattr(credit_note, "tcs_amount", 0) or 0)
     tcs_reversed_html = (
         f"<p>TCS reversed: {_fmt_currency(tcs_reversed, currency)}</p>\n    " if tcs_reversed != 0 else ""
     )
+    # In the total, but not part of the taxable value or the GST (#1892). Last, as on the bill.
+    round_off = float(getattr(credit_note, "round_off_amount", 0) or 0)
+    round_off_html = f"<p>Round off: {_fmt_currency(round_off, currency)}</p>\n    " if round_off else ""
 
     company_header_html = ""
     if logo_data and logo_mime_type:
@@ -478,7 +477,7 @@ def _build_credit_note_html(
 
   <section class="sheet__totals">
     {totals_head_html}
-    {tcs_reversed_html}<p class="eyebrow" style="margin-top: 10px;">Total {"debit" if inward else "credit"}</p>
+    {tcs_reversed_html}{round_off_html}<p class="eyebrow" style="margin-top: 10px;">Total {"debit" if inward else "credit"}</p>
     <p class="sheet__total-value">{_fmt_currency(float(credit_note.total_amount or 0), currency)}</p>
     <p class="sheet__amount-words">{_amount_in_words_indian(float(credit_note.total_amount or 0), currency)}</p>
     <p class="muted-text">Authorized by {_e(seller_name) or 'Billing company'}</p>

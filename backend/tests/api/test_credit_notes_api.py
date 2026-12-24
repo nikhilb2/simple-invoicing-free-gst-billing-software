@@ -811,6 +811,31 @@ def test_round_off_stays_out_of_a_returns_taxable_value(
     assert _closing_balance(client, invoice) == 0
 
 
+def test_return_after_a_discount_note_credits_what_is_left_with_its_round_off(client, gst_seller):
+    """#1892: a return on a line a discount note has partly used is scaled down, round-off included."""
+    invoice = _multi_line_sale(
+        client,
+        [{"product_id": _decimal_product(client), "quantity": 1, "unit_price": 117.77, "gst_rate": 18}],
+        apply_round_off=True,
+    )
+    assert (invoice["total_amount"], invoice["round_off_amount"]) == (139, 0.03)
+    response = _note(client, invoice, note_type="discount", discount_amount_inclusive="39")
+    assert response.status_code == 201, response.text
+
+    response = _note(client, invoice, items=[
+        {"invoice_id": invoice["id"], "invoice_item_id": invoice["items"][0]["id"], "quantity": 1},
+    ])
+    assert response.status_code == 201, response.text
+    note = response.json()
+    assert note["total_amount"] == 100
+    [item] = note["items"]
+    # 0.03 x 100 / 139 is the round-off's share; the rest is split at 18%, in equal halves.
+    assert (item["taxable_amount"], item["tax_amount"]) == (84.72, 15.26)
+    assert item["line_total"] - item["taxable_amount"] - item["tax_amount"] == pytest.approx(0.02)
+    assert _credit_status(client, invoice) == "fully_credited"
+    assert _closing_balance(client, invoice) == 0
+
+
 def test_returns_in_parts_of_a_discounted_rounded_invoice_close_the_account(client, gst_seller):
     """The same invoice returned a few units at a time adds back to exactly its total."""
     invoice = _multi_line_sale(

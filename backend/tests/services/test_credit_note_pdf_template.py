@@ -85,6 +85,16 @@ def test_intrastate_note_splits_cgst_and_sgst():
     assert "IGST" not in html
 
 
+def test_the_round_off_comes_after_the_tcs_as_on_the_bill():
+    note, invoices, products, ledger = make_note()
+    note.tcs_amount = Decimal("2.36")
+    note.total_amount = Decimal("237.96")
+    html = _build_credit_note_html(note, invoices, products, None, ledger)
+    assert html.index("TCS reversed: ") < html.index("Round off: ")
+    labels = [label for label, _ in thermal_credit_note_doc(note, invoices, products, None, ledger).totals]
+    assert labels.index("TCS reversed") < labels.index("Round off")
+
+
 def test_the_round_off_a_note_credits_has_its_own_line():
     """#1892: the total holds it, the taxable value and the GST do not."""
     note, invoices, products, ledger = make_note()

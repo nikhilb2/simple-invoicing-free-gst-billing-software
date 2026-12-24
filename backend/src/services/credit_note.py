@@ -727,6 +727,9 @@ def create_credit_note(
                 taxable = _money(taxable * (remaining - round_off) / supply) if supply else Decimal("0")
                 tax = remaining - round_off - taxable
                 half = _money(tax / Decimal("2"))
+                if not interstate:
+                    # Equal halves can round up a paisa past what is left.
+                    taxable = remaining - round_off - 2 * half
             unit_price = _money(taxable / quantity)
             line_total = _money(taxable + tax + round_off)
 
