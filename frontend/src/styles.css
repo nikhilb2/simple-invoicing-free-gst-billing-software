@@ -13836,7 +13836,8 @@ a.ledger-chip:focus-visible {
 }
 
 @media (max-width: 720px) {
-  .quotations-table {
+  .quotations-table,
+  .delivery-challans-table-wrap {
     display: none;
   }
 
