@@ -230,7 +230,9 @@ def challan_sub_supply(challan) -> tuple[str, str]:
 def _challan_sub_supply_label(challan) -> str:
     code, desc = challan_sub_supply(challan)
     label = CHALLAN_SUB_SUPPLY_CODES.get(code, "Others")
-    return f"{label} ({desc})" if desc else label
+    if desc and desc.casefold() != label.casefold():
+        return f"{label} ({desc})"
+    return label
 
 
 def _item_hsn(item: InvoiceItem, product: Product | None) -> str:
