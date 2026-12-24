@@ -51,7 +51,7 @@ export default function BOMConfigModal({ productId, productName, onClose }: BOMC
       // Exclude the product itself from component options
       setAllProducts(productsRes.data.items.filter((p) => p.id !== productId));
     } catch (err) {
-      setError(getApiErrorMessage(err, 'Unable to load BOM data'));
+      setError(getApiErrorMessage(err, "Couldn't load parts. Try again."));
     } finally {
       setLoading(false);
     }
@@ -85,10 +85,10 @@ export default function BOMConfigModal({ productId, productName, onClose }: BOMC
       await createBOMEntry({ product_id: productId, component_product_id: componentId, quantity_required: qty });
       setAddComponentId('');
       setAddQty('1');
-      setSuccess('Component added.');
+      setSuccess('Part added.');
       await loadData();
     } catch (err) {
-      setError(getApiErrorMessage(err, 'Unable to add component'));
+      setError(getApiErrorMessage(err, "Couldn't add this part. Try again."));
     } finally {
       setAdding(false);
     }
@@ -121,10 +121,10 @@ export default function BOMConfigModal({ productId, productName, onClose }: BOMC
       setDeletingId(bomId);
       setError('');
       await deleteBOMEntry(bomId);
-      setSuccess('Component removed.');
+      setSuccess('Part removed.');
       await loadData();
     } catch (err) {
-      setError(getApiErrorMessage(err, 'Unable to remove component'));
+      setError(getApiErrorMessage(err, "Couldn't remove this part. Try again."));
     } finally {
       setDeletingId(null);
     }
@@ -140,25 +140,25 @@ export default function BOMConfigModal({ productId, productName, onClose }: BOMC
       <div className="modal-panel" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '640px', width: '100%' }}>
         <div className="panel__header">
           <div>
-            <p className="eyebrow">Bill of Materials</p>
+            <p className="eyebrow">Parts</p>
             <h2 id="bom-modal-title" className="nav-panel__title">{productName}</h2>
           </div>
-          <ModalCloseButton onClick={onClose} label="Close bill of materials" />
+          <ModalCloseButton onClick={onClose} label="Close parts" />
         </div>
 
         {error ? <p className="error-message" role="alert">{error}</p> : null}
         {success ? <p className="success-message" role="status">{success}</p> : null}
 
         {loading ? (
-          <p style={{ padding: '16px 0', color: 'var(--color-text-muted)' }}>Loading components…</p>
+          <p style={{ padding: '16px 0', color: 'var(--color-text-muted)' }}>Loading parts…</p>
         ) : (
           <div className="stack">
-            {/* Add component form */}
+            {/* Add part form */}
             <form onSubmit={handleAdd} className="stack" style={{ gap: '8px' }}>
-              <p style={{ fontWeight: 600, fontSize: '0.875rem' }}>Add component</p>
+              <p style={{ fontWeight: 600, fontSize: '0.875rem' }}>Add a part</p>
               <div className="field-grid">
                 <div className="field field--full">
-                  <label htmlFor="bom-component-select">Component product</label>
+                  <label htmlFor="bom-component-select">Part</label>
                   <ProductCombobox
                     id="bom-component-select"
                     products={allProducts}
@@ -169,7 +169,7 @@ export default function BOMConfigModal({ productId, productName, onClose }: BOMC
                   />
                 </div>
                 <div className="field">
-                  <label htmlFor="bom-component-qty">Quantity required</label>
+                  <label htmlFor="bom-component-qty">Qty for one</label>
                   <input
                     id="bom-component-qty"
                     className="input"
@@ -186,18 +186,18 @@ export default function BOMConfigModal({ productId, productName, onClose }: BOMC
                 <button
                   className="button button--primary"
                   disabled={adding || !addComponentId}
-                  title="Add component to BOM"
-                  aria-label="Add component to BOM"
+                  title="Add part"
+                  aria-label="Add part"
                 >
-                  {adding ? 'Adding…' : 'Add component'}
+                  {adding ? 'Adding…' : 'Add part'}
                 </button>
               </div>
             </form>
 
-            {/* Components list */}
+            {/* Parts list */}
             {components.length === 0 ? (
               <p style={{ color: 'var(--color-text-muted)', fontSize: '0.875rem' }}>
-                No components defined yet. Add components above.
+                No parts yet. Pick the first part above.
               </p>
             ) : (
               <div className="table-list">
@@ -238,8 +238,8 @@ export default function BOMConfigModal({ productId, productName, onClose }: BOMC
                           className="button button--danger button--icon"
                           disabled={deletingId === c.id}
                           onClick={() => void handleDelete(c.id)}
-                          title={`Remove ${c.component_name}`}
-                          aria-label={`Remove ${c.component_name} from BOM`}
+                          title={`Remove ${c.component_name} from parts`}
+                          aria-label={`Remove ${c.component_name} from parts`}
                         >
                           <Trash2 size={14} />
                         </button>
@@ -252,7 +252,7 @@ export default function BOMConfigModal({ productId, productName, onClose }: BOMC
 
             {components.length > 0 ? (
               <p style={{ fontSize: '0.85rem', color: 'var(--color-text-muted)', textAlign: 'right' }}>
-                Estimated material cost per unit: <strong>{totalCost.toFixed(2)}</strong>
+                Parts cost for one: <strong>{totalCost.toFixed(2)}</strong>
               </p>
             ) : null}
           </div>
