@@ -152,6 +152,13 @@ def test_precheck_label_names_the_others_description():
     assert result.sub_supply_label == "Others (Supply on approval)"
 
 
+def test_precheck_label_does_not_repeat_others():
+    challan = make_challan(purpose="other")
+    result = pre_check(challan, COMPANY, None, challan.items, {5: PRODUCT})
+    assert result.form_data.sub_supply_type == "8"
+    assert result.sub_supply_label == "Others"
+
+
 def test_precheck_threshold_note_says_challan():
     challan = make_challan(purpose="other", taxable_amount=100, total_amount=118)
     result = pre_check(challan, COMPANY, None, challan.items, {5: PRODUCT})
