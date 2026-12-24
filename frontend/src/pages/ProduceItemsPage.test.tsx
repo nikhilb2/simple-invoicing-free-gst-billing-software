@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   useState: vi.fn(),
   useRef: vi.fn(),
   fetchBOM: vi.fn(),
-  fetchProductionHistory: vi.fn(async () => ({ items: [], total: 0, total_pages: 1 })),
+  fetchProductionHistory: vi.fn(),
   produceBatch: vi.fn(),
 }));
 
@@ -92,7 +92,7 @@ function setupProducePage(options: {
   const callOrder: string[] = [];
 
   mocks.useEffect.mockReset();
-  mocks.fetchProductionHistory.mockReset();
+  mocks.fetchProductionHistory.mockReset().mockResolvedValue({ items: [], total: 0, total_pages: 1 });
   mocks.produceBatch.mockReset().mockImplementation(async () => {
     callOrder.push('produceBatch');
     if (options.produceShouldFail) throw new Error('Stock mismatch');
