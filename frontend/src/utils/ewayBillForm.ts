@@ -132,3 +132,14 @@ export function isCatalogueProblem(field: string): boolean {
 export function isItemTextProblem(field: string): boolean {
   return /^item_\d+_(name|description|line_description)$/.test(field);
 }
+
+/** True when pre-check reports the document contains only services (SAC codes) and no goods. */
+export function isServicesOnlyEwayErrors(errors: readonly { field: string }[]): boolean {
+  return errors.some(e => e.field === 'challan_items' || e.field === 'invoice_items');
+}
+
+export const EWAY_SERVICES_ONLY_TEXT = 'E-Way Bills are only for moving goods. Services (SAC codes) never need one.';
+
+export function ewayServicesOnlyTitle(isChallan: boolean): string {
+  return `This ${isChallan ? 'challan' : 'bill'} has only services, so it doesn’t need an E-Way Bill.`;
+}

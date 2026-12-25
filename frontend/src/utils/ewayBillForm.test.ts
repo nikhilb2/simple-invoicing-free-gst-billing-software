@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ROAD_MODE, ewayBillPayload, ewayTextProblems, hasNoEnglishLetter, isCatalogueProblem, isItemTextProblem, nicText, showTransportDoc } from './ewayBillForm';
+import { ROAD_MODE, ewayBillPayload, ewayTextProblems, hasNoEnglishLetter, isCatalogueProblem, isItemTextProblem, isServicesOnlyEwayErrors, nicText, showTransportDoc } from './ewayBillForm';
 
 const base = {
   transaction_type: '1',
@@ -106,5 +106,13 @@ describe('ewayTextProblems (#1615)', () => {
     expect(isItemTextProblem('item_12_name')).toBe(true);
     expect(isItemTextProblem('item_12_description')).toBe(true);
     expect(isItemTextProblem('item_12_hsn')).toBe(false);
+  });
+
+  it('detects services-only E-Way precheck errors for challans and bills (#1913)', () => {
+    expect(isServicesOnlyEwayErrors([{ field: 'challan_items' }])).toBe(true);
+    expect(isServicesOnlyEwayErrors([{ field: 'invoice_items' }])).toBe(true);
+    expect(isServicesOnlyEwayErrors([{ field: 'item_1_hsn' }, { field: 'challan_items' }])).toBe(true);
+    expect(isServicesOnlyEwayErrors([{ field: 'item_1_hsn' }])).toBe(false);
+    expect(isServicesOnlyEwayErrors([])).toBe(false);
   });
 });

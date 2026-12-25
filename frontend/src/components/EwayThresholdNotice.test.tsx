@@ -1,6 +1,10 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import EwayThresholdNotice, { ewayIssuesTitle, ewayThresholdTitle } from './EwayThresholdNotice';
+import EwayThresholdNotice, {
+  ewayIssuesTitle,
+  ewayThresholdTitle,
+} from './EwayThresholdNotice';
+import { EWAY_SERVICES_ONLY_TEXT, ewayServicesOnlyTitle } from '../utils/ewayBillForm';
 
 const TEXT = 'They are usually for goods worth more than ₹50,000.00. This bill is ₹1,344.00.';
 
@@ -34,5 +38,30 @@ describe('ewayIssuesTitle', () => {
   it('keeps "⚠️ Issues to fix" when the notice is not shown', () => {
     expect(ewayIssuesTitle(1, false)).toBe('⚠️ Issues to fix');
     expect(ewayIssuesTitle(3, false)).toBe('⚠️ Issues to fix');
+  });
+});
+
+describe('services-only E-Way notice (#1913)', () => {
+  it('renders the challan and bill services-only notice with a Close button and no "Fix this first"', () => {
+    for (const [isChallan, expectedHeading] of [
+      [true, 'This challan has only services, so it doesn’t need an E-Way Bill.'],
+      [false, 'This bill has only services, so it doesn’t need an E-Way Bill.'],
+    ] as const) {
+      const html = renderToStaticMarkup(
+        <EwayThresholdNotice
+          title={ewayServicesOnlyTitle(isChallan)}
+          text={EWAY_SERVICES_ONLY_TEXT}
+          isChallan={isChallan}
+          testId="eway-services-only-notice"
+          onClose={() => undefined}
+        />,
+      );
+      expect(html).toContain('data-testid="eway-services-only-notice"');
+      expect(html).toContain(expectedHeading);
+      expect(html).toContain(EWAY_SERVICES_ONLY_TEXT);
+      expect(html).toContain('>Close</button>');
+      expect(html).not.toContain('probably doesn’t need');
+      expect(html).not.toContain('Fix this first');
+    }
   });
 });

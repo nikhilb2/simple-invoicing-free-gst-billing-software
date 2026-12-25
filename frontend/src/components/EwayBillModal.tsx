@@ -8,12 +8,15 @@ import EwayThresholdNotice, { ewayIssuesTitle } from './EwayThresholdNotice';
 import type { CompanyProfile, Invoice } from '../types/api';
 import { COMPANY_ADDRESS_PATH, hasCompanyAddress } from '../utils/companySetup';
 import {
+  EWAY_SERVICES_ONLY_TEXT,
   ROAD_MODE,
   SUB_SUPPLY_EXPORT,
   ewayBillPayload,
+  ewayServicesOnlyTitle,
   ewayTextProblems,
   isCatalogueProblem,
   isItemTextProblem,
+  isServicesOnlyEwayErrors,
   showDispatchState,
   showShipToState,
   showTransportDoc,
@@ -375,6 +378,30 @@ export default function EwayBillModal({ invoice, challan, onClose }: Props) {
             whiteSpace: 'pre-wrap',
             wordBreak: 'break-word',
           }}>{jsonPreview}</pre>
+        </div>
+      </div>
+    );
+  }
+
+  // ── Services-only state (#1913) ──
+  if (isServicesOnlyEwayErrors(invoiceErrors)) {
+    return (
+      <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="eway-bill-title">
+        <div className="modal-panel" style={{ width: 'min(860px, 100%)' }}>
+          <div className="panel__header">
+            <div>
+              <p className="eyebrow">{isChallan ? `Delivery challan #${challan?.challan_number}` : `Invoice #${invoice?.invoice_number}`}</p>
+              <h2 id="eway-bill-title" className="nav-panel__title">Generate E-Way Bill</h2>
+            </div>
+            <ModalCloseButton onClick={onClose} label="Close E-Way Bill form" />
+          </div>
+          <EwayThresholdNotice
+            title={ewayServicesOnlyTitle(isChallan)}
+            text={EWAY_SERVICES_ONLY_TEXT}
+            isChallan={isChallan}
+            testId="eway-services-only-notice"
+            onClose={onClose}
+          />
         </div>
       </div>
     );
