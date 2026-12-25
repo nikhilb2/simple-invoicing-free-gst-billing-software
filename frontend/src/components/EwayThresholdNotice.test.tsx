@@ -41,7 +41,7 @@ describe('ewayIssuesTitle', () => {
   });
 });
 
-describe('services-only E-Way notice (#1913)', () => {
+describe('services-only E-Way notice (issue 1913)', () => {
   it('renders the challan and bill services-only notice with a Close button and no "Fix this first"', () => {
     for (const [isChallan, expectedHeading] of [
       [true, 'This challan has only services, so it doesn’t need an E-Way Bill.'],
