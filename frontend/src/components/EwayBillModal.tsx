@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useEscapeClose } from '../hooks/useEscapeClose';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import api, { getApiErrorDetails, getApiErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import ModalCloseButton from './ModalCloseButton';
@@ -182,11 +183,13 @@ export default function EwayBillModal({ invoice, challan, onClose }: Props) {
   const [jsonPreview, setJsonPreview] = useState('');
   const [thresholdWarning, setThresholdWarning] = useState<string | null>(null);
   const scrollAreaRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const { companyRole, userRole } = useAuth();
   const role = companyRole ?? userRole;
   const canSaveTransporter = role === 'admin' || role === 'manager';
 
   useEscapeClose(onClose);
+  useDialogFocus(panelRef);
 
   // ── Load precheck data on mount ──
   useEffect(() => {
@@ -321,63 +324,73 @@ export default function EwayBillModal({ invoice, challan, onClose }: Props) {
     window.URL.revokeObjectURL(url);
   };
 
+  // Keep one persistent dialog panel across loading -> form/error -> json-done
+  // so useDialogFocus never holds a detached element on dialogStack.
+  const isCenteredState = step === 'loading' || step === 'error' || !form;
+  const panelStyle = isCenteredState
+    ? { textAlign: 'center' as const, padding: '40px', outline: 'none' }
+    : step === 'json-done'
+      ? { width: 'min(720px, 100%)', outline: 'none' }
+      : { width: 'min(860px, 100%)', outline: 'none' };
+  const labelledBy = !isCenteredState && step === 'form' ? 'eway-bill-title' : undefined;
+
+  const renderPanel = (content: ReactNode) => (
+    <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby={labelledBy}>
+      <div ref={panelRef} tabIndex={-1} className="modal-panel" style={panelStyle}>
+        {content}
+      </div>
+    </div>
+  );
+
   // ── Loading state ──
   if (step === 'loading') {
-    return (
-      <div className="modal-overlay" role="dialog" aria-modal="true">
-        <div className="modal-panel" style={{ textAlign: 'center', padding: '40px' }}>
-          <p style={{ fontSize: '1.1rem', color: 'var(--muted)' }}>{isChallan ? 'Checking challan data for E-Way Bill...' : 'Checking invoice data for E-Way Bill...'}</p>
-        </div>
-      </div>
+    return renderPanel(
+      <p style={{ fontSize: '1.1rem', color: 'var(--muted)' }}>{isChallan ? 'Checking challan data for E-Way Bill...' : 'Checking invoice data for E-Way Bill...'}</p>,
     );
   }
 
   // ── Error state ──
   if (step === 'error' || !form) {
-    return (
-      <div className="modal-overlay" role="dialog" aria-modal="true">
-        <div className="modal-panel" style={{ textAlign: 'center', padding: '40px' }}>
-          <h2 style={{ color: 'var(--danger)', marginBottom: '12px' }}>Cannot Generate E-Way Bill</h2>
-          <p style={{ color: 'var(--muted)', marginBottom: '20px' }} role="alert">{loadError}</p>
-          <button type="button" className="button button--ghost" onClick={onClose}>Close</button>
-        </div>
-      </div>
+    return renderPanel(
+      <>
+        <h2 style={{ color: 'var(--danger)', marginBottom: '12px' }}>Cannot Generate E-Way Bill</h2>
+        <p style={{ color: 'var(--muted)', marginBottom: '20px' }} role="alert">{loadError}</p>
+        <button type="button" className="button button--ghost" onClick={onClose}>Close</button>
+      </>,
     );
   }
 
   // ── JSON done state ──
   if (step === 'json-done') {
-    return (
-      <div className="modal-overlay" role="dialog" aria-modal="true">
-        <div className="modal-panel" style={{ width: 'min(720px, 100%)' }}>
-          <div className="panel__header">
-            <div>
-              <p className="eyebrow">E-Way Bill Generated</p>
-              <h2 className="nav-panel__title">EWB_{sourceNumber}.json</h2>
-            </div>
-            <div className="button-row">
-              <button type="button" className="button button--secondary" onClick={handleCopyJson}>Copy JSON</button>
-              <button type="button" className="button button--primary" onClick={handleDownloadJson}>Download</button>
-              <ModalCloseButton onClick={onClose} label="Close E-Way Bill" />
-            </div>
+    return renderPanel(
+      <>
+        <div className="panel__header">
+          <div>
+            <p className="eyebrow">E-Way Bill Generated</p>
+            <h2 className="nav-panel__title">EWB_{sourceNumber}.json</h2>
           </div>
-          <p style={{ color: 'var(--accent)', marginBottom: '16px', fontSize: '0.95rem' }}>
-            ✅ E-Way Bill JSON generated. Upload this file on the GST E-Way Bill Portal, which runs its own checks on it.
-          </p>
-          <pre style={{
-            background: 'rgb(var(--rgb-muted) / 0.08)',
-            padding: '16px',
-            borderRadius: '12px',
-            fontSize: '0.8rem',
-            overflow: 'auto',
-            maxHeight: '60vh',
-            border: '1px solid var(--line)',
-            color: 'var(--muted)',
-            whiteSpace: 'pre-wrap',
-            wordBreak: 'break-word',
-          }}>{jsonPreview}</pre>
+          <div className="button-row">
+            <button type="button" className="button button--secondary" onClick={handleCopyJson}>Copy JSON</button>
+            <button type="button" className="button button--primary" onClick={handleDownloadJson}>Download</button>
+            <ModalCloseButton onClick={onClose} label="Close E-Way Bill" />
+          </div>
         </div>
-      </div>
+        <p style={{ color: 'var(--accent)', marginBottom: '16px', fontSize: '0.95rem' }}>
+          ✅ E-Way Bill JSON generated. Upload this file on the GST E-Way Bill Portal, which runs its own checks on it.
+        </p>
+        <pre style={{
+          background: 'rgb(var(--rgb-muted) / 0.08)',
+          padding: '16px',
+          borderRadius: '12px',
+          fontSize: '0.8rem',
+          overflow: 'auto',
+          maxHeight: '60vh',
+          border: '1px solid var(--line)',
+          color: 'var(--muted)',
+          whiteSpace: 'pre-wrap',
+          wordBreak: 'break-word',
+        }}>{jsonPreview}</pre>
+      </>,
     );
   }
 
@@ -393,13 +406,11 @@ export default function EwayBillModal({ invoice, challan, onClose }: Props) {
 
   // ── Services only: nothing to fix and nothing to fill in ──
   if (isServicesOnly(invoiceErrors)) {
-    return (
-      <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="eway-bill-title">
-        <div className="modal-panel" style={{ width: 'min(860px, 100%)' }}>
-          {header}
-          <EwayServicesOnlyNotice isChallan={isChallan} onClose={onClose} />
-        </div>
-      </div>
+    return renderPanel(
+      <>
+        {header}
+        <EwayServicesOnlyNotice isChallan={isChallan} onClose={onClose} />
+      </>,
     );
   }
 
@@ -443,9 +454,8 @@ export default function EwayBillModal({ invoice, challan, onClose }: Props) {
     </Field>
   );
 
-  return (
-    <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="eway-bill-title">
-      <div className="modal-panel" style={{ width: 'min(860px, 100%)' }}>
+  return renderPanel(
+    <>
         {header}
 
         {/* Small bill: probably no E-Way Bill needed (guidance only, never blocks) */}
@@ -650,7 +660,6 @@ export default function EwayBillModal({ invoice, challan, onClose }: Props) {
             {generating ? 'Generating...' : 'Generate JSON'}
           </button>
         </div>
-      </div>
-    </div>
+    </>,
   );
 }

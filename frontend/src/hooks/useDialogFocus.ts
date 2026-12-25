@@ -252,6 +252,12 @@ export function useDialogFocus(
       ) {
         prev.focus();
       } else if (typeof document !== 'undefined') {
+        for (let i = dialogStack.length - 1; i >= 0; i--) {
+          if (document.body.contains(dialogStack[i])) {
+            dialogStack[i].focus();
+            return;
+          }
+        }
         const main = document.querySelector<HTMLElement>('main');
         if (main) {
           main.tabIndex = -1;

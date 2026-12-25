@@ -5,6 +5,7 @@ import { Lock, Trash2 } from 'lucide-react';
 import ConfirmDialog from './ConfirmDialog';
 import ModalCloseButton from './ModalCloseButton';
 import { useEscapeClose } from '../hooks/useEscapeClose';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import { FieldError, LineFieldErrors, useFormFieldErrors } from '../hooks/useFormFieldErrors';
 import api, { getApiErrorMessage } from '../api/client';
 import type { InvoiceCreate, Invoice, Ledger, Product, TaxWithholdingSection } from '../types/api';
@@ -392,10 +393,13 @@ export default function CreateInvoiceModal({
     if (!confirmingDiscard) requestClose();
   }, [confirmingDiscard, requestClose]));
 
+  const panelRef = useRef<HTMLDivElement>(null);
+  useDialogFocus(panelRef);
+
   return (
     <>
       <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="create-invoice-modal-title" onClick={requestClose}>
-        <div className="modal-panel modal-panel--invoice-preview" onClick={(e) => e.stopPropagation()}>
+        <div ref={panelRef} tabIndex={-1} className="modal-panel modal-panel--invoice-preview" onClick={(e) => e.stopPropagation()} style={{ outline: 'none' }}>
           <div className="panel__header">
             <div>
               <p className="eyebrow">Quick create</p>

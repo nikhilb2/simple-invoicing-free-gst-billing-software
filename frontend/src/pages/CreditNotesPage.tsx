@@ -20,6 +20,7 @@ import { loadView } from '../utils/loadStatus';
 import ModalCloseButton from '../components/ModalCloseButton';
 import SearchInput from '../components/SearchInput';
 import { useEscapeClose } from '../hooks/useEscapeClose';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import { creditLineError } from '../utils/creditLineError';
 import useDebouncedValue from '../hooks/useDebouncedValue';
 import { focusAfterCancelDialog } from '../utils/creditNoteCancelFocus';
@@ -367,6 +368,8 @@ export default function CreditNotesPage() {
     };
   });
   useEscapeClose(useCallback(() => escapeHandler.current(), []));
+  const panelRef = useRef<HTMLDivElement>(null);
+  useDialogFocus(panelRef, { active: formOpen });
 
   // Status chip counts follow the other filters but not the status itself.
   useEffect(() => {
@@ -1298,10 +1301,13 @@ export default function CreditNotesPage() {
       {formOpen ? (
         <div className="modal-overlay">
           <div
+            ref={panelRef}
+            tabIndex={-1}
             className="modal-panel modal-panel--credit-note-form"
             role="dialog"
             aria-modal="true"
             aria-labelledby="credit-note-form-title"
+            style={{ outline: 'none' }}
             {...draft.interactionProps}
           >
             <div className="panel__header">

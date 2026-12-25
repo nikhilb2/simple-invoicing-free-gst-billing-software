@@ -6,6 +6,7 @@ import { getApiErrorMessage } from '../../../api/client';
 import { fetchAvailableSerials } from '../../../features/serials/api';
 import { serialQueryKeys } from '../../../features/serials/queryKeys';
 import { useEscapeClose } from '../../../hooks/useEscapeClose';
+import { useDialogFocus } from '../../../hooks/useDialogFocus';
 import { formatInvoiceDateLabel } from '../../../utils/invoiceDueDate.ts';
 
 type SerialPickerModalProps = {
@@ -34,12 +35,11 @@ export default function SerialPickerModal({
   const [oldestCount, setOldestCount] = useState('5');
   const listRef = useRef<HTMLUListElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
 
   useEscapeClose(onCancel);
-
-  useEffect(() => {
-    searchRef.current?.focus();
-  }, []);
+  // Let the hook focus searchRef on desktop and keep the keyboard closed on touch screens.
+  useDialogFocus(panelRef, { initialFocus: searchRef });
 
   useEffect(() => {
     const timer = setTimeout(() => { setDebouncedSearch(search.trim()); setPage(1); }, 250);
@@ -97,7 +97,7 @@ export default function SerialPickerModal({
 
   return (
     <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="serial-picker-title">
-      <div className="modal-panel" onKeyDown={handleKeyDown}>
+      <div ref={panelRef} tabIndex={-1} className="modal-panel" onKeyDown={handleKeyDown} style={{ outline: 'none' }}>
         <div className="panel__header">
           <div>
             <p className="eyebrow">In stock</p>

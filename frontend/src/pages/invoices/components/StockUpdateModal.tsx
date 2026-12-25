@@ -1,10 +1,11 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import ModalCloseButton from '../../../components/ModalCloseButton';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import api, { getApiErrorMessage } from '../../../api/client';
 import ProductCombobox from '../../../components/ProductCombobox';
 import SerialChips from './SerialChips';
 import { useEscapeClose } from '../../../hooks/useEscapeClose';
+import { useDialogFocus } from '../../../hooks/useDialogFocus';
 import { fetchProducts } from '../../../features/invoices/api';
 import { invoiceQueryKeys } from '../../../features/invoices/queryKeys';
 import { useInvoiceComposerStore } from '../../../store/useInvoiceComposerStore';
@@ -57,6 +58,9 @@ export default function StockUpdateModal() {
       closeStockUpdateModal();
     }
   });
+
+  const panelRef = useRef<HTMLDivElement>(null);
+  useDialogFocus(panelRef, { active: showStockUpdateModal });
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -124,7 +128,7 @@ export default function StockUpdateModal() {
 
   return (
     <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="stock-modal-title">
-      <div className="modal-panel">
+      <div ref={panelRef} tabIndex={-1} className="modal-panel" style={{ outline: 'none' }}>
         <div className="panel__header">
           <div>
             <p className="eyebrow">Inventory</p>

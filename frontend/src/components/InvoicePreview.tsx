@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Check, Copy, Download, FileJson, IndianRupee, Mail, Printer, Share2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useEscapeClose } from '../hooks/useEscapeClose';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import { useOverlayClose } from '../hooks/useOverlayClose';
 import api from '../api/client';
 import type { CompanyAccount, EwayBillSettings, Invoice } from '../types/api';
@@ -75,6 +76,8 @@ export default function InvoicePreview({ invoice, onClose, onError, onSuccess, o
   const [copyFeedback, setCopyFeedback] = useState<'idle' | 'copied' | 'error'>('idle');
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const viewerRef = useRef<HTMLDivElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  useDialogFocus(panelRef);
   const retryingRef = useRef(false);
   // Set when "Try again" is pressed: if the PDF then loads, focus moves to Download (the
   // button it was on is gone), so a keyboard user does not drop to the page.
@@ -247,7 +250,7 @@ export default function InvoicePreview({ invoice, onClose, onError, onSuccess, o
 
   return (
     <div className="modal-overlay" {...overlayClose} role="dialog" aria-modal="true" aria-labelledby="invoice-preview-title">
-      <div className="modal-panel modal-panel--invoice-preview">
+      <div ref={panelRef} tabIndex={-1} className="modal-panel modal-panel--invoice-preview" style={{ outline: 'none' }}>
         <PreviewToolbar
           eyebrow="Invoice preview"
           titleId="invoice-preview-title"

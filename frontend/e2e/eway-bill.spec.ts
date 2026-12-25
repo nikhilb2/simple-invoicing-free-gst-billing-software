@@ -50,6 +50,22 @@ test.describe('E-Way Bill form', () => {
     await expect(modal.locator('#eway-distance_km-note')).toHaveText('Distance km must be a whole number.');
     await expect(modal).not.toContainText('status code');
   });
+
+  test('traps Tab inside the nested E-Way Bill modal and restores focus to the preview on Escape', async ({ authedPage: page }) => {
+    const modal = page.locator('[aria-labelledby="eway-bill-title"]');
+    const preview = page.locator('.modal-panel--invoice-preview');
+
+    for (let i = 0; i < 30; i++) {
+      await page.keyboard.press('Tab');
+      const insideModal = await modal.evaluate((el) => el.contains(document.activeElement));
+      expect(insideModal).toBe(true);
+    }
+
+    await page.keyboard.press('Escape');
+    await expect(modal).toHaveCount(0);
+    await expect(preview).toBeVisible();
+    await expect(preview.getByRole('button', { name: /e-way bill/i })).toBeFocused();
+  });
 });
 
 /**
