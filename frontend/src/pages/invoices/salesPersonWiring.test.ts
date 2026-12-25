@@ -4,8 +4,9 @@ import { describe, expect, it } from 'vitest';
 
 /* #1483. The tests run without a DOM, so how the composer wires the Sales person box
    is read from the source; the choices themselves are tested in salesPersons.test.ts. */
-const page = readFileSync(fileURLToPath(new URL('./InvoicesPageView.tsx', import.meta.url)), 'utf8');
-const read = (path: string) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8');
+const read = (path: string) =>
+  readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
+const page = read('./InvoicesPageView.tsx');
 const body = (name: string) => {
   const start = page.indexOf(`function ${name}(`);
   expect(start, name).toBeGreaterThan(0);

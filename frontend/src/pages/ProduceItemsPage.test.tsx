@@ -2,6 +2,32 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import type { BOMComponent, Product } from '../types/api';
+import ProduceItemsPage from './ProduceItemsPage';
+
+const mocks = vi.hoisted(() => ({
+  useEffect: vi.fn(),
+  useState: vi.fn(),
+  useRef: vi.fn(),
+  fetchBOM: vi.fn(),
+  fetchProductionHistory: vi.fn(),
+  produceBatch: vi.fn(),
+}));
+
+vi.mock('../services/bomApi', () => ({
+  fetchBOM: mocks.fetchBOM,
+  fetchProductionHistory: mocks.fetchProductionHistory,
+  produceBatch: mocks.produceBatch,
+}));
+
+vi.mock('react', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react')>();
+  return {
+    ...actual,
+    useEffect: mocks.useEffect,
+    useRef: mocks.useRef,
+    useState: (initial: unknown) => mocks.useState(initial) ?? actual.useState(initial as never),
+  };
+});
 
 const sampleProduct: Product = {
   id: 1,
@@ -51,14 +77,13 @@ function collectElements(node: unknown, out: ReactNodeLike[] = []): ReactNodeLik
   return out;
 }
 
-async function setupProducePage(options: {
+function setupProducePage(options: {
   quantity: string;
   products?: Product[];
   loadingProducts?: boolean;
   produceShouldFail?: boolean;
   directCall?: boolean;
 }) {
-  vi.resetModules();
   const setQuantity = vi.fn();
   const setNotes = vi.fn();
   const setSuccess = vi.fn();
@@ -66,53 +91,42 @@ async function setupProducePage(options: {
   const focus = vi.fn();
   const callOrder: string[] = [];
 
-  const produceBatch = vi.fn(async () => {
+  mocks.useEffect.mockReset();
+  mocks.fetchProductionHistory.mockReset().mockResolvedValue({ items: [], total: 0, total_pages: 1 });
+  mocks.produceBatch.mockReset().mockImplementation(async () => {
     callOrder.push('produceBatch');
     if (options.produceShouldFail) throw new Error('Stock mismatch');
     return { message: 'ok' };
   });
-  const fetchBOM = vi.fn(async () => {
+  mocks.fetchBOM.mockReset().mockImplementation(async () => {
     callOrder.push('fetchBOM');
     return sampleBom;
   });
 
-  vi.doMock('../services/bomApi', () => ({
-    fetchBOM,
-    fetchProductionHistory: vi.fn(async () => ({ items: [], total: 0, total_pages: 1 })),
-    produceBatch,
-  }));
-
-  vi.doMock('react', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('react')>();
-    let stateIndex = 0;
-    let refIndex = 0;
-    return {
-      ...actual,
-      useEffect: vi.fn(),
-      useRef: <T,>(initial: T) => {
-        refIndex += 1;
-        if (refIndex === 1) return { current: { focus } } as unknown as { current: T };
-        return { current: initial };
-      },
-      useState: (initial: unknown) => {
-        stateIndex += 1;
-        if (stateIndex === 1) return [options.products ?? [sampleProduct], vi.fn()];
-        if (stateIndex === 2) return [options.loadingProducts ?? false, vi.fn()];
-        if (stateIndex === 3) return [options.products ? null : sampleProduct, vi.fn()];
-        if (stateIndex === 4) return [options.products ? [] : sampleBom, vi.fn()];
-        if (stateIndex === 6) return [options.quantity, (v: string) => { callOrder.push(`setQuantity:${v}`); setQuantity(v); }];
-        if (stateIndex === 7) return ['', setNotes];
-        if (stateIndex === 12) return [0, vi.fn()];
-        if (stateIndex === 13) return [true, vi.fn()];
-        if (stateIndex === 14) return ['', setError];
-        if (stateIndex === 15) return ['', setSuccess];
-        if (options.directCall) return [typeof initial === 'function' ? (initial as () => unknown)() : initial, vi.fn()];
-        return actual.useState(initial as never);
-      },
-    };
+  let stateIndex = 0;
+  let refIndex = 0;
+  mocks.useRef.mockReset().mockImplementation((initial: unknown) => {
+    refIndex += 1;
+    return { current: refIndex === 1 ? { focus } : initial };
+  });
+  mocks.useState.mockReset().mockImplementation((initial: unknown) => {
+    stateIndex += 1;
+    if (stateIndex === 1) return [options.products ?? [sampleProduct], vi.fn()];
+    if (stateIndex === 2) return [options.loadingProducts ?? false, vi.fn()];
+    if (stateIndex === 3) return [options.products ? null : sampleProduct, vi.fn()];
+    if (stateIndex === 4) return [options.products ? [] : sampleBom, vi.fn()];
+    if (stateIndex === 6) return [options.quantity, (value: string) => {
+      callOrder.push(`setQuantity:${value}`);
+      setQuantity(value);
+    }];
+    if (stateIndex === 7) return ['', setNotes];
+    if (stateIndex === 12) return [0, vi.fn()];
+    if (stateIndex === 13) return [true, vi.fn()];
+    if (stateIndex === 14) return ['', setError];
+    if (stateIndex === 15) return ['', setSuccess];
+    if (options.directCall) return [typeof initial === 'function' ? (initial as () => unknown)() : initial, vi.fn()];
   });
 
-  const { default: ProduceItemsPage } = await import('./ProduceItemsPage');
   return {
     ProduceItemsPage,
     setQuantity,
@@ -120,14 +134,14 @@ async function setupProducePage(options: {
     setError,
     focus,
     callOrder,
-    produceBatch,
-    fetchBOM,
+    produceBatch: mocks.produceBatch,
+    fetchBOM: mocks.fetchBOM,
   };
 }
 
 describe('ProduceItemsPage post-produce quantity clearing (issue 1467)', () => {
-  it('shows placeholder, disabled button without ?, and no shortfall when quantity is empty', async () => {
-    const { ProduceItemsPage } = await setupProducePage({ quantity: '' });
+  it('shows placeholder, disabled button without ?, and no shortfall when quantity is empty', () => {
+    const { ProduceItemsPage } = setupProducePage({ quantity: '' });
     const html = renderToStaticMarkup(
       <MemoryRouter>
         <ProduceItemsPage />
@@ -140,8 +154,8 @@ describe('ProduceItemsPage post-produce quantity clearing (issue 1467)', () => {
     expect(html).not.toContain('Short by');
   });
 
-  it('shows quantity in the Produce button when a valid quantity is typed', async () => {
-    const { ProduceItemsPage } = await setupProducePage({ quantity: '3' });
+  it('shows quantity in the Produce button when a valid quantity is typed', () => {
+    const { ProduceItemsPage } = setupProducePage({ quantity: '3' });
     const html = renderToStaticMarkup(
       <MemoryRouter>
         <ProduceItemsPage />
@@ -151,7 +165,7 @@ describe('ProduceItemsPage post-produce quantity clearing (issue 1467)', () => {
   });
 
   it('clears quantity before refreshing BOM on a successful produce run', async () => {
-    const { ProduceItemsPage, setQuantity, setSuccess, callOrder } = await setupProducePage({
+    const { ProduceItemsPage, setQuantity, setSuccess, callOrder } = setupProducePage({
       quantity: '3',
       directCall: true,
     });
@@ -166,7 +180,7 @@ describe('ProduceItemsPage post-produce quantity clearing (issue 1467)', () => {
   });
 
   it('keeps the typed quantity when produce fails', async () => {
-    const { ProduceItemsPage, setQuantity, setError } = await setupProducePage({
+    const { ProduceItemsPage, setQuantity, setError } = setupProducePage({
       quantity: '3',
       produceShouldFail: true,
       directCall: true,
@@ -181,8 +195,8 @@ describe('ProduceItemsPage post-produce quantity clearing (issue 1467)', () => {
 });
 
 describe('ProduceItemsPage empty state and wording (issue 1898)', () => {
-  it('shows a clear action linking to /catalogue?new=made-in-house and avoids jargon', async () => {
-    const { ProduceItemsPage } = await setupProducePage({ quantity: '', products: [] });
+  it('shows a clear action linking to /catalogue?new=made-in-house and avoids jargon', () => {
+    const { ProduceItemsPage } = setupProducePage({ quantity: '', products: [] });
     const html = renderToStaticMarkup(
       <MemoryRouter>
         <ProduceItemsPage />
@@ -201,8 +215,8 @@ describe('ProduceItemsPage empty state and wording (issue 1898)', () => {
     expect(html.toLowerCase()).not.toContain('bill of materials');
   });
 
-  it('uses plain wording while loading products', async () => {
-    const { ProduceItemsPage } = await setupProducePage({ quantity: '', products: [], loadingProducts: true });
+  it('uses plain wording while loading products', () => {
+    const { ProduceItemsPage } = setupProducePage({ quantity: '', products: [], loadingProducts: true });
     const html = renderToStaticMarkup(
       <MemoryRouter>
         <ProduceItemsPage />
