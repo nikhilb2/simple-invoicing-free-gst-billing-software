@@ -12,7 +12,13 @@ export function savedDocumentsLabel(isQuote: boolean): string {
 }
 
 /** The one muted line that replaces the Billing company card (#976, #1213). Plain text: no link. */
-export function billingAsLine(companyName?: string | null, gst?: string | null): string {
+export function billingAsLine(
+  companyName?: string | null,
+  gst?: string | null,
+  state?: { loading?: boolean; failed?: boolean },
+): string {
+  if (state?.loading) return 'Loading business details…';
+  if (state?.failed) return '';
   const name = companyName?.trim();
   if (!name) return 'Billing as: business name not set';
   const gstin = gst?.trim();

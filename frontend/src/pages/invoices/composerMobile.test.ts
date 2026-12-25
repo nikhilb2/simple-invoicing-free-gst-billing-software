@@ -15,6 +15,9 @@ describe('composerMobile', () => {
     expect(billingAsLine('Acme Traders', null)).toBe('Billing as Acme Traders');
     expect(billingAsLine('', '07ABCDE1234F1Z2')).toBe('Billing as: business name not set');
     expect(billingAsLine(undefined)).toBe('Billing as: business name not set');
+    expect(billingAsLine(undefined, undefined, { loading: true })).toBe('Loading business details…');
+    expect(billingAsLine(undefined, undefined, { failed: true })).toBe('');
+    expect(billingAsLine('Acme Traders', '07ABCDE1234F1Z2', { loading: false, failed: false })).toBe('Billing as Acme Traders · GSTIN 07ABCDE1234F1Z2');
   });
 
   it('labels the sticky total', () => {
