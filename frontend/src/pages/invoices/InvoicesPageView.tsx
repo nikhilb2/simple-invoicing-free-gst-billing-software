@@ -134,6 +134,7 @@ import TypedItemNotice from './components/TypedItemNotice';
 import BilledRateNote from './components/BilledRateNote';
 import { billedRateChange, lineAtCurrentRate, lineGstRateFor as billedLineGstRate, savedLineGstRate, savedRateAfterPick, withEditGstRates } from './billedRate';
 import { createItem, lineDiscountType, type InvoiceFormItem } from './types';
+import { isLineItemEmpty, removeOrClearLineItem } from './lineClear';
 import { allowDecimalsPayload, canEditProducts } from './allowDecimals';
 import { useAuth } from '../../context/AuthContext';
 import { useAuthStore } from '../../store/useAuthStore';
@@ -966,7 +967,20 @@ export default function InvoicesPage() {
   }
 
   function removeItem(id: number) {
-    setItems((current) => (current.length === 1 ? current : current.filter((item) => item.id !== id)));
+    const result = removeOrClearLineItem(itemsRef.current, id, () => {
+      const nextId = nextItemIdRef.current;
+      nextItemIdRef.current = nextId + 1;
+      setNextItemId(nextId + 1);
+      return nextId;
+    });
+    if (result.items === itemsRef.current) return;
+    setItems(result.items);
+    if (result.clearedId !== null) {
+      forgetItemCheck(result.clearedId);
+      if (result.replacementId !== null) {
+        setFocusTargetId(`invoice-product-${result.replacementId}`);
+      }
+    }
   }
 
   /** "Use 18%" (#1390): the line is priced at its item's rate today. Focus stays on the line, in its Qty. */
@@ -3228,13 +3242,17 @@ export default function InvoicesPage() {
         const rateNoteNarrow = rateChange !== null
           && (qtyHelpShown || Boolean(shownLineProblem(item, 'quantity')) || Boolean(shownLineProblem(item, 'price')));
 
+        const isOnlyLine = items.length === 1;
+        const clearDisabled = isOnlyLine && isLineItemEmpty(item);
+        const removeLabel = isOnlyLine ? `Clear line item ${index + 1}` : `Remove line item ${index + 1}`;
         const removeLineButton = (
           <button
             type="button"
             className="button button--danger button--icon"
+            disabled={clearDisabled}
             onClick={() => removeItem(item.id)}
-            title={`Remove line item ${index + 1}`}
-            aria-label={`Remove line item ${index + 1}`}
+            title={removeLabel}
+            aria-label={removeLabel}
           >
             <Trash2 size={15} aria-hidden="true" />
           </button>
