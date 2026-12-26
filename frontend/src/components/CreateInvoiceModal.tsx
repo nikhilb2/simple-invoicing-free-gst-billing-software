@@ -29,6 +29,7 @@ import { fetchLastSalesBill, fetchTcsSections } from '../features/invoices/api';
 import { autoPickedPrice, lineUnpicked, pickReturned, type DroppedPick } from '../pages/invoices/typedItem';
 import { EMPTY_TCS_FORM, buildTcsPayload, findTcsSection, reconcileTcsSection, tcsTotalsInput, type TcsFormState } from '../pages/invoices/tcsForm';
 import { reportUnsavedBill } from '../lib/pageCompany';
+import { isLineItemEmpty } from '../pages/invoices/lineClear';
 
 type ModalInvoiceFormItem = {
   id: number;
@@ -231,7 +232,16 @@ export default function CreateInvoiceModal({
   }
 
   function removeItem(id: number) {
-    setItems((c) => (c.length === 1 ? c : c.filter((i) => i.id !== id)));
+    if (items.length === 1) {
+      const only = items[0];
+      if (!only || only.id !== id || isLineItemEmpty(only)) return;
+      const newId = nextItemId;
+      setNextItemId(newId + 1);
+      setItems([createItem(newId)]);
+      requestAnimationFrame(() => document.getElementById(`modal-inv-product-${newId}`)?.focus());
+      return;
+    }
+    setItems((c) => c.filter((i) => i.id !== id));
   }
 
   function updateItem(id: number, key: 'productId' | 'quantity' | 'unit_price' | 'description' | 'discount_type' | 'discount_value', value: string) {
@@ -578,6 +588,10 @@ export default function CreateInvoiceModal({
                     interstateSupply: composerInterstateSupply,
                   });
 
+                  const isOnlyLine = items.length === 1;
+                  const clearDisabled = isOnlyLine && isLineItemEmpty(item);
+                  const removeLabel = isOnlyLine ? `Clear line item ${index + 1}` : `Remove line item ${index + 1}`;
+
                   return (
                     <div key={item.id} className="line-item modal-invoice-line">
                       <div className="field modal-invoice-line__product">
@@ -593,7 +607,7 @@ export default function CreateInvoiceModal({
                       </div>
 
                       <div className="line-item__remove-phone">
-                        <button type="button" className="button button--danger button--icon" onClick={() => removeItem(item.id)} title={`Remove line item ${index + 1}`} aria-label={`Remove line item ${index + 1}`}>
+                        <button type="button" className="button button--danger button--icon" disabled={clearDisabled} onClick={() => removeItem(item.id)} title={removeLabel} aria-label={removeLabel}>
                           <Trash2 size={15} aria-hidden="true" />
                         </button>
                       </div>
@@ -642,7 +656,7 @@ export default function CreateInvoiceModal({
                           })}
                         </div>
                       </div>
-                      <button type="button" className="button button--danger modal-invoice-line__remove-wide" onClick={() => removeItem(item.id)} title={`Remove line item ${index + 1}`} aria-label={`Remove line item ${index + 1}`}>Remove</button>
+                      <button type="button" className="button button--danger modal-invoice-line__remove-wide" disabled={clearDisabled} onClick={() => removeItem(item.id)} title={removeLabel} aria-label={removeLabel}>{isOnlyLine ? 'Clear' : 'Remove'}</button>
                       <LineFieldErrors
                         errors={fieldErrors.errors}
                         fields={[

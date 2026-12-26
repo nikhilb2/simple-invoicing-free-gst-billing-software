@@ -48,7 +48,7 @@ for (const [width, height, theme, qty, price, amount, small] of [
     const line = page.locator('.composer-line').first();
     await line.locator('[id^="invoice-quantity-"]').fill(qty);
     await line.locator('[id^="invoice-price-"]').fill(price);
-    const remove = line.getByRole('button', { name: 'Remove line item 1', exact: true });
+    const remove = line.getByRole('button', { name: 'Clear line item 1', exact: true });
     const value = line.locator('.line-item__amount strong');
     await expect(value).toHaveText(amount);
     await expect(line.locator('.line-item__gst')).toHaveText('GST 5%');
@@ -82,9 +82,9 @@ test('desktop preserves the original separate Remove column', async ({ page }) =
   await page.setViewportSize({ width: 1440, height: 900 });
   await loadComposer(page, 'light');
   const line = page.locator('.composer-line').first();
-  const remove = line.getByRole('button', { name: 'Remove line item 1', exact: true });
+  const remove = line.getByRole('button', { name: 'Clear line item 1', exact: true });
   await expect(line.locator('.line-item__remove-phone')).toBeHidden();
-  await expect(line.locator('.line-item__footer').getByRole('button', { name: 'Remove line item 1' })).toBeVisible();
+  await expect(line.locator('.line-item__footer').getByRole('button', { name: 'Clear line item 1' })).toBeVisible();
   expect((await remove.boundingBox())!.x).toBeGreaterThan((await line.locator('.line-item__amount').boundingBox())!.x);
 });
 
@@ -110,7 +110,7 @@ test('the ledger invoice modal also keeps the amount apart from Remove at 320px'
   await selectComboboxOption(page, (await item.getAttribute('id'))!, product.name);
   await modal.locator('[id^="modal-inv-qty-"]').first().fill('1000');
   await modal.locator('[id^="modal-inv-price-"]').first().fill('99999');
-  const remove = modal.getByRole('button', { name: 'Remove line item 1', exact: true });
+  const remove = modal.getByRole('button', { name: 'Clear line item 1', exact: true });
   const value = modal.locator('.line-item__price-value');
   await expect(value).toHaveText('₹10,49,98,950.00');
   const [itemBox, removeBox, totalBox] = await Promise.all([item.boundingBox(), remove.boundingBox(), value.boundingBox()]);
