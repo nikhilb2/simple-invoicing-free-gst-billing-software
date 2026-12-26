@@ -2086,6 +2086,18 @@ input[type='radio'] {
   font-size: 0.95rem;
 }
 
+/* A link-button inside a sentence: stays inline (underlined, so it is not
+   colour-only) and grows its tap area with padding, which does not change
+   the line height the way a 44px flex box would. */
+.link-button--inline {
+  display: inline;
+  min-height: 0;
+  font-size: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  padding-block: 12px;
+}
+
 /* Cancel edit / Cancel conversion at the end of the invoice composer (#1639): a quiet
    text button, so Create invoice is the only filled one. On a phone .button-row stacks
    and stretches its children; this one stays its own width, on the left. */

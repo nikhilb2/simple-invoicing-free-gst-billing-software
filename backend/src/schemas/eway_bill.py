@@ -136,6 +136,9 @@ class EwayBillOutput(BaseModel):
 class EwayBillValidationError(BaseModel):
     field: str
     message: str
+    # The item the error is about, when the fix lives in Catalogue: the modal
+    # links the item by name (/catalogue?q=...) instead of parsing the message.
+    product_name: str | None = None
 
 
 class EwayBillPreCheckResult(BaseModel):

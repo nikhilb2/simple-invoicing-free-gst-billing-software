@@ -1124,6 +1124,8 @@ def test_mixed_goods_and_missing_hsn_reports_only_the_missing_code(
     assert [(e.field, e.message) for e in errors] == [
         (f"item_{missing.id}_hsn", "Bad Widget has no HSN code. Add it in Catalogue"),
     ]
+    # The modal links the item in Catalogue by this name (#1601).
+    assert errors[0].product_name == "Bad Widget"
 
 
 def test_hsn_must_be_four_six_or_eight_digits(db_session, invoice, product_with_hsn):

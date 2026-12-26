@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ROAD_MODE, ewayBillPayload, ewayTextProblems, hasNoEnglishLetter, isCatalogueProblem, isItemTextProblem, isServicesOnly, nicText, showTransportDoc } from './ewayBillForm';
+import { ROAD_MODE, beforeCatalogueWord, catalogueSearchPath, ewayBillPayload, ewayTextProblems, hasNoEnglishLetter, isCatalogueProblem, isItemTextProblem, isServicesOnly, nicText, showTransportDoc } from './ewayBillForm';
 
 const base = {
   transaction_type: '1',
@@ -106,6 +106,25 @@ describe('ewayTextProblems (#1615)', () => {
     expect(isItemTextProblem('item_12_name')).toBe(true);
     expect(isItemTextProblem('item_12_description')).toBe(true);
     expect(isItemTextProblem('item_12_hsn')).toBe(false);
+  });
+});
+
+describe('the Catalogue link in an item message (#1601)', () => {
+  it('splits a missing-HSN message at its trailing Catalogue', () => {
+    expect(beforeCatalogueWord('Loose Fittings has no HSN code. Add it in Catalogue'))
+      .toBe('Loose Fittings has no HSN code. Add it in ');
+  });
+
+  it('leaves messages that do not end with the word alone', () => {
+    expect(beforeCatalogueWord("Item 'Widget' has HSN/SAC code '12345'. It must be 4, 6 or 8 digits.")).toBeNull();
+    // The name/description problems end "Catalogue." and keep their button.
+    expect(beforeCatalogueWord('Item "Widget" has no English letters. Change the name in Catalogue.')).toBeNull();
+    expect(beforeCatalogueWord('Catalogue is unavailable')).toBeNull();
+  });
+
+  it('searches Catalogue by the item name, encoded', () => {
+    expect(catalogueSearchPath('Loose Fittings')).toBe('/catalogue?q=Loose%20Fittings');
+    expect(catalogueSearchPath('Ravi & Sons #5')).toBe('/catalogue?q=Ravi%20%26%20Sons%20%235');
   });
 });
 
