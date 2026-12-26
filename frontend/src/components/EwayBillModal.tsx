@@ -473,7 +473,7 @@ export default function EwayBillModal({ invoice, challan, onClose }: Props) {
                     {catalogueBefore !== null && e.product_name ? (
                       <>
                         {catalogueBefore}
-                        <Link to={catalogueSearchPath(e.product_name)} onClick={onClose} className="link-button link-button--tap">
+                        <Link to={catalogueSearchPath(e.product_name)} onClick={onClose} className="link-button link-button--inline">
                           Catalogue
                         </Link>
                       </>
