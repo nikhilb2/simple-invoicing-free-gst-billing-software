@@ -5931,6 +5931,362 @@ a.invoice-row {
   min-width: 0;
 }
 
+/* GST composition scheme indicator: which documents this shop issues. */
+.sidebar__scheme {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 10px 8px;
+  padding: 7px 10px;
+  border: 1px solid rgb(var(--rgb-warning) / 0.35);
+  border-radius: 8px;
+  background: rgb(var(--rgb-warning) / 0.08);
+  color: var(--sidebar-text);
+  font-size: 0.78rem;
+  line-height: 1.3;
+  text-decoration: none;
+}
+
+.sidebar__scheme:hover,
+.sidebar__scheme:focus-visible {
+  background: rgb(var(--rgb-warning) / 0.16);
+}
+
+.sidebar__scheme-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--warning);
+}
+
+/* A radio or checkbox with its title and hint beside it, on one line. */
+.choice-option {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  cursor: pointer;
+}
+
+.choice-option > input {
+  flex: none;
+  margin-top: 3px;
+}
+
+/* Settings → Company links here (#gst-registration); clear the sticky header. */
+#gst-registration {
+  scroll-margin-top: calc(var(--scope-bar-h, 0px) + 80px);
+}
+
+/* Composition-scheme panels and notes, shared by the settings, editor and returns pages. */
+.scheme-note {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  border: 1px solid rgb(var(--rgb-warning) / 0.35);
+  border-left-width: 4px;
+  border-radius: 10px;
+  background: rgb(var(--rgb-warning) / 0.07);
+  color: var(--text);
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.scheme-note p {
+  margin: 0;
+}
+
+.scheme-note p + p {
+  margin-top: 6px;
+}
+
+.scheme-note--info {
+  border-color: rgb(var(--rgb-info) / 0.35);
+  background: rgb(var(--rgb-info) / 0.07);
+}
+
+.scheme-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgb(var(--rgb-warning) / 0.16);
+  color: var(--text);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.cmp08-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+}
+
+.cmp08-table th,
+.cmp08-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.cmp08-table td.num,
+.cmp08-table th.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Keep the description readable; the money columns scroll sideways on a phone. */
+.cmp08-table td.cmp08-desc {
+  min-width: 13rem;
+}
+
+.cmp08-table tr.cmp08-row--total td {
+  font-weight: 700;
+}
+
+.cmp08-untracked {
+  color: var(--warning);
+  font-weight: 600;
+}
+
+/* A phone has no room for seven columns: each row becomes a card, the
+   description on top and one "label  amount" line per figure under it. */
+@media (max-width: 719px) {
+  .cmp08-table--stack thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+
+  .cmp08-table--stack,
+  .cmp08-table--stack tbody,
+  .cmp08-table--stack tr,
+  .cmp08-table--stack td {
+    display: block;
+    width: 100%;
+  }
+
+  .cmp08-table--stack tr {
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .cmp08-table--stack td {
+    padding: 3px 0;
+    border-bottom: 0;
+  }
+
+  .cmp08-table--stack td.cmp08-sl {
+    color: var(--muted);
+    font-size: 0.78rem;
+  }
+
+  .cmp08-table--stack td.cmp08-sl::before {
+    content: 'Row ';
+  }
+
+  .cmp08-table--stack td.cmp08-desc {
+    min-width: 0;
+    padding-bottom: 6px;
+    font-weight: 600;
+  }
+
+  .cmp08-table--stack td[data-label] {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .cmp08-table--stack td[data-label]::before {
+    content: attr(data-label);
+    color: var(--muted);
+    font-weight: 400;
+    text-align: left;
+  }
+
+  .cmp08-table--stack td.cmp08-empty {
+    display: none;
+  }
+}
+
+.cmp08-quarters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+}
+
+.cmp08-quarter {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.cmp08-quarter[aria-pressed='true'] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent) inset;
+}
+
+.cmp08-status {
+  align-self: flex-start;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.cmp08-status--muted {
+  background: rgb(var(--rgb-info) / 0.1);
+  color: var(--muted);
+}
+
+.cmp08-status--ok {
+  background: rgb(var(--rgb-success) / 0.16);
+}
+
+.cmp08-status--warn {
+  background: rgb(var(--rgb-warning) / 0.18);
+}
+
+.cmp08-status--danger {
+  background: rgb(var(--rgb-danger) / 0.2);
+}
+
+/* Document templates editor */
+.tpl-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 1100px) {
+  .tpl-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.tpl-code {
+  width: 100%;
+  min-height: 320px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgb(var(--rgb-bg) / 0.6);
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  tab-size: 2;
+  resize: vertical;
+}
+
+.tpl-code--css {
+  min-height: 180px;
+}
+
+.tpl-palette {
+  position: sticky;
+  top: calc(var(--app-header-height) + 12px);
+  max-height: calc(100vh - var(--app-header-height) - 24px);
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.tpl-palette h4 {
+  margin: 14px 0 6px;
+  font-size: 0.78rem;
+  text-transform: none;
+  color: var(--text-muted);
+}
+
+.tpl-var {
+  display: block;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.tpl-var:hover,
+.tpl-var:focus-visible {
+  background: rgb(var(--rgb-overlay) / 0.06);
+}
+
+.tpl-var code {
+  font-size: 0.78rem;
+  color: var(--accent);
+}
+
+.tpl-var small {
+  display: block;
+  color: var(--text-muted);
+  font-size: 0.74rem;
+  line-height: 1.35;
+}
+
+.tpl-preview {
+  height: 640px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.tpl-preview iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  transform-origin: top left;
+}
+
+.tpl-error {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgb(var(--rgb-danger) / 0.14);
+  color: var(--text);
+  font-size: 0.86rem;
+}
+
+.tpl-list {
+  display: grid;
+  gap: 10px;
+}
+
+.tpl-card {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
 /* The rail is desktop-only: the mobile drawer is always full width, so every
    rule below stays inside this breakpoint. */
 @media (min-width: 768px) {
@@ -6007,7 +6363,8 @@ a.invoice-row {
   }
 
   /* 68px cannot hold a company name or an FY label. */
-  .app-shell--rail .sidebar__fy {
+  .app-shell--rail .sidebar__fy,
+  .app-shell--rail .sidebar__scheme {
     display: none;
   }
 
@@ -7705,21 +8062,20 @@ a.ledger-chip:focus-visible {
 
 /* ── Touch targets ────────────────────────────────────────────────── */
 
-/* On a phone the row action icons were 36x36 and the pagination buttons 34px
-   tall — under the ~40px a thumb needs. Scoped to coarse pointers so the
-   desktop density these were tuned for is untouched. */
+/* Give text buttons a 44px minimum height and icon buttons a 44px square
+   target on touch screens without increasing the desktop control sizes. */
 @media (pointer: coarse) {
   .button {
-    min-height: 42px;
+    min-height: 44px;
   }
 
   .button--icon {
-    width: 40px;
-    height: 40px;
+    width: 44px;
+    height: 44px;
   }
 
   .button--small {
-    min-height: 40px;
+    min-height: 44px;
     padding: 8px 14px;
   }
 
@@ -7729,10 +8085,41 @@ a.ledger-chip:focus-visible {
   }
 
   .sidebar-toggle {
-    min-height: 40px;
+    min-width: 44px;
+    min-height: 44px;
   }
 
   .field-hint .link-button {
+    min-height: 44px;
+  }
+
+  /* Top-bar and menu icon buttons, and the menu links under them (#1884). */
+  .theme-toggle,
+  .sidebar__close {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .sidebar__link {
+    min-height: 44px;
+  }
+
+  /* Date range chips and the report filter boxes beside them (#1884). */
+  .scope-preset {
+    min-height: 44px;
+  }
+
+  .scope-bar .input {
+    min-height: 44px;
+  }
+
+  /* Ledger name and its call / WhatsApp chips, and the converted bill
+     number link on the Quotations list (#1884). */
+  .ledger-card__name,
+  .ledger-chip,
+  .quotation-converted-link {
+    display: inline-flex;
+    align-items: center;
     min-height: 44px;
   }
 }
@@ -11186,6 +11573,21 @@ a.ledger-chip:focus-visible {
   margin: -8px 0 16px;
 }
 
+/* Quick-add item form (issue 1912): the one line under the pinned header when Save is
+   refused for empty fields, and the link that opens the optional fields. */
+.product-quick-create__refusal {
+  margin: 0 0 6px;
+}
+
+.product-quick-create__more-toggle {
+  justify-self: start;
+  font-size: 0.86rem;
+}
+
+.product-quick-create__more[hidden] {
+  display: none;
+}
+
 /* The composer after "Exit walkthrough", before the first invoice (#963):
    what to do next, and a way to start the walkthrough again. */
 .composer-next-step {
@@ -13434,7 +13836,8 @@ a.ledger-chip:focus-visible {
 }
 
 @media (max-width: 720px) {
-  .quotations-table {
+  .quotations-table,
+  .delivery-challans-table-wrap {
     display: none;
   }
 

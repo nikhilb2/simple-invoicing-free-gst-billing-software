@@ -17,14 +17,36 @@ export function ewayIssuesTitle(count: number, noticeShown: boolean): string {
   return count >= 2 ? 'Still need one? Fix these first' : 'Still need one? Fix this first';
 }
 
-export default function EwayThresholdNotice({ text, isChallan, onClose }: Props) {
+export function ewayServicesOnlyTitle(isChallan: boolean): string {
+  return `This ${isChallan ? 'challan' : 'bill'} has only services, so it doesn’t need an E-Way Bill.`;
+}
+
+type NoticeBoxProps = { title: string; text: string; testId: string; onClose: () => void };
+
+function NoticeBox({ title, text, testId, onClose }: NoticeBoxProps) {
   return (
-    <div className="marketplace-note marketplace-note--emphasis in-app-notice eway-small-bill-notice" data-testid="eway-small-bill-notice">
-      <strong className="in-app-notice__title">{ewayThresholdTitle(isChallan)}</strong>
+    <div className="marketplace-note marketplace-note--emphasis in-app-notice eway-small-bill-notice" data-testid={testId}>
+      <strong className="in-app-notice__title">{title}</strong>
       <span>{text}</span>
       <button type="button" className="button button--ghost button--small eway-small-bill-notice__close" onClick={onClose}>
         Close
       </button>
     </div>
+  );
+}
+
+export default function EwayThresholdNotice({ text, isChallan, onClose }: Props) {
+  return <NoticeBox title={ewayThresholdTitle(isChallan)} text={text} testId="eway-small-bill-notice" onClose={onClose} />;
+}
+
+/** The whole E-Way Bill window for a bill or challan with no goods on it (#1913). */
+export function EwayServicesOnlyNotice({ isChallan, onClose }: Omit<Props, 'text'>) {
+  return (
+    <NoticeBox
+      title={ewayServicesOnlyTitle(isChallan)}
+      text="E-Way Bills are only for moving goods. Services (SAC codes) never need one."
+      testId="eway-services-only-notice"
+      onClose={onClose}
+    />
   );
 }

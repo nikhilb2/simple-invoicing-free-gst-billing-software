@@ -28,3 +28,15 @@ export const companySetupQuery = {
   queryFn: fetchCompanySetup,
   retry: false,
 } as const;
+
+/**
+ * The shared profile for the Company page's GST registration card, read only
+ * once the page has a company. A user with no company holds a 409 and no data
+ * under this key; a new observer on such a query refetches on mount, which puts
+ * it back to pending, and the route guard then swaps the page for "Loading
+ * company profile..." and unmounts it. Every remount started another refetch,
+ * so a new user never saw the setup form.
+ */
+export function companyPageProfileQuery(companyId: number) {
+  return { ...companySetupQuery, enabled: companyId > 0 };
+}

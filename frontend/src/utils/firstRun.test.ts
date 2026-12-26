@@ -109,6 +109,13 @@ describe('voucherTypeOptions', () => {
     ]);
   });
 
+  it('names the locked sales bill a Bill of Supply for a composition conversion (#1882)', () => {
+    expect(voucherTypeOptions({ firstRunChange: false, allowOffers: false, billOfSupply: true })[0])
+      .toEqual({ value: 'sales', label: 'Bill of Supply' });
+    expect(voucherTypeOptions({ firstRunChange: false, allowOffers: false })[0])
+      .toEqual({ value: 'sales', label: 'Sales' });
+  });
+
   it('leaves out quotation and proforma when editing or converting', () => {
     expect(voucherTypeOptions({ firstRunChange: false, allowOffers: false }).map((o) => o.value)).toEqual(['sales', 'purchase', 'payment', 'receipt']);
   });

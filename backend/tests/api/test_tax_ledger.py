@@ -11,7 +11,7 @@ from sqlalchemy.pool import StaticPool
 from fastapi import HTTPException
 
 from src.api.routes import ledgers as ledgers_route
-from src.api.routes.ledgers import _doc_range, _doc_ranges, get_tax_ledger, gstr1_export_csv, gstr1_export_json, gstr1_export_pdf, gstr1_summary, gstr1_validate
+from src.api.routes.ledgers import _doc_range, _doc_ranges, download_tax_ledger_pdf, get_tax_ledger, gstr1_export_csv, gstr1_export_json, gstr1_export_pdf, gstr1_summary, gstr1_validate
 from src.api.routes.gstr3b import gstr3b_worksheet
 from src.core import analytics
 from src.db.base import Base
@@ -2914,3 +2914,102 @@ def test_gstr1_refused_export_records_no_event(db_session, gstr1_events):
         )
     assert exc.value.status_code == 400
     assert [item for item in gstr1_events.captured if item[0] == "gstr1_exported"] == []
+
+
+def test_tax_ledger_pdf_formats_indian_currency_negatives_and_other_currencies(db_session, monkeypatch):
+    user, ledger = _seed_basics(db_session)
+    company = _make_company()
+    company.currency_code = "INR"
+    db_session.add(company)
+    db_session.flush()
+    ledger.company_id = company.id
+
+    sale = _add_invoice_with_item(
+        db_session, ledger, user,
+        voucher_type="sales", invoice_number="S-300K", when=datetime(2026, 10, 10, 9, 0, 0),
+        gst_rate=18, taxable_amount=300000, cgst_amount=27000, sgst_amount=27000, igst_amount=0,
+    )
+    purchase = _add_invoice_with_item(
+        db_session, ledger, user,
+        voucher_type="purchase", invoice_number="P-1250", when=datetime(2026, 10, 11, 9, 0, 0),
+        gst_rate=18, taxable_amount=1250, cgst_amount=0, sgst_amount=0, igst_amount=650,
+    )
+    sale.company_id = company.id
+    purchase.company_id = company.id
+    db_session.commit()
+
+    captured = []
+    monkeypatch.setattr(ledgers_route, "render_pdf", lambda html, paper=None: captured.append((html, paper)) or b"%PDF")
+
+    for paper in ("a4", "a5"):
+        captured.clear()
+        download_tax_ledger_pdf(
+            from_date=OCT_2026[0], to_date=OCT_2026[1],
+            voucher_type=None, gst_rate=None, paper=paper,
+            db=db_session, _=user, active_company=company,
+        )
+        ((html, resolved_paper),) = captured
+        assert resolved_paper == paper
+        assert "₹3,00,000.00" in html
+        assert "₹2,98,750.00" in html
+        assert "₹3,52,100.00" in html
+        assert "₹1,250.00" in html
+        assert "₹27,000.00" in html
+        assert "-₹650.00" in html
+        assert "₹300,000.00" not in html
+        assert "₹-650.00" not in html
+
+    company.currency_code = "AED"
+    db_session.commit()
+    for paper in ("a4", "a5"):
+        captured.clear()
+        download_tax_ledger_pdf(
+            from_date=OCT_2026[0], to_date=OCT_2026[1],
+            voucher_type=None, gst_rate=None, paper=paper,
+            db=db_session, _=user, active_company=company,
+        )
+        ((aed_html, resolved_paper),) = captured
+        assert resolved_paper == paper
+        assert "₹" not in aed_html
+        assert "AED 300,000.00" in aed_html
+        assert "AED 1,250.00" in aed_html
+        assert "-AED 650.00" in aed_html
+
+
+def test_gstr1_pdf_formats_indian_currency_grouping(db_session, monkeypatch):
+    user, ledger, company = _unregistered(db_session)
+    b2b_buyer = Buyer(
+        name="Registered Co", address="10 Trade St", gst="29ABCDE1234F1ZW",
+        phone_number="9888888888", email="b2b@example.com",
+    )
+    db_session.add(b2b_buyer)
+    db_session.flush()
+    _add_invoice_with_item(
+        db_session, b2b_buyer, user,
+        voucher_type="sales", invoice_number="B2B-250K", when=datetime(2026, 10, 6, 9, 0, 0),
+        gst_rate=18, taxable_amount=250000, cgst_amount=22500, sgst_amount=22500, igst_amount=0,
+    )
+    sale = _b2c_sale(db_session, ledger, user, "A-300K", 300000)
+    _b2c_sale(db_session, ledger, user, "A-NIL", 1250, rate=0)
+    _b2c_note(db_session, ledger, user, sale, "CN-150K", 150000)
+
+    captured = []
+    monkeypatch.setattr(ledgers_route, "render_pdf", lambda html, paper=None: captured.append((html, paper)) or b"%PDF")
+
+    for paper in ("a4", "a5"):
+        captured.clear()
+        gstr1_export_pdf(
+            from_date=OCT_2026[0], to_date=OCT_2026[1], paper=paper,
+            db=db_session, current_user=user, active_company=company,
+        )
+        ((html, resolved_paper),) = captured
+        assert resolved_paper == paper
+        assert "₹2,50,000.00" in html
+        assert "₹3,00,000.00" in html
+        assert "₹27,000.00" in html
+        assert "₹54,000.00" in html
+        assert "₹1,250.00" in html
+        assert "₹1,50,000.00" in html
+        assert "₹250,000.00" not in html
+        assert "₹300,000.00" not in html
+        assert "₹150,000.00" not in html

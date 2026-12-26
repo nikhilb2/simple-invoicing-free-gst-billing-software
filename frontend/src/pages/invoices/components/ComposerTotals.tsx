@@ -30,6 +30,8 @@ export type ComposerTotalsProps = {
   subtotal: number;
   discount: ComposerTotalsDiscount;
   taxableAmount: number;
+  /** No GST is charged (a bill of supply, or its quotation): the row is the value of supply, as on the PDF (#1882). */
+  valueOfSupply?: boolean;
   gstRows: { label: string; amount: number }[];
   tcs?: { label: string; amount: number } | null;
   /** Null when round off is not ticked. */
@@ -114,8 +116,9 @@ function DiscountRow({ discount, currencyCode }: { discount: ComposerTotalsDisco
  * its own order: Taxable value, GST, Discount, and the rest.
  */
 export default function ComposerTotals({
-  mode, currencyCode, subtotal, discount, taxableAmount, gstRows, tcs, roundOff, total, hint, note,
+  mode, currencyCode, subtotal, discount, taxableAmount, valueOfSupply = false, gstRows, tcs, roundOff, total, hint, note,
 }: ComposerTotalsProps) {
+  const taxableLabel = valueOfSupply ? 'Value of supply' : 'Taxable value';
   const money = (value: number) => signedCurrency(value, currencyCode);
   const gst = gstRows.map((row) => <Row key={row.label} label={row.label} value={money(row.amount)} variant="muted" />);
   const showSubtotal = discount.open && discount.value.trim() !== '';
@@ -131,7 +134,7 @@ export default function ComposerTotals({
       ) : null}
       {mode === 'after_tax' ? (
         <>
-          <Row label="Taxable value" value={money(taxableAmount)} />
+          <Row label={taxableLabel} value={money(taxableAmount)} />
           {gst}
           <DiscountRow discount={discount} currencyCode={currencyCode} />
         </>
@@ -139,7 +142,7 @@ export default function ComposerTotals({
         <>
           {showSubtotal ? <Row label="Subtotal" value={money(subtotal)} /> : null}
           <DiscountRow discount={discount} currencyCode={currencyCode} />
-          <Row label="Taxable value" value={money(taxableAmount)} />
+          <Row label={taxableLabel} value={money(taxableAmount)} />
           {gst}
         </>
       )}

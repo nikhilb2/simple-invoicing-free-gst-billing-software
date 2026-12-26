@@ -29,6 +29,14 @@ describe('BillTypeRow', () => {
     expect(html).not.toContain('<select');
     expect(html.indexOf('Bill type')).toBeLessThan(html.indexOf('Sales invoice'));
   });
+
+  it('shows Bill of Supply when composing a composition-scheme Bill of Supply', () => {
+    const html = renderToString(<BillTypeRow billOfSupply onChange={noop} />);
+    expect(html).toContain('Bill type');
+    expect(html).toContain('Bill of Supply');
+    expect(html).not.toContain('Sales invoice');
+    expect(html).toContain('>Change</button>');
+  });
 });
 
 describe('VoucherTypeSelect', () => {

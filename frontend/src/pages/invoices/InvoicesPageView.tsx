@@ -61,6 +61,7 @@ import {
 } from '../../utils/invoiceRepeat';
 import { EMPTY_TCS_FORM, buildTcsPayload, effectiveTcsRate, findTcsSection, reconcileTcsSection, tcsFormForCopy, tcsFormFromDocument, tcsFormOnBuyerChange, tcsTotalsInput, type TcsFormState } from './tcsForm';
 import { editingInvoiceTitle } from './editingTitle';
+import { billCarriesTax, BILL_OF_SUPPLY, conversionBannerTitle, isComposition } from '../../features/composition/composition';
 import { duplicatedFromFields } from './duplicatedFrom';
 import { lineNeedsSerials, unserialedProductIds } from './serialLines';
 import TcsFields from './components/TcsFields';
@@ -102,10 +103,12 @@ import SerialPickerModal from './components/SerialPickerModal';
 import StockUpdateModal from './components/StockUpdateModal';
 import ReceiptModal from '../../components/ReceiptModal';
 import { counterpartyFor } from './counterparty';
+import { focusLineQty } from './focusLineQty';
 import { hasFinePointer, shouldAutofocusCustomer, urlBlocksCustomerAutofocus } from './customerAutofocus';
 import { billingAsLine, isDefaultEntry, savedDocumentsLabel, savedDocumentsRoute, totalBarLabel } from './composerMobile';
 import {
   initialLineDetails,
+  interstateBillOfSupplyWarning,
   keepLineDetailsOpen as keptLineDetailsOpen,
   lineDetailsOpen,
   lineGstLabel,
@@ -129,7 +132,7 @@ import CustomerNotice from './components/CustomerNotice';
 import { itemNotice, itemProblem, linePickedWith, lineUnpicked, nextUnsavedLineId, priceAfterAdd, recheckTypedLines, sheetPriceFromLine, type TypedItemCheck } from './typedItem';
 import TypedItemNotice from './components/TypedItemNotice';
 import BilledRateNote from './components/BilledRateNote';
-import { billedRateChange, lineAtCurrentRate, lineGstRateFor, savedLineGstRate, savedRateAfterPick, withEditGstRates } from './billedRate';
+import { billedRateChange, lineAtCurrentRate, lineGstRateFor as billedLineGstRate, savedLineGstRate, savedRateAfterPick, withEditGstRates } from './billedRate';
 import { createItem, lineDiscountType, type InvoiceFormItem } from './types';
 import { allowDecimalsPayload, canEditProducts } from './allowDecimals';
 import { useAuth } from '../../context/AuthContext';
@@ -338,6 +341,9 @@ export default function InvoicesPage() {
   const [scanTargetItemId, setScanTargetItemId] = useState<number | null>(null);
   const [editingInvoiceId, setEditingInvoiceId] = useState<number | null>(null);
   const [editingInvoiceNumber, setEditingInvoiceNumber] = useState<string | null>(null);
+  /* What the invoice being edited was when it was saved: a bill of supply stays one, and
+     an old tax invoice keeps its tax even after the company moved to the composition scheme. */
+  const [editingSavedKind, setEditingSavedKind] = useState<Pick<Invoice, 'id' | 'voucher_type' | 'bill_of_supply'> | null>(null);
   /** Products the invoice being edited billed without serials (#1104). Read only while editing. */
   const [editUnserialedProductIds, setEditUnserialedProductIds] = useState<number[]>([]);
   /** The form follows the backend: on an edit, a product the invoice billed without serials takes none. */
@@ -748,6 +754,21 @@ export default function InvoicesPage() {
     ? isInterstatePlaceOfSupply(placeOfSupply, company?.gst)
     : isInterstateSupply(company?.gst, selectedLedger?.gst);
 
+  /* Composition scheme: a bill of supply (and its quotation) charges no GST, whatever
+     the product's rate. Every total, line amount and hint below reads the rate here. */
+  const savedKind = editingSavedKind && editingSavedKind.id === editingInvoiceId ? editingSavedKind : null;
+  const chargesGst = billCarriesTax({ voucherType, isQuote, company, existing: savedKind });
+  const isBillOfSupply = !chargesGst && voucherType === 'sales' && !isQuote;
+  const interstateBillWarning = interstateBillOfSupplyWarning({
+    isBillOfSupply,
+    interstate: composerInterstateSupply,
+    placeOfSupply,
+    companyGst: company?.gst,
+    customer: selectedLedger,
+  });
+  const lineGstRateFor = (line: Parameters<typeof billedLineGstRate>[0], product: Parameters<typeof billedLineGstRate>[1]) =>
+    chargesGst ? billedLineGstRate(line, product) : 0;
+
   const firstItem = items[0];
   const firstProduct = products.find((p) => p.id === Number(firstItem?.productId));
   const firstLineGstExample = priceIncludesGstExample({
@@ -873,7 +894,7 @@ export default function InvoicesPage() {
     if (repeatSerialLines && repeatOn) setRepeatOn(false);
   }, [repeatSerialLines, repeatOn]);
   const moreOptionsHint = moreOptionsRepeatPrefix(repeatActive ? repeatDay : null)
-    + moreOptionsSummary({ voucherType, inUse: advancedInUse });
+    + moreOptionsSummary({ voucherType, inUse: advancedInUse, chargesGst });
   const { data: dueToRepeat } = useQuery({
     queryKey: invoiceQueryKeys.dueToRepeat,
     queryFn: fetchBillsDueToRepeat,
@@ -1479,7 +1500,9 @@ export default function InvoicesPage() {
     if (rechecked.picked.length > 0) commitItems(rechecked.lines);
     setItemChecks(rechecked.checks);
     flashLine(itemId);
-    if (productCreateFromFix) focusNextUnsavedLine(itemId, rechecked.lines, rechecked.checks);
+    if (productCreateFromFix && focusNextUnsavedLine(itemId, rechecked.lines, rechecked.checks)) return;
+    /* Not the item box: closing the sheet gives it focus back, which opens its list over "+ Add line item" (issue 1912). */
+    window.setTimeout(() => focusLineQty(document, itemId), 0);
   }
 
   /**
@@ -1488,12 +1511,12 @@ export default function InvoicesPage() {
    * so ten typed lines are tap, GST %, Save, tap… If none is left, focus stays
    * where it goes today.
    */
-  function focusNextUnsavedLine(fromId: number, lines: readonly InvoiceFormItem[], checks: Readonly<Record<number, TypedItemCheck>>) {
+  function focusNextUnsavedLine(fromId: number, lines: readonly InvoiceFormItem[], checks: Readonly<Record<number, TypedItemCheck>>): boolean {
     const nextId = nextUnsavedLineId(
       lines.map((item) => ({ id: item.id, unsaved: item.id !== fromId && itemProblem(item.productId, item.typedName, checks[item.id])?.kind === 'item-unsaved' })),
       fromId,
     );
-    if (nextId === null) return;
+    if (nextId === null) return false;
     /* After the sheet has closed and the line has re-rendered. */
     window.setTimeout(() => {
       const button = document.getElementById(`invoice-product-${nextId}-fix`);
@@ -1502,6 +1525,7 @@ export default function InvoicesPage() {
       /* focusVisible: the ring shows after a tap on Save too, so the person sees where they are. */
       button.focus({ preventScroll: true, focusVisible: true } as FocusOptions);
     }, 0);
+    return true;
   }
 
   useEffect(() => {
@@ -1960,7 +1984,7 @@ export default function InvoicesPage() {
         valid_until: validUntil || null,
         place_of_supply: placeOfSupply || null,
         reference_notes: referenceNotes.trim() || null,
-        tax_inclusive: taxInclusive,
+        tax_inclusive: chargesGst && taxInclusive,
         apply_round_off: applyRoundOff,
         discount_type: invoiceDiscountType || null,
         discount_value: invoiceDiscountValue ? Number(invoiceDiscountValue) : null,
@@ -2008,6 +2032,7 @@ export default function InvoicesPage() {
     setError('');
     setSuccess('');
     setEditingInvoiceId(invoice.id);
+    setEditingSavedKind({ id: invoice.id, voucher_type: invoice.voucher_type, bill_of_supply: invoice.bill_of_supply ?? false });
     setEditingInvoiceNumber(invoice.invoice_number);
     setChallanConversion(null);
     setChallanConversionOutOfDate(false);
@@ -2327,7 +2352,7 @@ export default function InvoicesPage() {
         due_date: resolvedDueDate ?? invoiceDate,
         supplier_invoice_number: voucherType === 'purchase' ? (supplierInvoiceNumber.trim() || null) : null,
         reference_notes: isSaleLike ? (referenceNotes.trim() || null) : null,
-        tax_inclusive: taxInclusive,
+        tax_inclusive: chargesGst && taxInclusive,
         apply_round_off: applyRoundOff,
         discount_type: invoiceDiscountType || null,
         discount_value: invoiceDiscountValue ? Number(invoiceDiscountValue) : null,
@@ -2371,6 +2396,7 @@ export default function InvoicesPage() {
         setSuccess(invoiceToastMessage({
           action: 'edit',
           voucherType: voucherType === 'purchase' ? 'purchase' : 'sales',
+          billOfSupply: Boolean(res.data.bill_of_supply),
           number: res.data.invoice_number,
           lines: payload.items,
           products,
@@ -2381,7 +2407,15 @@ export default function InvoicesPage() {
         }
       } else if (challanConversion) {
         saved = await convertDeliveryChallan(challanConversion.challan_id, { ...payload, challan_updated_at: challanConversion.invoice.challan_updated_at });
-        setSuccess(`Invoice ${saved.invoice_number} created from delivery challan ${challanConversion.challan_number}.`);
+        setSuccess(invoiceToastMessage({
+          action: 'fromChallan',
+          voucherType: 'sales',
+          billOfSupply: Boolean(saved.bill_of_supply),
+          number: saved.invoice_number,
+          sourceNumber: challanConversion.challan_number,
+          lines: payload.items,
+          products,
+        }));
         setPreviewInvoice(saved);
         clearQuotationParams();
         await queryClient.invalidateQueries({ queryKey: deliveryChallanQueryKeys.all });
@@ -2391,6 +2425,7 @@ export default function InvoicesPage() {
         setSuccess(invoiceToastMessage({
           action: 'fromQuotation',
           voucherType: 'sales',
+          billOfSupply: Boolean(res.data.bill_of_supply),
           number: res.data.invoice_number,
           sourceNumber: conversion.quotation_number,
           lines: payload.items,
@@ -2411,6 +2446,7 @@ export default function InvoicesPage() {
         const baseMsg = invoiceToastMessage({
           action: 'create',
           voucherType: voucherType === 'purchase' ? 'purchase' : 'sales',
+          billOfSupply: Boolean(res.data.bill_of_supply),
           number: res.data.invoice_number,
           lines: payload.items,
           products,
@@ -2848,13 +2884,14 @@ export default function InvoicesPage() {
     openedAsQuote,
     firstRunChange: billTypeChanged && isFirstRun(companyHasInvoice) && !urlPicksDocument && !composerLocked,
     allowOffers: !editingInvoiceId && !conversion && !challanConversion,
+    billOfSupply: isBillOfSupply && Boolean(conversion || challanConversion),
   });
   /* The name is the option's own in the list now on screen; a type the list does not offer (a composer opened as a quotation) cannot be gone back to, so nothing is said. */
   const keptTypeLabel = keptTypeLine && draftEligible && keptTypeLine.companyId === activeCompanyId()
     ? typeOptions.find((option) => option.value === keptTypeLine.from)?.label
     : undefined;
   const billTypeBlock = billTypeRow ? (
-    <BillTypeRow onChange={() => setBillTypeChanged(true)} />
+    <BillTypeRow billOfSupply={isBillOfSupply} onChange={() => setBillTypeChanged(true)} />
   ) : (
     <VoucherTypeSelect
       openedAsQuote={openedAsQuote}
@@ -2909,6 +2946,7 @@ export default function InvoicesPage() {
         <PlaceOfSupplyLine
           code={placeOfSupply}
           interstate={composerInterstateSupply}
+          chargesGst={chargesGst}
           onChange={() => {
             setPlaceOfSupplyChangeFor(selectedLedgerId);
             setFocusTargetId('invoice-place-of-supply');
@@ -3065,7 +3103,7 @@ export default function InvoicesPage() {
           product is made from the picker's "+ Add new item". */}
       <div className="line-items__header">
         <p className="eyebrow" style={{ margin: 0 }}>Items</p>
-        {taxInclusive ? (
+        {taxInclusive && chargesGst ? (
           <PricesIncludeGstNote
             onChange={() => {
               openMoreOptions();
@@ -3337,7 +3375,7 @@ export default function InvoicesPage() {
                   line and in the totals (#1214). "GST 5%" over the amount on a
                   phone, a GST and an Amount column wider (#1219). */}
               <div className="line-item__price">
-                {selectedProduct ? (
+                {selectedProduct && chargesGst ? (
                   <span className="line-item__gst">{lineGstLabel(gstRate)}</span>
                 ) : null}
                 <span className="line-item__amount">
@@ -3508,6 +3546,27 @@ export default function InvoicesPage() {
 
           <p className="muted-text composer-billing-line" data-testid="composer-billing-line">{billingAsLine(company?.name, company?.gst)}</p>
 
+          {voucherType === 'purchase' && isComposition(company) ? (
+            <p className="scheme-note scheme-note--info composer-scheme-note" role="note" data-testid="composer-no-itc">
+              <span>
+                Composition scheme: record the supplier&apos;s GST as billed, but it is <strong>not input tax credit</strong>.
+                It is part of the cost of the purchase and is never set off against your CMP-08 tax (section 10(4)).
+              </span>
+            </p>
+          ) : null}
+          {!chargesGst ? (
+            <p className="scheme-note composer-scheme-note" role="note" data-testid="composer-bill-of-supply">
+              <span>
+                <strong>{isBillOfSupply ? BILL_OF_SUPPLY : 'Composition scheme'}:</strong> no GST is charged.
+              </span>
+            </p>
+          ) : null}
+          {interstateBillWarning ? (
+            <p className="field-warning" role="alert" data-testid="composer-interstate-bill-of-supply">
+              {interstateBillWarning}
+            </p>
+          ) : null}
+
           {repeatAlreadyMade ? (
             <div className="repeat-notice repeat-notice--error" role="alert" data-testid="repeat-already-made">
               <p className="repeat-notice__body">{repeatAlreadyMade}</p>
@@ -3560,7 +3619,7 @@ export default function InvoicesPage() {
 
           {conversion ? (
             <div className="summary-box" data-testid="quotation-conversion-banner">
-              <p className="eyebrow">Creating a tax invoice from {conversion.quotation_number}</p>
+              <p className="eyebrow">{conversionBannerTitle(isBillOfSupply, conversion.quotation_number)}</p>
               <p className="muted-text">
                 Review it, scan any serials and save. This takes stock out, uses the next invoice number and closes the {conversion.document_type === 'proforma' ? 'proforma' : 'quotation'}.
               </p>
@@ -3613,7 +3672,7 @@ export default function InvoicesPage() {
 
           {challanConversion ? (
             <div className="summary-box" data-testid="challan-conversion-banner">
-              <p className="eyebrow">Creating a tax invoice from delivery challan {challanReferenceText(challanConversion.challan_number, challanConversion.challan_date)}</p>
+              <p className="eyebrow">{conversionBannerTitle(isBillOfSupply, `delivery challan ${challanReferenceText(challanConversion.challan_number, challanConversion.challan_date)}`)}</p>
               <p className="muted-text">
                 Review it and save. The challan&apos;s goods are already out of stock, so only quantity changes move stock now. Saving marks the challan as invoiced.
               </p>
@@ -3678,7 +3737,9 @@ export default function InvoicesPage() {
             {stockShortage ? (
               <div ref={stockShortageRef} className="form-error stock-shortage" role="alert" data-testid="stock-shortage">
                 <p style={{ margin: 0 }}>
-                  Only {stockShortage.available} {stockShortage.productName} in stock. This bill needs {stockShortage.required}.
+                  {editingInvoiceId
+                    ? <>Only {stockShortage.available} {stockShortage.productName} in stock. This change needs {stockShortage.required} more.</>
+                    : <>Only {stockShortage.available} {stockShortage.productName} in stock. This bill needs {stockShortage.required}.</>}
                 </p>
                 <p style={{ margin: 0 }}>
                   Your bill stays as you filled it in. Add the stock, then tap {editingInvoiceId ? 'Update invoice' : 'Create invoice'} again.
@@ -3735,7 +3796,10 @@ export default function InvoicesPage() {
                   inputRef: billDiscountInputRef,
                 }}
                 taxableAmount={totals.taxableAmount}
-                gstRows={composerInterstateSupply
+                valueOfSupply={!chargesGst}
+                gstRows={!chargesGst
+                  ? []
+                  : composerInterstateSupply
                   ? [{ label: 'IGST', amount: gstHeads(totals.taxAmount, true).igstAmount }]
                   : [
                     { label: 'CGST', amount: gstHeads(totals.taxAmount, false).cgstAmount },
@@ -4006,7 +4070,7 @@ export default function InvoicesPage() {
                   ) : null}
                 </div>
 
-                <TaxInclusiveToggle
+                {chargesGst ? <TaxInclusiveToggle
                   id="invoice-tax-inclusive"
                   checked={taxInclusive}
                   onChange={(checked) => {
@@ -4015,7 +4079,7 @@ export default function InvoicesPage() {
                   }}
                   example={firstLineGstExample}
                   rowClassName="composer-setting-target"
-                />
+                /> : null}
 
                 {showsStockQuickAction(voucherType) ? (
                   <button type="button" className="link-button link-button--tap composer-more-options__stock" onClick={() => openStockUpdateModal()}>
@@ -4067,9 +4131,19 @@ export default function InvoicesPage() {
                   {submitting ? 'Saving...' : `${editingQuotation ? 'Update' : 'Create'} ${documentName}`}
                 </button>
               ) : (
-                <button data-tour="create-invoice" className={createInvoiceQuiet ? 'button button--ghost' : 'button button--primary'} disabled={submitting} title={editingInvoiceId ? 'Update invoice' : 'Create invoice'} aria-label={editingInvoiceId ? 'Update invoice' : 'Create invoice'} aria-describedby={showSubmitHint ? COMPOSER_SUBMIT_HINT_ID : undefined}>
-                  {submitting ? (editingInvoiceId ? 'Updating invoice...' : 'Creating invoice...') : editingInvoiceId ? 'Update invoice' : 'Create invoice'}
-                </button>
+                (() => {
+                  const billLabel = isBillOfSupply
+                    ? (editingInvoiceId ? 'Update bill of supply' : 'Create bill of supply')
+                    : (editingInvoiceId ? 'Update invoice' : 'Create invoice');
+                  const busyLabel = isBillOfSupply
+                    ? (editingInvoiceId ? 'Updating bill of supply...' : 'Creating bill of supply...')
+                    : (editingInvoiceId ? 'Updating invoice...' : 'Creating invoice...');
+                  return (
+                    <button data-tour="create-invoice" className={createInvoiceQuiet ? 'button button--ghost' : 'button button--primary'} disabled={submitting} title={billLabel} aria-label={billLabel} aria-describedby={showSubmitHint ? COMPOSER_SUBMIT_HINT_ID : undefined}>
+                      {submitting ? busyLabel : billLabel}
+                    </button>
+                  );
+                })()
               )}
               </div>
             </div>

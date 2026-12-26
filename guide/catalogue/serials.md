@@ -1,5 +1,6 @@
 ---
-description: "Track serial numbers and IMEIs for phones, laptops and appliances, from purchase to sale, and scan them on invoices."
+title: "Serial numbers and IMEIs on GST invoices"
+description: "Must a GST invoice show a product's serial number or IMEI? What Rule 46 asks for, and how to track, scan and print serials from purchase to sale."
 ---
 
 # Serial numbers and IMEIs
@@ -13,6 +14,12 @@ Once a product is serial-tracked:
 - fractions are not allowed
 - it can appear on only one line per invoice
 - it cannot be produced through Produce Items yet
+
+## Must a GST invoice show serial numbers or IMEIs?
+
+No. The "serial number" in [Rule 46 of the CGST Rules](https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter6/rule46_v1.00.html) is the invoice's own number: consecutive, up to 16 characters, and unique for the financial year (clause (b)). A product's serial number or IMEI is not in the rule's list. For the goods, the invoice must show their HSN code, description and quantity (clauses (g) to (i)).
+
+Many phone and electronics shops print them anyway, so the bill shows which unit was sold when a customer comes back with a warranty claim or a return. Once a product is serial-tracked, the invoice PDF prints its serials under the item name, as **IMEI/SN:** followed by the numbers.
 
 ## Turn it on
 

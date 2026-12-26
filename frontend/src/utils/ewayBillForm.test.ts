@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ROAD_MODE, beforeCatalogueWord, catalogueSearchPath, ewayBillPayload, ewayTextProblems, hasNoEnglishLetter, isCatalogueProblem, isItemTextProblem, nicText, showTransportDoc } from './ewayBillForm';
+import { ROAD_MODE, beforeCatalogueWord, catalogueSearchPath, ewayBillPayload, ewayTextProblems, hasNoEnglishLetter, isCatalogueProblem, isItemTextProblem, isServicesOnly, nicText, showTransportDoc } from './ewayBillForm';
 
 const base = {
   transaction_type: '1',
@@ -125,5 +125,28 @@ describe('the Catalogue link in an item message (#1601)', () => {
   it('searches Catalogue by the item name, encoded', () => {
     expect(catalogueSearchPath('Loose Fittings')).toBe('/catalogue?q=Loose%20Fittings');
     expect(catalogueSearchPath('Ravi & Sons #5')).toBe('/catalogue?q=Ravi%20%26%20Sons%20%235');
+  });
+});
+
+describe('isServicesOnly', () => {
+  const servicesOnly = (noun: 'invoice' | 'challan') => ({
+    field: `${noun}_items`,
+    message: `An E-Way Bill needs at least one item of goods. This ${noun} only has services (SAC codes).`,
+  });
+
+  it('is true for a bill or a challan with only services, whatever else is wrong with it', () => {
+    expect(isServicesOnly([servicesOnly('invoice')])).toBe(true);
+    expect(isServicesOnly([servicesOnly('challan')])).toBe(true);
+    expect(isServicesOnly([{ field: 'invoice_number', message: 'Too long' }, servicesOnly('invoice')])).toBe(true);
+  });
+
+  it('is false when there are goods, so real problems still show', () => {
+    expect(isServicesOnly([])).toBe(false);
+    expect(isServicesOnly([{ field: 'item_12_hsn', message: 'Fan has no HSN code. Add it in Catalogue' }])).toBe(false);
+  });
+
+  it('is false for too many items, which the server reports on the same field', () => {
+    const message = 'This invoice has 251 items. The portal allows at most 250 per E-Way Bill.';
+    expect(isServicesOnly([{ field: 'invoice_items', message }])).toBe(false);
   });
 });

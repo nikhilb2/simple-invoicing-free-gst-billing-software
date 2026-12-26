@@ -969,7 +969,8 @@ def test_pdf_shows_tax_for_b2cl_b2cs_and_credit_notes(client, seller, monkeypatc
     assert response.status_code == 200, response.text
     html = seen[0]
     b2cl = _pdf_row(html, "B2CL (large interstate, no GSTIN)")
-    assert "₹300,000.00" in b2cl
+    assert "₹3,00,000.00" in b2cl
+    assert "₹300,000.00" not in b2cl
     assert "₹0.00" in b2cl
     assert "₹54,000.00" in b2cl
     assert 'colspan="4"' not in b2cl

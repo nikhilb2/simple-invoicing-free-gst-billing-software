@@ -46,7 +46,7 @@ def shortfall_detail(
     """The 400 text for stock that can't cover a reversal, edit or return.
 
     Names the document by its number and the item by its name, never a database
-    id. ``action`` is "cancel", "edit" or "return"; anything else reads as the
+    id. ``action`` is "cancel", "cancel_return", "edit" or "return"; anything else reads as the
     general "not enough in stock" line. Without a product name it falls back to
     the older wording.
 
@@ -60,6 +60,12 @@ def shortfall_detail(
     if not product_name:
         return f"Insufficient inventory while {context}"
     stock, need = _plain_quantity(on_hand), _plain_quantity(needed)
+    if action == "cancel_return" and document:
+        return (
+            f"Can't cancel credit note {document}: it put back {need} {product_name}, but stock is now "
+            f"{stock}. Add stock for {product_name} first, or undo the sales, challans or "
+            "stock changes that used it."
+        )
     if action == "cancel" and document:
         return (
             f"Can't cancel bill {document}: it added {need} {product_name}, but stock is now "
@@ -143,6 +149,7 @@ class InsufficientStockError(HTTPException):
         available: Decimal,
         required: Decimal,
         document: str = "this invoice",
+        detail: str | None = None,
     ) -> None:
         self.product_id = product_id
         self.product_name = product_name
@@ -151,11 +158,15 @@ class InsufficientStockError(HTTPException):
         super().__init__(
             status_code=400,
             detail=(
-                f"Insufficient inventory for {product_name}: only "
-                f"{_plain_quantity(available)} in stock, and {document} needs "
-                f"{_plain_quantity(required)}. Add stock for this product and try again. "
-                "If you don't keep count of its stock, edit the product and turn off "
-                "stock counting (Maintain inventory) instead."
+                detail
+                if detail is not None
+                else (
+                    f"Insufficient inventory for {product_name}: only "
+                    f"{_plain_quantity(available)} in stock, and {document} needs "
+                    f"{_plain_quantity(required)}. Add stock for this product and try again. "
+                    "If you don't keep count of its stock, edit the product and turn off "
+                    "stock counting (Maintain inventory) instead."
+                )
             ),
         )
 
@@ -236,7 +247,8 @@ class InventoryManager:
                 company_id,
             )
 
-        new_quantity = Decimal(str(inventory.quantity or 0)) + quantity_delta
+        on_hand = Decimal(str(inventory.quantity or 0))
+        new_quantity = on_hand + quantity_delta
         if new_quantity < 0 and not defer_shortfall(self.db, product_id):
             logger.warning(
                 "inventory: quantity would go negative for product_id=%s "
@@ -246,17 +258,26 @@ class InventoryManager:
                 quantity_delta,
                 context,
             )
+            detail = shortfall_detail(
+                action,
+                document,
+                product_name,
+                on_hand,
+                -quantity_delta,
+                context,
+                voucher_type,
+            )
+            if action == "edit" and voucher_type == "sales" and product_name:
+                raise InsufficientStockError(
+                    product_id=product_id,
+                    product_name=product_name,
+                    available=on_hand,
+                    required=-quantity_delta,
+                    detail=detail,
+                )
             raise HTTPException(
                 status_code=400,
-                detail=shortfall_detail(
-                    action,
-                    document,
-                    product_name,
-                    Decimal(str(inventory.quantity or 0)),
-                    -quantity_delta,
-                    context,
-                    voucher_type,
-                ),
+                detail=detail,
             )
         if new_quantity >= Decimal(str(QUANTITY_STORAGE_CUTOFF)):
             name = product_name or f"product {product_id}"

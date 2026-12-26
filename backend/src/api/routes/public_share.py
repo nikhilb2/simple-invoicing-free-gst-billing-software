@@ -85,7 +85,8 @@ _PUBLIC_HEADERS = {
 # The page needs no JavaScript whatsoever, so say so and let the browser enforce it.
 _HTML_CSP = (
     "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
-    "script-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"
+    "script-src 'none'; frame-src 'none'; object-src 'none'; "
+    "frame-ancestors 'self'; base-uri 'none'; form-action 'none'"
 )
 
 
@@ -416,7 +417,7 @@ def _whatsapp_destination() -> str:
 def _captions(link: ShareLink, summary: ShareSummary) -> tuple[str, str, str]:
     """(party label, date label, amount label) for the summary card."""
     party, date, amount = _default_captions(link)
-    return party, date, summary.amount_caption or amount
+    return summary.party_caption or party, date, summary.amount_caption or amount
 
 
 def _default_captions(link: ShareLink) -> tuple[str, str, str]:

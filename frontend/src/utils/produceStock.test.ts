@@ -4,6 +4,7 @@ import {
   analyseProduceStock,
   formatPartQuantity,
   maxLineText,
+  serialSentence,
   shortByText,
   shortageSentence,
 } from './produceStock';
@@ -119,5 +120,32 @@ describe('texts', () => {
 
     const fractionalPieces = analyseProduceStock([part(1, 'Sheet', 1.5, 0)], 1, true);
     expect(shortByText(fractionalPieces.parts[0])).toBe('Short by 1.5 Pieces');
+  });
+});
+
+describe('serial numbers', () => {
+  const serial = { component_track_serials: true };
+
+  it('names the first serial-numbered part, at any quantity', () => {
+    const bom = [part(1, 'Seat', 1, 3), part(2, 'Board', 1, 9, serial), part(3, 'Chip', 1, 9, serial)];
+    for (const qty of [0, 1, 100]) {
+      const a = analyseProduceStock(bom, qty, false);
+      expect(maxLineText(a, 'Office Chair')).toBeNull();
+      expect(serialSentence(a, 'Office Chair')).toBe(
+        "Board has serial numbers, so it can't be used up in production yet. Remove it from the recipe of Office Chair.",
+      );
+    }
+  });
+
+  it('a serial-numbered product is blocked even with no serial-numbered part', () => {
+    const a = analyseProduceStock(chair, 1, false, true);
+    expect(maxLineText(a, 'Office Chair')).toBeNull();
+    expect(serialSentence(a, 'Office Chair')).toContain("Office Chair has serial numbers, so it can't be produced here yet.");
+  });
+
+  it('leaves a recipe without serial numbers alone', () => {
+    const a = analyseProduceStock(chair, 1, false);
+    expect(a.serialBlock).toBeNull();
+    expect(serialSentence(a, 'Office Chair')).toBeNull();
   });
 });

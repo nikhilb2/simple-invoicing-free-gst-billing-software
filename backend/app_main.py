@@ -15,7 +15,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from sqlalchemy import text
 
 from src.api.routes import auth, users, products, inventory, invoices, ledgers, company, payments, smtp, email as email_routes, shortcuts, invoice_series as invoice_series_routes, financial_years as financial_years_routes
-from src.api.routes import auth, users, products, product_bulk_updates, inventory, invoices, ledgers, company, payments, smtp, email as email_routes, shortcuts, invoice_series as invoice_series_routes, financial_years as financial_years_routes, credit_notes as credit_notes_routes, backups as backups_routes, company_accounts as company_accounts_routes, bom as bom_routes, email_logs as email_logs_routes, api_keys as api_keys_routes, dashboard as dashboard_routes, analytics as analytics_routes, marketplace as marketplace_routes, serials as serials_routes, oauth as oauth_routes, well_known as well_known_routes, share as share_routes, public_share as public_share_routes, eway_bill as eway_bill_routes, quotations as quotations_routes, delivery_challans as delivery_challans_routes, gstr3b as gstr3b_routes
+from src.api.routes import auth, users, products, product_bulk_updates, inventory, invoices, ledgers, company, payments, smtp, email as email_routes, shortcuts, invoice_series as invoice_series_routes, financial_years as financial_years_routes, credit_notes as credit_notes_routes, backups as backups_routes, company_accounts as company_accounts_routes, bom as bom_routes, email_logs as email_logs_routes, api_keys as api_keys_routes, dashboard as dashboard_routes, analytics as analytics_routes, marketplace as marketplace_routes, serials as serials_routes, oauth as oauth_routes, well_known as well_known_routes, share as share_routes, public_share as public_share_routes, eway_bill as eway_bill_routes, quotations as quotations_routes, delivery_challans as delivery_challans_routes, gstr3b as gstr3b_routes, composition_returns as composition_returns_routes, document_templates as document_templates_routes
 from src.mcp_server import register_mcp
 from src.api.routes import tax_withholding as tax_withholding_routes
 from src.api.routes import tds as tds_routes
@@ -268,14 +268,14 @@ app.add_middleware(
 #   - Its own cookie name, so it cannot collide with anything the SPA sets.
 #   - SameSite=Lax: the provider sends the user back with a top-level GET, which
 #     Lax still carries; a cross-site POST or subresource request does not.
-#   - Ten minutes: a sign-in that takes longer simply starts again.
+#   - Thirty minutes: a sign-in that takes longer simply starts again.
 #   - A key derived from SECRET_KEY rather than SECRET_KEY itself, so the same
 #     bytes never sign both a JWT and a cookie.
 app.add_middleware(
     SessionMiddleware,
     secret_key=hashlib.sha256(b"oauth-session:" + settings.SECRET_KEY.encode()).hexdigest(),
     session_cookie="si_oauth_state",
-    max_age=600,
+    max_age=1800,
     same_site="lax",
     https_only=settings.ENVIRONMENT == "production",
 )
@@ -332,6 +332,8 @@ app.include_router(bom_routes.router, prefix="/api/bom", tags=["bom"])
 app.include_router(invoices.router, prefix="/api/invoices", tags=["invoices"])
 app.include_router(ledgers.router, prefix="/api/ledgers", tags=["ledgers"])
 app.include_router(gstr3b_routes.router, prefix="/api/ledgers/tax-ledger/gstr3b", tags=["ledgers"])
+app.include_router(composition_returns_routes.router, prefix="/api/ledgers/tax-ledger/composition", tags=["ledgers"])
+app.include_router(document_templates_routes.router, prefix="/api/document-templates", tags=["document-templates"])
 app.include_router(company.router, prefix="/api/company", tags=["company"])
 app.include_router(tax_withholding_routes.router, prefix="/api", tags=["tax-withholding"])
 app.include_router(tds_routes.router, prefix="/api/tds", tags=["tds"])

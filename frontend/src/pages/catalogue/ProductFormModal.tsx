@@ -4,6 +4,7 @@ import api, { getApiErrorMessage } from '../../api/client';
 import ModalCloseButton from '../../components/ModalCloseButton';
 import { busyClass, createSubmitGuard, isConnectionOrServerError, SAVE_FAILED_MESSAGE } from '../../utils/saveFeedback';
 import { useEscapeClose } from '../../hooks/useEscapeClose';
+import { useDialogFocus } from '../../hooks/useDialogFocus';
 import type { Product, ProductCreate } from '../../types/api';
 import SerialChips from '../invoices/components/SerialChips';
 import type { CatalogueRow } from './types';
@@ -12,6 +13,7 @@ import { saveEditedProduct, stockFailureMessage, type SavedProduct } from './sav
 import {
   NO_STOCK_SAVED_NOTE,
   NO_STOCK_WARNING,
+  PRODUCED_STOCK_HINT,
   CURRENT_STOCK_HELPER,
   CURRENT_STOCK_NOTE,
   CURRENT_STOCK_ZERO_WARNING,
@@ -63,6 +65,8 @@ type ProductFormModalProps = {
   row: CatalogueRow | null;
   /** When creating, an existing product to start from (the row's Duplicate action). */
   template?: CatalogueRow | null;
+  /** When creating a blank product, start with in-house manufacturing ticked and visible. */
+  initialProducable?: boolean;
   /**
    * 'stock' opens the form scrolled to, and focused on, the "Keep count of
    * stock" checkbox (the "Not tracked · Turn on" cell). Otherwise the first field.
@@ -70,7 +74,7 @@ type ProductFormModalProps = {
   initialFocus?: 'stock' | null;
   /** `changed` is true when the product was already saved before the form closed. */
   onCancel: (changed?: boolean) => void;
-  onSaved: (message: string) => void;
+  onSaved: (message: string, created?: Product) => void;
   /**
    * Turning on serial tracking for a product that already holds stock owes one
    * serial per unit on the shelf, so that edit finishes in the backfill sheet.
@@ -108,7 +112,7 @@ type FormState = {
   production_cost: string;
 };
 
-function emptyForm(countsStock: boolean): FormState {
+function emptyForm(countsStock: boolean, initialProducable = false): FormState {
   return {
     sku: '',
     name: '',
@@ -126,7 +130,7 @@ function emptyForm(countsStock: boolean): FormState {
     track_serials: false,
     initial_quantity: '0',
     serial_numbers: [],
-    is_producable: false,
+    is_producable: initialProducable,
     production_cost: '',
   };
 }
@@ -179,6 +183,7 @@ function RequiredMark() {
 export default function ProductFormModal({
   row,
   template = null,
+  initialProducable = false,
   initialFocus = null,
   onCancel: onCancelProp,
   onSaved,
@@ -190,7 +195,7 @@ export default function ProductFormModal({
   const source = row ?? template;
   const [form, setForm] = useState<FormState>(() => {
     if (row) return formFromRow(row);
-    return template ? duplicateForm(template) : emptyForm(countsStock);
+    return template ? duplicateForm(template) : emptyForm(countsStock, initialProducable);
   });
   const [customUnit, setCustomUnit] = useState(() =>
     source && source.unit && !UNIT_OPTIONS.includes(source.unit) ? source.unit : '',
@@ -225,24 +230,26 @@ export default function ProductFormModal({
   const savedRef = useRef<SavedProduct | null>(null);
   const firstFieldRef = useRef<HTMLInputElement | null>(null);
   const stockCheckRef = useRef<HTMLInputElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  // Decided once on open: the stock checkbox when the cell asked for it and it
+  // is not disabled, the first field otherwise. A disabled checkbox is skipped
+  // because focusing it does nothing and focus would stay behind the dialog.
+  const [openFocusRef] = useState(() =>
+    initialFocus === 'stock' && !form.track_serials ? stockCheckRef : firstFieldRef,
+  );
 
   const onCancel = () => onCancelProp(savedRef.current !== null);
   useEscapeClose(onCancel);
+  useDialogFocus(panelRef, { initialFocus: openFocusRef });
 
   useEffect(() => {
     if (reveal) revealFieldError(reveal.id);
   }, [reveal]);
 
-  // Opening a dialog should land the caret in it, not leave focus behind on the
-  // button that summoned it.
+  // Opening from a "Not tracked · Turn on" cell lands on the stock checkbox
+  // halfway down the form, so bring it into the middle of the screen.
   useEffect(() => {
-    const stockCheck = stockCheckRef.current;
-    if (initialFocus === 'stock' && stockCheck && !stockCheck.disabled) {
-      stockCheck.focus({ preventScroll: true });
-      stockCheck.scrollIntoView({ block: 'center' });
-      return;
-    }
-    firstFieldRef.current?.focus();
+    if (initialFocus === 'stock') stockCheckRef.current?.scrollIntoView({ block: 'center' });
     // Only on open: later renders must not pull focus back.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -284,6 +291,9 @@ export default function ProductFormModal({
       ? form.serial_numbers.length
       : Number(form.initial_quantity || 0);
   const noOpeningStock = !isEdit && !initialQtyProblem && startsWithNoStock(form.maintain_inventory, openingQuantity);
+  /* A made-in-house product starts at 0 on purpose: its stock arrives when it is
+     produced (#1915), so it gets the producing hint instead of the warning. */
+  const showsProducedHint = noOpeningStock && form.is_producable;
 
   const shows = (field: AdvancedField) => isAdvancedFieldVisible(field, nextPinned, prefs);
   const hiddenAdvanced = ADVANCED_FIELDS.filter((field) => !shows(field));
@@ -462,7 +472,7 @@ export default function ProductFormModal({
           });
         }
         const madeCode = payload.sku ? '' : ` Item code: ${created.data.sku}.`;
-        onSaved(savedMessage(`${payload.name} created.${madeCode}`, created.data));
+        onSaved(savedMessage(`${payload.name} created.${madeCode}`, created.data), created.data);
       }
     } catch (err) {
       submitGuard.release();
@@ -486,11 +496,14 @@ export default function ProductFormModal({
   return (
     <div className="modal-overlay" onClick={onCancel}>
       <div
+        ref={panelRef}
+        tabIndex={-1}
         className="modal-panel modal-panel--product-form"
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         onClick={(event) => event.stopPropagation()}
+        style={{ outline: 'none' }}
       >
         <div className="panel__header">
           <div>
@@ -676,7 +689,13 @@ export default function ProductFormModal({
                       setInitialQtyBadInput(e.target.validity.badInput);
                       update('initial_quantity', e.target.value);
                     }}
-                    aria-describedby={initialQtyProblem ? 'product-initial-qty-error' : 'product-initial-qty-hint'}
+                    aria-describedby={
+                      initialQtyProblem
+                        ? 'product-initial-qty-error'
+                        : showsProducedHint
+                          ? 'product-produced-stock-hint'
+                          : 'product-initial-qty-hint'
+                    }
                     {...(initialQtyProblem ? { 'aria-invalid': true as const } : {})}
                   />
                   {initialQtyProblem ? (
@@ -691,18 +710,24 @@ export default function ProductFormModal({
                 </label>
               )}
               {noOpeningStock ? (
-                <div className="field-warning field-warning--action" role="status" data-testid="product-no-stock-warning">
-                  <p style={{ margin: 0 }}>{NO_STOCK_WARNING}</p>
-                  {!form.track_serials ? (
-                    <button
-                      type="button"
-                      className="button button--ghost button--small"
-                      onClick={() => update('maintain_inventory', false)}
-                    >
-                      Stop tracking stock for this item
-                    </button>
-                  ) : null}
-                </div>
+                showsProducedHint ? (
+                  <p className="field-hint" id="product-produced-stock-hint" data-testid="product-produced-stock-hint">
+                    {PRODUCED_STOCK_HINT}
+                  </p>
+                ) : (
+                  <div className="field-warning field-warning--action" role="status" data-testid="product-no-stock-warning">
+                    <p style={{ margin: 0 }}>{NO_STOCK_WARNING}</p>
+                    {!form.track_serials ? (
+                      <button
+                        type="button"
+                        className="button button--ghost button--small"
+                        onClick={() => update('maintain_inventory', false)}
+                      >
+                        Stop tracking stock for this item
+                      </button>
+                    ) : null}
+                  </div>
+                )
               ) : null}
             </div>
           ) : null}
@@ -887,7 +912,7 @@ export default function ProductFormModal({
                       />
                       <span>This product is manufactured in-house</span>
                     </label>
-                    <p className="field-hint">Producing it consumes its bill of materials.</p>
+                    <p className="field-hint">Its parts come off your stock each time you produce it.</p>
 
                     {form.is_producable ? (
                       <>
@@ -914,7 +939,7 @@ export default function ProductFormModal({
                           </button>
                         ) : (
                           <p className="field-hint">
-                            Save the product first, then set its bill of materials from the row menu.
+                            Next: after Create product, you list the parts it uses.
                           </p>
                         )}
                       </>

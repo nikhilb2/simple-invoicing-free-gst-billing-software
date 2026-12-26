@@ -446,7 +446,7 @@ class TestCreateCreditNoteValidation:
              pytest.raises(HTTPException) as exc:
             create_credit_note(self._discount_payload("5000"), db, current_user_id=1)
         assert exc.value.status_code == 400
-        assert "would exceed its line total of 118.00" in exc.value.detail
+        assert "is left to credit on this line (118.00 billed" in exc.value.detail
 
     def test_discount_credit_note_stacked_past_line_total_raises_400(self):
         from fastapi import HTTPException
@@ -459,7 +459,7 @@ class TestCreateCreditNoteValidation:
              pytest.raises(HTTPException) as exc:
             create_credit_note(self._discount_payload("19"), db, current_user_id=1)
         assert exc.value.status_code == 400
-        assert "would exceed its line total of 118.00" in exc.value.detail
+        assert "is left to credit on this line (118.00 billed" in exc.value.detail
 
     def test_discount_after_partial_return_is_capped_at_what_is_left(self):
         from fastapi import HTTPException
@@ -472,7 +472,40 @@ class TestCreateCreditNoteValidation:
              pytest.raises(HTTPException) as exc:
             create_credit_note(self._discount_payload("60"), db, current_user_id=1)
         assert exc.value.status_code == 400
-        assert "would exceed its line total of 118.00" in exc.value.detail
+        assert "is left to credit on this line (118.00 billed" in exc.value.detail
+
+    def test_over_credit_message_names_the_product_and_what_is_left(self):
+        from fastapi import HTTPException
+
+        # The shop sees the product, never the internal line id (#1897).
+        db = self._discount_setup(line_total="840", already_credited="700")
+        db.query.return_value.filter.return_value.scalar.return_value = "Toor Dal 1kg"
+        with patch("src.services.credit_note.get_active_fy", return_value=SimpleNamespace(id=1)), \
+             patch("src.services.credit_note.get_fy_for_date", return_value=None), \
+             patch("src.services.credit_note.generate_next_number", return_value="CN-001"), \
+             pytest.raises(HTTPException) as exc:
+            create_credit_note(self._discount_payload("200"), db, current_user_id=1)
+        assert exc.value.status_code == 400
+        assert exc.value.detail == (
+            "Toor Dal 1kg: only 140.00 is left to credit on this line "
+            "(840.00 billed, 700.00 already credited). This note adds 200.00."
+        )
+
+    def test_over_credit_message_on_a_fully_credited_line(self):
+        from fastapi import HTTPException
+
+        # Nothing is left on the line, so the message says so (#1897).
+        db = self._discount_setup(line_total="840", already_credited="840")
+        db.query.return_value.filter.return_value.scalar.return_value = "Toor Dal 1kg"
+        with patch("src.services.credit_note.get_active_fy", return_value=SimpleNamespace(id=1)), \
+             patch("src.services.credit_note.get_fy_for_date", return_value=None), \
+             patch("src.services.credit_note.generate_next_number", return_value="CN-001"), \
+             pytest.raises(HTTPException) as exc:
+            create_credit_note(self._discount_payload("1"), db, current_user_id=1)
+        assert exc.value.status_code == 400
+        assert exc.value.detail == (
+            "Toor Dal 1kg is already fully credited (840.00 billed, 840.00 already credited)."
+        )
 
     def test_discount_equal_to_remaining_amount_is_accepted(self):
         # ₹59 already credited; the remaining ₹59 of the ₹118 line is allowed.
@@ -630,7 +663,9 @@ class TestCancelCreditNote:
              patch("src.services.credit_note._change_inventory_quantity") as mock_change_inventory:
             cancel_credit_note(1, db)
 
-        mock_change_inventory.assert_called_once_with(db, 22, -3, context=ANY)
+        mock_change_inventory.assert_called_once_with(
+            db, 22, -3, context=ANY, document="CN-001", action="cancel_return"
+        )
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -868,3 +903,50 @@ class TestSupplierDocumentSchema:
             items=[CreditNoteItemCreate(invoice_id=1, invoice_item_id=10, quantity=1)],
         )
         assert payload.supplier_credit_note_number == "SUP/CN/12"
+
+
+@pytest.mark.parametrize("quantity", [Decimal("1"), Decimal("2.5")])
+@pytest.mark.parametrize("with_first_item", [False, True])
+def test_cancel_return_names_short_item_and_rolls_back(quantity, with_first_item):
+    """A refused cancellation identifies the short line and rolls back earlier lines."""
+    from fastapi import HTTPException
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+
+    import src.models  # noqa: F401
+    from src.db.base import Base
+    from src.models.inventory import Inventory
+    from src.models.product import Product
+
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        cn = make_cn()
+        cn.created_by = 1
+        cn.credit_note_number = "CN-2026-001"
+        products = [(1, "Steel Bottle 1L", quantity, Decimal("0"))]
+        if with_first_item:
+            products.insert(0, (2, "Lunch Box", Decimal("1"), Decimal("3")))
+        for product_id, name, needed, stock in products:
+            db.add(Product(id=product_id, sku=str(product_id), name=name, price=100))
+            db.add(Inventory(product_id=product_id, quantity=stock))
+            cn.items.append(CreditNoteItem(
+                product_id=product_id, quantity=needed, unit_price=100, gst_rate=0,
+                taxable_amount=100, tax_amount=0, line_total=100,
+            ))
+        db.add(cn)
+        db.commit()
+        with pytest.raises(HTTPException) as error:
+            cancel_credit_note(cn.id, db)
+        assert error.value.status_code == 400
+        assert error.value.detail == (
+            f"Can't cancel credit note CN-2026-001: it put back {quantity} Steel Bottle 1L, "
+            "but stock is now 0. Add stock for Steel Bottle 1L first, or undo the sales, "
+            "challans or stock changes that used it."
+        )
+        db.rollback()
+        assert db.get(CreditNote, cn.id).status == "active"
+        assert db.get(CreditNote, cn.id).cancelled_at is None
+        for product_id, _, _, stock in products:
+            assert db.query(Inventory).filter_by(product_id=product_id).one().quantity == stock
+    engine.dispose()

@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Plus } from 'lucide-react';
 import api, { getApiErrorMessage } from '../api/client';
 import type { BOMComponent, PaginatedProducts, Product, ProductionTransaction } from '../types/api';
 import StatusToasts from '../components/StatusToasts';
@@ -67,7 +69,7 @@ export default function ProduceItemsPage() {
       items.forEach((p) => { nameMap[p.id] = p.name; });
       setProductNameMap(nameMap);
     } catch (err) {
-      setError(getApiErrorMessage(err, 'Unable to load producable products'));
+      setError(getApiErrorMessage(err, "Couldn't load the products you make. Try again."));
     } finally {
       setLoadingProducts(false);
     }
@@ -135,8 +137,13 @@ export default function ProduceItemsPage() {
   }
 
   const qty = Number(quantity) || 0;
-  const analysis = analyseProduceStock(bom, qty, selectedProduct?.allow_decimal ?? false);
-  const isShort = analysis.firstShort !== null;
+  const analysis = analyseProduceStock(
+    bom,
+    qty,
+    selectedProduct?.allow_decimal ?? false,
+    selectedProduct?.track_serials,
+  );
+  const isBlocked = analysis.firstShort !== null || analysis.serialBlock !== null;
 
   return (
     <div className="page-grid">
@@ -145,8 +152,7 @@ export default function ProduceItemsPage() {
           <p className="eyebrow">Production</p>
           <h1 className="page-title">Produce items</h1>
           <p className="section-copy">
-            Select a producable product, verify component availability, and run a production batch. Components are deducted from
-            inventory automatically.
+            Make a product from its parts. Pick what to make and how many; the parts come off your stock.
           </p>
         </div>
         <div className="status-chip">{historyTotal} runs logged</div>
@@ -170,10 +176,22 @@ export default function ProduceItemsPage() {
           </div>
 
           {loadingProducts ? (
-            <EmptyState message="Loading producable products…" />
+            <EmptyState message="Loading products you make…" />
           ) : products.length === 0 ? (
             <EmptyState
-              message="No producable products found. Mark a product as Producable on the Products & Stock page, then configure its Bill of Materials."
+              title="Nothing to produce yet"
+              message="Products you make yourself show here. Add one, then list the parts it uses."
+              action={
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
+                  <Link to="/catalogue?new=made-in-house" className="button button--primary empty-state__cta">
+                    <Plus size={16} aria-hidden="true" />
+                    Add a product you make
+                  </Link>
+                  <Link to="/catalogue" className="link-button link-button--tap">
+                    Already in your list? Open Products &amp; Stock
+                  </Link>
+                </div>
+              }
             />
           ) : (
             <>
@@ -244,11 +262,15 @@ export default function ProduceItemsPage() {
                           />
                         </div>
                       </div>
-                      <ProduceShortfall analysis={analysis} onSetQuantity={(n) => setQuantity(String(n))} />
+                      <ProduceShortfall
+                        analysis={analysis}
+                        productName={selectedProduct.name}
+                        onSetQuantity={(n) => setQuantity(String(n))}
+                      />
                       <div className="button-row">
                         <button
                           className="button button--primary"
-                          disabled={producing || bom.length === 0 || qty <= 0 || isShort}
+                          disabled={producing || bom.length === 0 || qty <= 0 || isBlocked}
                           title="Start production run"
                           aria-label="Start production run"
                         >

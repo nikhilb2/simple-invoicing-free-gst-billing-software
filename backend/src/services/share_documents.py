@@ -42,8 +42,10 @@ from src.models.payment import Payment, PaymentInvoiceAllocation
 from src.models.product import Product
 from src.models.quotation import DOCUMENT_PROFORMA, STATUS_CANCELLED, STATUS_CONVERTED, STATUS_DECLINED, Quotation
 from src.models.share_link import ShareLink
+from src.services.composition import is_composition
+from src.services.document_template_store import document_pdf, render_custom
 from src.services.gst_tax_service import india_today
-from src.services.invoice_payments import InvoicePaymentSummary, build_invoice_payment_summaries
+from src.services.invoice_payments import InvoicePaymentSummary, build_invoice_payment_summaries, payment_allocated_total
 from src.services.pdf_paper import Paper, ReportPaper, is_thermal, render_pdf, resolve_paper
 from src.services.pdf_templates.invoice_design import design_for
 from src.services.pdf_templates import _build_credit_note_html, _build_multi_copy_invoice_html, _build_quotation_html, _build_statement_html, _copy_label, _fmt_currency
@@ -54,7 +56,10 @@ from src.services.pdf_templates.thermal_template import (
     thermal_quotation_doc,
     thermal_receipt_doc,
 )
-from src.services.pdf_templates.quotation_template import NOT_A_TAX_INVOICE_NOTE
+from src.services.pdf_templates.quotation_template import (
+    NOT_A_TAX_INVOICE_NOTE,
+    NOT_A_TAX_INVOICE_NOTE_COMPOSITION,
+)
 from src.services.credit_note import credit_note_line_serials
 from src.services.serial_service import SerialManager
 from src.services.upi import (
@@ -483,6 +488,7 @@ def build_invoice_html(
     *,
     share_url: str | None = None,
     paper: Paper = "a4",
+    use_template: bool = True,
 ) -> str | list[str]:
     """The invoice document, identical for the owner and the customer.
 
@@ -512,6 +518,23 @@ def build_invoice_html(
     show_sku = company.show_sku_on_pdf if company else True
 
     settlement = purchase_settlement(db, invoice)
+
+    if use_template and invoice.voucher_type == "sales":
+        # A company template, when one is the default for this document and paper.
+        custom = render_custom(
+            db,
+            company,
+            "bill_of_supply" if invoice.bill_of_supply else "tax_invoice",
+            paper,
+            invoice,
+            copy_labels=[_copy_label(n) for n in range(1, copies + 1)],
+            no_tax=bool(invoice.bill_of_supply),
+            products={p.id: p for p in products},
+            bank_account=accounts[0] if accounts else None,
+            amount_paid=payment_allocated_total(db, invoice.id),
+        )
+        if custom is not None:
+            return custom
 
     if is_thermal(paper):
         purchase = invoice.voucher_type == "purchase"
@@ -560,10 +583,13 @@ def render_invoice_pdf(
     share_url: str | None = None,
     paper: Paper = "a4",
 ) -> BytesIO:
-    return _to_pdf(
-        build_invoice_html(db, company_id, invoice_id, copies=copies, share_url=share_url, paper=paper),
+    return BytesIO(document_pdf(
+        lambda use_template: build_invoice_html(
+            db, company_id, invoice_id, copies=copies, share_url=share_url, paper=paper, use_template=use_template
+        ),
         paper,
-    )
+        render_pdf,
+    ))
 
 
 def build_statement_html(
@@ -653,7 +679,9 @@ def render_receipt_pdf(db: Session, company_id: int, payment_id: int, *, paper: 
     return _to_pdf(build_receipt_html(db, company_id, payment_id, paper=paper), paper)
 
 
-def build_credit_note_html(db: Session, company_id: int, credit_note_id: int, *, paper: Paper = "a4") -> str | list[str]:
+def build_credit_note_html(
+    db: Session, company_id: int, credit_note_id: int, *, paper: Paper = "a4", use_template: bool = True
+) -> str | list[str]:
     credit_note = get_credit_note(db, company_id, credit_note_id)
     if credit_note is None:
         raise HTTPException(status_code=404, detail="Credit note not found")
@@ -669,6 +697,21 @@ def build_credit_note_html(db: Session, company_id: int, credit_note_id: int, *,
 
     company = _company(db, company_id)
     serials = credit_note_line_serials(db, credit_note)
+    custom = None if not use_template else render_custom(
+        db,
+        company,
+        "credit_note",
+        paper,
+        credit_note,
+        # Against a bill of supply (or by a composition dealer) the note carries no tax.
+        no_tax=any(bool(inv.bill_of_supply) for inv in invoices) or is_composition(company),
+        products={p.id: p for p in products},
+        ledger=credit_note.ledger,
+        against=[inv.invoice_number or f"INV-{inv.id}" for inv in invoices],
+        place_of_supply=invoices[0].place_of_supply if invoices else None,
+    )
+    if custom is not None:
+        return custom
     if is_thermal(paper):
         return build_thermal_copies(
             [thermal_credit_note_doc(credit_note, invoices, products, company, credit_note.ledger, serials)], paper
@@ -685,10 +728,16 @@ def build_credit_note_html(db: Session, company_id: int, credit_note_id: int, *,
 
 
 def render_credit_note_pdf(db: Session, company_id: int, credit_note_id: int, *, paper: Paper = "a4") -> BytesIO:
-    return _to_pdf(build_credit_note_html(db, company_id, credit_note_id, paper=paper), paper)
+    return BytesIO(document_pdf(
+        lambda use_template: build_credit_note_html(db, company_id, credit_note_id, paper=paper, use_template=use_template),
+        paper,
+        render_pdf,
+    ))
 
 
-def build_quotation_html(db: Session, company_id: int, quotation_id: int, *, paper: Paper = "a4") -> str | list[str]:
+def build_quotation_html(
+    db: Session, company_id: int, quotation_id: int, *, paper: Paper = "a4", use_template: bool = True
+) -> str | list[str]:
     quotation = get_quotation(db, company_id, quotation_id)
     if quotation is None:
         raise HTTPException(status_code=404, detail="Quotation not found")
@@ -696,9 +745,23 @@ def build_quotation_html(db: Session, company_id: int, quotation_id: int, *, pap
     product_ids = {item.product_id for item in quotation.items}
     products = db.query(Product).filter(Product.id.in_(product_ids)).all() if product_ids else []
     company = _company(db, company_id)
+    # Not stored: a composition dealer's quotation prints no GST (see quotation_template).
+    quotation.bill_of_supply = is_composition(company)
     # Bank details print on a proforma only, and no UPI or pay QR on either. The
     # template takes neither, so there is nothing here to get wrong.
     accounts = invoice_bank_accounts(db, company_id) if quotation.document_type == DOCUMENT_PROFORMA else []
+    custom = None if not use_template else render_custom(
+        db,
+        company,
+        "proforma" if quotation.document_type == DOCUMENT_PROFORMA else "quotation",
+        paper,
+        quotation,
+        no_tax=bool(quotation.bill_of_supply),
+        products={p.id: p for p in products},
+        bank_account=accounts[0] if accounts else None,
+    )
+    if custom is not None:
+        return custom
     if is_thermal(paper):
         return build_thermal_copies([thermal_quotation_doc(quotation, products, accounts)], paper)
     return _build_quotation_html(
@@ -711,7 +774,11 @@ def build_quotation_html(db: Session, company_id: int, quotation_id: int, *, pap
 
 
 def render_quotation_pdf(db: Session, company_id: int, quotation_id: int, *, paper: Paper = "a4") -> BytesIO:
-    return _to_pdf(build_quotation_html(db, company_id, quotation_id, paper=paper), paper)
+    return BytesIO(document_pdf(
+        lambda use_template: build_quotation_html(db, company_id, quotation_id, paper=paper, use_template=use_template),
+        paper,
+        render_pdf,
+    ))
 
 
 # ---------------------------------------------------------------------------
@@ -767,6 +834,7 @@ class ShareSummary:
     tds_label: str | None = None
     paid_label: str | None = None
     balance_label: str | None = None
+    party_caption: str | None = None
 
 
 def _upi_fields(payment: UpiPaymentRequest | None, currency: str, *, with_button: bool = False) -> dict:
@@ -843,7 +911,11 @@ def build_share_summary(db: Session, link: ShareLink) -> ShareSummary | None:
         invoice = get_invoice(db, link.company_id, link.resource_id)
         if invoice is None:
             return None
-        label = "Purchase Invoice" if invoice.voucher_type == "purchase" else "Invoice"
+        if invoice.voucher_type == "purchase":
+            label = "Purchase Invoice"
+        else:
+            # Saved on the bill, so a scheme change does not rename an old one.
+            label = "Bill of Supply" if invoice.bill_of_supply else "Invoice"
         number = invoice.invoice_number or f"#{invoice.id}"
         invoice_currency = invoice.company_currency_code or currency
         pay_summary = (
@@ -1007,7 +1079,7 @@ def build_share_summary(db: Session, link: ShareLink) -> ShareSummary | None:
         quotation = get_quotation(db, link.company_id, link.resource_id)
         if quotation is None:
             return None
-        return _quotation_summary(quotation, company_name, currency, logo_data, logo_mime_type)
+        return _quotation_summary(db, quotation, company, currency, logo_data, logo_mime_type)
 
     if link.resource_type == RESOURCE_SALES_REPORT:
         view = sales_report_view(db, link, currency, _fmt_currency)
@@ -1036,17 +1108,28 @@ def build_share_summary(db: Session, link: ShareLink) -> ShareSummary | None:
 
 
 def _quotation_summary(
+    db: Session,
     quotation: Quotation,
-    company_name: str,
+    company: CompanyProfile | None,
     currency: str,
     logo_data: str | None,
     logo_mime_type: str | None,
 ) -> ShareSummary:
     """An offer, not a bill: never any UPI fields, whatever the company has switched on."""
-    label = "Proforma Invoice" if quotation.document_type == DOCUMENT_PROFORMA else "Quotation"
+    proforma = quotation.document_type == DOCUMENT_PROFORMA
+    label = "Proforma Invoice" if proforma else "Quotation"
     notice = None
     if quotation.status == STATUS_CONVERTED:
-        notice = f"This {label.lower()} has been converted to an invoice."
+        # A scheme change cannot change the kind of bill already issued.
+        bill_of_supply = db.query(Invoice.bill_of_supply).filter(
+            company_scope(Invoice.company_id, quotation.company_id),
+            Invoice.source_quotation_id == quotation.id,
+            Invoice.status == "active",
+        ).scalar()
+        if bill_of_supply:
+            notice = f"This {label.lower()} has been turned into a bill of supply."
+        else:
+            notice = f"This {label.lower()} has been converted to an invoice."
     elif quotation.status == STATUS_DECLINED:
         notice = f"This {label.lower()} was declined."
     elif quotation.is_expired_on(india_today()):
@@ -1057,7 +1140,7 @@ def _quotation_summary(
     return ShareSummary(
         title=f"{label} {quotation.quotation_number}",
         party_name=quotation.ledger_name or "",
-        company_name=quotation.company_name or company_name,
+        company_name=quotation.company_name or (company.name if company else ""),
         amount_label=_fmt_currency(float(quotation.total_amount or 0), quotation.company_currency_code or currency),
         date_label=_fmt_date(quotation.quotation_date),
         pdf_filename=f"{quotation.document_type}_{number}.pdf",
@@ -1068,7 +1151,9 @@ def _quotation_summary(
         and quotation.ledger.deleted_at is None,
         logo_data=quotation.company_logo_data or logo_data,
         logo_mime_type=quotation.company_logo_mime_type or logo_mime_type,
-        document_note=NOT_A_TAX_INVOICE_NOTE,
+        party_caption="Issued to" if proforma else None,
+        amount_caption="Proforma total" if proforma else None,
+        document_note=NOT_A_TAX_INVOICE_NOTE_COMPOSITION if is_composition(company) else NOT_A_TAX_INVOICE_NOTE,
         status_notice=notice,
     )
 

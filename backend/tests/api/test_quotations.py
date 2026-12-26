@@ -958,6 +958,28 @@ def test_rate_change_uses_the_current_rate_and_says_which_figure_moves(setup, ta
         assert invoice["taxable_amount"] == quote["taxable_amount"]
 
 
+def test_a_composition_conversion_gets_no_gst_rate_warning(client):
+    """#1882: the quote is 0% because no GST is charged, so 0% to 18% is not a change."""
+    seed_company(client)
+    ok(client.put("/api/company/gst-registration", json={
+        "gst_registration_type": "composition",
+        "composition_category": "trader",
+        "composition_since": "2026-04-01",
+    }))
+    ledger = create_ledger(client)
+    product = create_product(client)  # GST 18% on the product
+    quote = create_quotation(client, ledger["id"], product["id"], document_type="proforma")
+    assert quote["items"][0]["gst_rate"] == 0
+
+    draft = ok(client.get(f"/api/quotations/{quote['id']}/conversion-draft"))
+    assert "rate_changed" not in {w["code"] for w in draft["warnings"]}
+
+    invoice = ok(client.post(f"/api/quotations/{quote['id']}/convert", json=draft["invoice"]))
+    assert invoice["bill_of_supply"] is True
+    assert invoice["total_tax_amount"] == 0
+    assert invoice["total_amount"] == quote["total_amount"]
+
+
 @pytest.mark.parametrize("document_type, currency, quoted_price, formatted_price, list_price", [
     ("quotation", "INR", 430, "₹430.00", "₹450.00"),
     ("proforma", "INR", 120000, "₹1,20,000.00", "₹450.00"),

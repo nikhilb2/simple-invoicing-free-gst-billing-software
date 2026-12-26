@@ -122,6 +122,7 @@ def get_bom_components(
                     component_allow_decimal=component.allow_decimal,
                     component_maintain_inventory=component.maintain_inventory,
                     component_stock=stock_by_product.get(component.id, 0.0),
+                    component_track_serials=component.track_serials,
                 )
             )
 
@@ -183,6 +184,15 @@ def whole_component_quantity_error(component: Product, quantity: Decimal) -> str
     if not component.allow_decimal and quantity != quantity.to_integral_value():
         return f"{component.name} needs {quantity:f}, which must be a whole number for this product."
     return None
+
+
+def serial_component_error(component: Product, product: Product | None = None) -> str | None:
+    if not component.track_serials:
+        return None
+    message = f"{component.name} has serial numbers, so it can't be used up in production yet."
+    if product is not None:
+        return f"{message} Remove it from the recipe of {product.name}."
+    return message
 
 
 def get_bom_requirements(
@@ -319,7 +329,7 @@ def execute_production(
     if product.track_serials:
         return {
             "success": False,
-            "message": "Serial-tracked products can't be produced yet",
+            "message": f"{product.name} has serial numbers, so it can't be produced yet.",
         }
 
     if not product.allow_decimal and quantity != quantity.to_integral_value():
@@ -332,14 +342,20 @@ def execute_production(
     requirements = get_bom_requirements(db, company_id, product_id, quantity)
 
     if requirements:
-        components = db.query(Product).filter(Product.id.in_(requirements)).all()
-        for component in components:
-            if component.track_serials:
+        components_by_id = {
+            c.id: c for c in db.query(Product).filter(Product.id.in_(requirements)).all()
+        }
+        for component_id, required_qty in requirements.items():
+            component = components_by_id.get(component_id)
+            if not component:
+                continue
+            serial_error = serial_component_error(component, product)
+            if serial_error:
                 return {
                     "success": False,
-                    "message": "Serial-tracked products can't be produced yet",
+                    "message": serial_error,
                 }
-            error = whole_component_quantity_error(component, requirements[component.id])
+            error = whole_component_quantity_error(component, required_qty)
             if error:
                 return {"success": False, "message": f"Production blocked: {error}"}
 

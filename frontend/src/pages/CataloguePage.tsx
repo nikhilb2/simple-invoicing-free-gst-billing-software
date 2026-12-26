@@ -26,6 +26,7 @@ import BulkUpdateModal from './catalogue/BulkUpdateModal';
 import ImportModal from './catalogue/ImportModal';
 import { exportCatalogueCsv, exportCataloguePdf } from './catalogue/exports';
 import { isLowStock, isSerialFilter, rowEditFrom } from './catalogue/types';
+import { wantsNewMadeInHouse } from './catalogue/newProductLink';
 import type { RowEditField } from './catalogue/types';
 import { pageAfterOutOfRange } from '../utils/pagination';
 import type {
@@ -105,6 +106,7 @@ export default function CataloguePage() {
   const [formRow, setFormRow] = useState<CatalogueRow | null>(null);
   const [formTemplate, setFormTemplate] = useState<CatalogueRow | null>(null);
   const [formOpen, setFormOpen] = useState(false);
+  const [formProducable, setFormProducable] = useState(false);
   // Set when a cell ("Turn on") opened the form to land on one control.
   const [formFocus, setFormFocus] = useState<'stock' | null>(null);
   const [editFocus, setEditFocus] = useState<RowEditField>('name');
@@ -125,6 +127,7 @@ export default function CataloguePage() {
     null,
   );
   const deepLinkHandled = useRef(false);
+  const newParamHandled = useRef(false);
 
   /* A stale response must never overwrite a fresher one: without this guard,
      typing fast lets an early request land last and repopulate the list with
@@ -258,6 +261,27 @@ export default function CataloguePage() {
       setParams({ sort: key, dir: 'asc', page: null });
     }
   }
+
+  /* Produce items links here with ?new=made-in-house: open Add a product once
+     with the in-house option ticked, then strip the param so reload/Back don't
+     reopen the dialog. */
+  const openNewMadeInHouse = wantsNewMadeInHouse(searchParams);
+  useEffect(() => {
+    if (!openNewMadeInHouse) {
+      newParamHandled.current = false;
+      return;
+    }
+    if (newParamHandled.current) return;
+    newParamHandled.current = true;
+    setFormRow(null);
+    setFormTemplate(null);
+    setFormFocus(null);
+    setFormProducable(true);
+    setFormOpen(true);
+    setParams({ new: null });
+    // setParams is recreated on each render; newParamHandled prevents re-entry.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openNewMadeInHouse]);
 
   /* A deep link from an MCP citation names one product, so the list has to move
      onto it: the filters are cleared and the row is flagged. Runs once — after
@@ -452,6 +476,7 @@ export default function CataloguePage() {
               setFormRow(null);
               setFormTemplate(null);
               setFormFocus(null);
+              setFormProducable(false);
               setFormOpen(true);
             }}
           >
@@ -591,6 +616,7 @@ export default function CataloguePage() {
                     setFormRow(null);
                     setFormTemplate(null);
                     setFormFocus(null);
+                    setFormProducable(false);
                     setFormOpen(true);
                   },
                 }}
@@ -623,12 +649,14 @@ export default function CataloguePage() {
                   setFormRow(row);
                   setFormTemplate(null);
                   setFormFocus(focus ?? null);
+                  setFormProducable(false);
                   setFormOpen(true);
                 }}
                 onDuplicate={(row) => {
                   setFormRow(null);
                   setFormTemplate(row);
                   setFormFocus(null);
+                  setFormProducable(false);
                   setFormOpen(true);
                 }}
                 onDelete={setDeleteRow}
@@ -653,6 +681,7 @@ export default function CataloguePage() {
         <ProductFormModal
           row={formRow}
           template={formTemplate}
+          initialProducable={formProducable}
           initialFocus={formFocus}
           countsStock={countsStock}
           onCancel={(changed) => {
@@ -660,10 +689,15 @@ export default function CataloguePage() {
             // The product saved before the stock step failed: the row has changed.
             if (changed) reloadData();
           }}
-          onSaved={(message) => {
+          onSaved={(message, created) => {
             setFormOpen(false);
-            setSuccess(message);
             reloadData();
+            if (created?.is_producable) {
+              setSuccess(`${created.name} saved. Now add the parts it uses.`);
+              setBomTarget({ id: created.id, name: created.name });
+              return;
+            }
+            setSuccess(message);
           }}
           onNeedsSerialBackfill={(product, payload) => {
             setFormOpen(false);

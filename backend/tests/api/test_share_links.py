@@ -276,6 +276,27 @@ def test_public_page_renders_the_summary_without_auth_header(client, db_session)
     assert '<meta name="robots" content="noindex' in body
 
 
+@pytest.mark.parametrize(
+    ("voucher_type", "bill_of_supply", "label"),
+    [("sales", True, "Bill of Supply"), ("sales", False, "Invoice"), ("purchase", False, "Purchase Invoice")],
+)
+def test_share_page_names_the_document(client, db_session, voucher_type, bill_of_supply, label):
+    company = _company(db_session, "Acme")
+    _user(db_session)
+    invoice = _invoice(db_session, company, _ledger(db_session, company))
+    invoice.voucher_type = voucher_type
+    invoice.bill_of_supply = bill_of_supply
+    db_session.commit()
+    token = _create_link(client, company, "invoice", invoice.id).json()["token"]
+
+    body = client.get(f"/s/{token}").text
+
+    assert f'property="og:title" content="{label} INV-0042' in body
+    assert f"<span>{label} INV-0042</span>" in body
+    if bill_of_supply:
+        assert "Invoice INV-0042" not in body
+
+
 def test_public_routes_are_also_mounted_under_api(client, db_session):
     """/s depends on an ingress rule; /api is routed on every tenant already."""
     company = _company(db_session, "Alpha Ltd")

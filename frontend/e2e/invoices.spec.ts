@@ -1,4 +1,4 @@
-import { test, expect, expectSuccess, uniqueSku, uniqueGstin, selectComboboxOption, clickNavLink, createProduct, adjustInventory, searchAllFY, localToday, chooseVoucherType, openMoreOptions, openCreateProductFromLine } from './fixtures';
+import { test, expect, expectSuccess, uniqueSku, uniqueGstin, selectComboboxOption, clickNavLink, createProduct, adjustInventory, searchAllFY, localToday, chooseVoucherType, openMoreOptions, openCreateProductFromLine, openMoreItemFields } from './fixtures';
 
 test.describe('Invoices', () => {
   async function openInvoiceFeed(page: import('@playwright/test').Page) {
@@ -111,6 +111,7 @@ test.describe('Invoices', () => {
     await page.waitForTimeout(500);
     // The "New product" link is gone (#1214): the line's picker makes products.
     const modal = await openCreateProductFromLine(page, productName);
+    await openMoreItemFields(modal);
     await modal.locator('#modal-product-sku').fill(sku);
     await modal.locator('#modal-product-price').fill('125');
     await modal.locator('#modal-product-gst-rate').selectOption('18');
@@ -422,9 +423,12 @@ test.describe('Invoices', () => {
   test('shows search-no-results message when search finds nothing', async ({ authedPage: page }) => {
     await openInvoiceFeed(page);
     await page.fill('.invoice-feed-view__search', 'ZZZZNONEXISTENT999');
-    await page.waitForTimeout(500);
-
-    await expect(page.locator('.empty-state')).toContainText('No invoices match “ZZZZNONEXISTENT999”.');
+    const empty = page.locator('.empty-state');
+    // openInvoiceFeed already includes all financial years.
+    await expect(empty).toContainText('No invoices match “ZZZZNONEXISTENT999”. Cancelled bills are hidden.');
+    await empty.getByRole('button', { name: 'Search cancelled bills' }).click();
+    await expect(page.locator('.invoice-feed-view__search')).toHaveValue('ZZZZNONEXISTENT999');
+    await expect(empty.getByRole('button', { name: 'Reset filters' })).toBeVisible();
   });
 
   test('shows first-bill empty state with CTA when no invoices exist', async ({ authedPage: page }) => {

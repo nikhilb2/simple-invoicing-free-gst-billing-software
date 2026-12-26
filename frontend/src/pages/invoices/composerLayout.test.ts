@@ -7,6 +7,7 @@ import {
   lineGstRate,
   lineHasDetails,
   moreOptionsSummary,
+  interstateBillOfSupplyWarning,
   placeOfSupplyLineText,
   placeOfSupplyMode,
   toggleLineDetails,
@@ -26,6 +27,13 @@ describe('moreOptionsSummary', () => {
       .toBe('Reference, shipping, round off, prices include GST, stock');
     expect(moreOptionsSummary({ voucherType: 'purchase', inUse: [] }))
       .toBe('Due date, reference, round off, prices include GST, stock');
+  });
+
+  it('does not offer "prices include GST" when the document charges none', () => {
+    expect(moreOptionsSummary({ voucherType: 'sales', inUse: [], chargesGst: false }))
+      .toBe('Due date, reference, shipping, round off, stock');
+    expect(moreOptionsSummary({ voucherType: 'quotation', inUse: [], chargesGst: false }))
+      .toBe('Reference, shipping, round off');
   });
 
   it('says what is in use instead, as the Advanced options row did', () => {
@@ -145,6 +153,38 @@ describe('placeOfSupplyLineText', () => {
   it('names the state, its code and the tax heads', () => {
     expect(placeOfSupplyLineText('29', false)).toBe('Karnataka (29) · CGST + SGST');
     expect(placeOfSupplyLineText('27', true)).toBe('Maharashtra (27) · IGST');
+  });
+
+  it('names no tax heads on a Bill of Supply', () => {
+    expect(placeOfSupplyLineText('27', false, false)).toBe('Maharashtra (27)');
+    expect(placeOfSupplyLineText('29', true, false)).toBe('Karnataka (29)');
+  });
+});
+
+describe('interstateBillOfSupplyWarning', () => {
+  const sale = {
+    isBillOfSupply: true,
+    interstate: true,
+    placeOfSupply: '29',
+    companyGst: '27ABCDE1234F1Z0',
+    customer: { name: 'Kaveri Traders', gst: '29ABCDE1234F1ZW' },
+  };
+
+  it('names the customer and both states, with no section numbers', () => {
+    expect(interstateBillOfSupplyWarning(sale)).toBe(
+      'Kaveri Traders is in Karnataka. Under the composition scheme you can sell only within Maharashtra. Check the place of supply before you save.',
+    );
+  });
+
+  it('names only the place of supply when the customer is not known to be there', () => {
+    const start = /^The place of supply is Karnataka\. Under the composition scheme/;
+    expect(interstateBillOfSupplyWarning({ ...sale, customer: { name: 'Walk-in', gst: '' } })).toMatch(start);
+    expect(interstateBillOfSupplyWarning({ ...sale, customer: { name: 'Asha Stores', gst: '27ABCDE1234F1Z0' } })).toMatch(start);
+  });
+
+  it('warns only on a Bill of Supply to another state', () => {
+    expect(interstateBillOfSupplyWarning({ ...sale, interstate: false })).toBeNull();
+    expect(interstateBillOfSupplyWarning({ ...sale, isBillOfSupply: false })).toBeNull();
   });
 });
 

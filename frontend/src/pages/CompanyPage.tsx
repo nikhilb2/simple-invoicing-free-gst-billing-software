@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { useQueryClient } from '@tanstack/react-query';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import axios from 'axios';
 import api, { getApiErrorCode, getApiErrorDetails, getApiErrorMessage } from '../api/client';
 import { createTerm, deleteTerm, removeLogo, updateTerm, uploadLogo } from '../api/company';
@@ -33,6 +33,10 @@ import InvoiceTextStylesSection from '../components/InvoiceTextStylesSection';
 import { adoptCompanyId } from '../lib/pageCompany';
 import { useLoadTimeout } from '../hooks/useLoadTimeout';
 import CompanyProfileLoading from '../components/CompanyProfileLoading';
+import GstRegistrationCard from '../components/GstRegistrationCard';
+import { shouldScrollToRegistration } from '../features/composition/registration';
+import { companyPageProfileQuery } from '../lib/companySetupQuery';
+import { useAuth } from '../context/AuthContext';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -811,6 +815,8 @@ export default function CompanyPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [searchParams] = useSearchParams();
+  const auth = useAuth();
+  const canEditRegistration = auth.isAdmin || (auth.companyRole ?? auth.userRole) === 'manager';
   const seriesSectionRef = useRef<HTMLElement>(null);
   const gstInputRef = useRef<HTMLInputElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
@@ -846,6 +852,9 @@ export default function CompanyPage() {
     enable_tcs: false,
   });
   const [companyId, setCompanyId] = useState<number>(0);
+  // The GST registration card reads the shared profile query, which its own save
+  // invalidates. Only with a company: see companyPageProfileQuery.
+  const sharedProfile = useQuery(companyPageProfileQuery(companyId));
   const [savedGstin, setSavedGstin] = useState('');
   const [savedCurrency, setSavedCurrency] = useState('');
   // Set once we know the company has invoices and the user is changing currency;
@@ -887,6 +896,15 @@ export default function CompanyPage() {
   const [gstTouched, setGstTouched] = useState(false);
   const invalidGst = gstinError(form.gst);
   const gstError = identityErrors.gst ?? (gstTouched || form.gst.length >= GSTIN_LENGTH ? invalidGst : null);
+  /* #gst-registration (the sidebar badge): scroll to the card once it has rendered. */
+  const { hash, key: visit } = useLocation();
+  const scrolledVisitRef = useRef<string | null>(null);
+  const registrationCardShown = !loading && companyId > 0;
+  useEffect(() => {
+    if (!shouldScrollToRegistration({ hash, cardShown: registrationCardShown, visit, scrolledVisit: scrolledVisitRef.current })) return;
+    scrolledVisitRef.current = visit;
+    document.getElementById('gst-registration')?.scrollIntoView({ block: 'start' });
+  }, [hash, registrationCardShown, visit]);
   // No "Complete company setup" popup any more: it was one more click between a
   // new user and the form, and read as homework. The short form says it instead.
   const setupRequiredByRoute = searchParams.get('setup') === 'required';
@@ -1751,6 +1769,15 @@ export default function CompanyPage() {
             </form>
           ) : null}
         </article>
+
+        {/* GST registration: regular or composition scheme */}
+        {registrationCardShown && (
+          <GstRegistrationCard
+            company={sharedProfile.data ?? null}
+            savedGstin={savedGstin}
+            canEdit={canEditRegistration}
+          />
+        )}
 
         {/* Terms & Conditions */}
         {!loading && companyId > 0 && (

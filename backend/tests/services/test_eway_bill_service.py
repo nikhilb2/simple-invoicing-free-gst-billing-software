@@ -67,7 +67,7 @@ def company(db_session):
     c = CompanyProfile(
         name="Test Corp",
         address="123 Main Street\nBangalore\n560001",
-        gst="29AABCT1234Q1Z5",
+        gst="29AABCT1234Q1ZZ",
         phone_number="9999999999",
         currency_code="INR",
     )
@@ -81,7 +81,7 @@ def buyer(db_session, company):
     b = Buyer(
         name="Best Buyer Ltd",
         address="456 Tech Park\nMumbai\n400001",
-        gst="27BBBCD5678R2Z9",
+        gst="27BBBCD5678R2ZP",
         phone_number="8888888888",
         company_id=company.id,
     )
@@ -180,7 +180,7 @@ def invoice_items(db_session, invoice, product_with_hsn):
 # ── helpers ──
 
 def test_extract_state_code_valid():
-    assert extract_state_code("29AABCT1234Q1Z5") == "29"
+    assert extract_state_code("29AABCT1234Q1ZZ") == "29"
 
 
 def test_extract_state_code_empty():
@@ -203,7 +203,7 @@ def test_extract_pincode_empty():
 
 
 def test_gstin_regex():
-    assert GSTIN_REGEX.match("29AABCT1234Q1Z5")
+    assert GSTIN_REGEX.match("29AABCT1234Q1ZZ")
     assert GSTIN_REGEX.match("07ZZZZZ9999Z1ZA")
     assert not GSTIN_REGEX.match("12345")
     assert not GSTIN_REGEX.match("")
@@ -225,8 +225,8 @@ def test_pre_check_valid_invoice(db_session, invoice, invoice_items, company, bu
 
     assert result.valid is True
     assert result.errors == []
-    assert result.form_data.seller_gstin == "29AABCT1234Q1Z5"
-    assert result.form_data.buyer_gstin == "27BBBCD5678R2Z9"
+    assert result.form_data.seller_gstin == "29AABCT1234Q1ZZ"
+    assert result.form_data.buyer_gstin == "27BBBCD5678R2ZP"
     assert result.form_data.seller_pincode == "560001"
     assert result.form_data.buyer_pincode == "400001"
     assert result.form_data.seller_state_code == "29"
@@ -342,13 +342,13 @@ def test_pre_check_no_buyer_record_b2c_does_not_crash(db_session, invoice, invoi
 
 def _complete_form(**overrides) -> EwayBillFormData:
     base = dict(
-        seller_gstin="29AABCT1234Q1Z5",
+        seller_gstin="29AABCT1234Q1ZZ",
         seller_trade_name="Seller",
         seller_address_1="Addr 1",
         seller_place="Karnataka",
         seller_state_code="29",
         seller_pincode="560001",
-        buyer_gstin="27BBBCD5678R2Z9",
+        buyer_gstin="27BBBCD5678R2ZP",
         buyer_trade_name="Buyer",
         buyer_address_1="Addr 2",
         buyer_place="Maharashtra",
@@ -392,6 +392,43 @@ def test_validate_invalid_gstin():
     assert len(gstin_errors) == 2
 
 
+def test_validate_gstin_checksum_is_checked():
+    errors = validate_form_data(_complete_form(seller_gstin="29AABCT1234Q1Z5"))
+    assert [(e.field, e.message) for e in errors] == [
+        ("seller_gstin", "Seller GSTIN looks wrong: check the last character"),
+    ]
+    errors = validate_form_data(_complete_form(buyer_gstin="27BBBCD5678R2Z9"))
+    assert [(e.field, e.message) for e in errors] == [
+        ("buyer_gstin", "Buyer GSTIN looks wrong: check the last character"),
+    ]
+
+
+def test_validate_gstin_state_must_match_state_code():
+    errors = validate_form_data(_complete_form(buyer_gstin="29BBBCT5678R3Z4", buyer_state_code="27"))
+    assert [(e.field, e.message) for e in errors] == [
+        ("buyer_gstin", "Buyer GSTIN starts with 29 but the state is 27"),
+    ]
+    errors = validate_form_data(_complete_form(seller_gstin="27BBBCD5678R2ZP", seller_state_code="29"))
+    assert [(e.field, e.message) for e in errors] == [
+        ("seller_gstin", "Seller GSTIN starts with 27 but the state is 29"),
+    ]
+
+
+def test_validate_gstin_state_code_must_exist():
+    errors = validate_form_data(_complete_form(seller_gstin="39ABCDE1234F1ZV"))
+    assert [(e.field, e.message) for e in errors] == [
+        ("seller_gstin", "Seller GSTIN starts with 39, which is not a GST state code"),
+    ]
+
+
+def test_validate_gstin_checks_handle_case_and_urp():
+    assert validate_form_data(_complete_form(
+        seller_gstin="29aabct1234q1zz", buyer_gstin="urp",
+    )) == []
+    # A lowercase but otherwise valid GSTIN is upper-cased before the checks.
+    assert validate_form_data(_complete_form(buyer_gstin="27bbbcd5678r2zp")) == []
+
+
 def test_validate_bad_pincode():
     errors = validate_form_data(_complete_form(seller_pincode="ABC", buyer_pincode="1234"))
     pincode_errors = [e for e in errors if "pincode" in e.field.lower()]
@@ -424,7 +461,7 @@ def test_validate_bad_sub_supply_code():
 
 def test_generate_intrastate_json(db_session, invoice, invoice_items, company, buyer, product_with_hsn):
     form = _complete_form(
-        buyer_gstin="29BBBCT5678R3Z1",
+        buyer_gstin="29BBBCT5678R3Z4",
         buyer_state_code="29",
         buyer_pincode="570001",
         distance_km=150,
@@ -438,10 +475,10 @@ def test_generate_intrastate_json(db_session, invoice, invoice_items, company, b
     assert bill["docDate"] == "14/06/2026"
     assert bill["transType"] == 1
     assert bill["subSupplyType"] == 1
-    assert bill["fromGstin"] == "29AABCT1234Q1Z5"
+    assert bill["fromGstin"] == "29AABCT1234Q1ZZ"
     assert bill["fromStateCode"] == 29
     assert bill["fromPincode"] == 560001
-    assert bill["toGstin"] == "29BBBCT5678R3Z1"
+    assert bill["toGstin"] == "29BBBCT5678R3Z4"
     assert bill["toStateCode"] == 29
 
     # Intrastate invoice (igst=0) → CGST + SGST
@@ -913,9 +950,154 @@ def test_export_needs_an_unregistered_buyer_in_other_country():
 
 def test_tax_must_agree_with_the_states(db_session, company, buyer):
     igst_invoice = _make_invoice(db_session, company, buyer, igst=True)
-    same_state = _complete_form(buyer_state_code="29", buyer_gstin="29BBBCT5678R3Z1")
+    same_state = _complete_form(buyer_state_code="29", buyer_gstin="29BBBCT5678R3Z4")
     assert [e.field for e in validate_form_against_invoice(same_state, igst_invoice)] == ["buyer_state_code"]
     assert validate_form_against_invoice(_complete_form(), igst_invoice) == []
+
+
+@pytest.mark.parametrize(
+    "overrides, expected_field",
+    [
+        # Type 1 (Regular): only seller_state vs buyer_state counts.
+        (dict(transaction_type="1", seller_state_code="27", buyer_state_code="29"), None),
+        (dict(transaction_type="1", seller_state_code="27", buyer_state_code="27"), "buyer_state_code"),
+        (dict(transaction_type="1", seller_state_code="27", buyer_state_code="27", ship_to_state_code="29"), "buyer_state_code"),
+        # Type 2 (Bill To - Ship To): IGST is valid when buyer or ship-to state differs from seller.
+        (dict(transaction_type="2", seller_state_code="27", buyer_state_code="27", ship_to_state_code="29"), None),
+        (dict(transaction_type="2", seller_state_code="27", buyer_state_code="29", ship_to_state_code="27"), None),
+        (dict(transaction_type="2", seller_state_code="27", buyer_state_code="29", ship_to_state_code="24"), None),
+        (dict(transaction_type="2", seller_state_code="27", buyer_state_code="27", ship_to_state_code="27"), "ship_to_state_code"),
+        (dict(transaction_type="2", seller_state_code="27", buyer_state_code="27", ship_to_state_code=""), "ship_to_state_code"),
+        # Type 3 (Bill From - Dispatch From): IGST is valid when seller or dispatch state differs from buyer.
+        (dict(transaction_type="3", seller_state_code="27", dispatch_state_code="29", buyer_state_code="27"), None),
+        (dict(transaction_type="3", seller_state_code="27", dispatch_state_code="29", buyer_state_code="29"), None),
+        (dict(transaction_type="3", seller_state_code="27", dispatch_state_code="24", buyer_state_code="29"), None),
+        (dict(transaction_type="3", seller_state_code="27", dispatch_state_code="27", buyer_state_code="27"), "dispatch_state_code"),
+        # Type 4 (Combination): IGST is valid when any origin state differs from any destination state.
+        (dict(transaction_type="4", seller_state_code="27", dispatch_state_code="27", buyer_state_code="27", ship_to_state_code="29"), None),
+        (dict(transaction_type="4", seller_state_code="27", dispatch_state_code="29", buyer_state_code="27", ship_to_state_code="27"), None),
+        (dict(transaction_type="4", seller_state_code="27", dispatch_state_code="24", buyer_state_code="27", ship_to_state_code="29"), None),
+        (dict(transaction_type="4", seller_state_code="27", dispatch_state_code="27", buyer_state_code="27", ship_to_state_code="27"), "ship_to_state_code"),
+    ],
+)
+def test_igst_state_check_across_transaction_types(db_session, company, buyer, overrides, expected_field):
+    igst_invoice = _make_invoice(db_session, company, buyer, igst=True)
+    form = _complete_form(
+        seller_gstin="27AABCT1234Q1Z3",
+        buyer_gstin="27BBBCD5678R2ZP",
+        **overrides,
+    )
+    errors = validate_form_against_invoice(form, igst_invoice)
+    assert [e.field for e in errors] == ([expected_field] if expected_field else [])
+
+
+@pytest.mark.parametrize(
+    "overrides, expected_field",
+    [
+        # Type 1 (Regular): CGST+SGST needs seller_state == buyer_state.
+        (dict(transaction_type="1", seller_state_code="27", buyer_state_code="27"), None),
+        (dict(transaction_type="1", seller_state_code="27", buyer_state_code="29"), "buyer_state_code"),
+        # Type 2 (Bill To - Ship To): CGST+SGST is valid when buyer or ship-to state matches seller.
+        (dict(transaction_type="2", seller_state_code="27", buyer_state_code="27", ship_to_state_code="29"), None),
+        (dict(transaction_type="2", seller_state_code="27", buyer_state_code="29", ship_to_state_code="27"), None),
+        (dict(transaction_type="2", seller_state_code="27", buyer_state_code="27", ship_to_state_code="27"), None),
+        (dict(transaction_type="2", seller_state_code="27", buyer_state_code="29", ship_to_state_code="24"), "ship_to_state_code"),
+        (dict(transaction_type="2", seller_state_code="27", buyer_state_code="29", ship_to_state_code="29"), "ship_to_state_code"),
+        # Type 3 (Bill From - Dispatch From): CGST+SGST is valid when seller or dispatch state matches buyer.
+        (dict(transaction_type="3", seller_state_code="27", dispatch_state_code="29", buyer_state_code="27"), None),
+        (dict(transaction_type="3", seller_state_code="27", dispatch_state_code="29", buyer_state_code="29"), None),
+        (dict(transaction_type="3", seller_state_code="27", dispatch_state_code="27", buyer_state_code="27"), None),
+        (dict(transaction_type="3", seller_state_code="27", dispatch_state_code="24", buyer_state_code="29"), "dispatch_state_code"),
+        # Type 4 (Combination): CGST+SGST is valid when any origin state matches any destination state.
+        (dict(transaction_type="4", seller_state_code="27", dispatch_state_code="27", buyer_state_code="27", ship_to_state_code="29"), None),
+        (dict(transaction_type="4", seller_state_code="27", dispatch_state_code="24", buyer_state_code="29", ship_to_state_code="24"), None),
+        (dict(transaction_type="4", seller_state_code="27", dispatch_state_code="24", buyer_state_code="29", ship_to_state_code="33"), "ship_to_state_code"),
+    ],
+)
+def test_cgst_sgst_state_check_across_transaction_types(db_session, company, buyer, overrides, expected_field):
+    intra_invoice = _make_invoice(db_session, company, buyer, igst=False)
+    form = _complete_form(
+        seller_gstin="27AABCT1234Q1Z3",
+        buyer_gstin="27BBBCD5678R2ZP",
+        **overrides,
+    )
+    errors = validate_form_against_invoice(form, intra_invoice)
+    assert [e.field for e in errors] == ([expected_field] if expected_field else [])
+
+
+def test_export_ignores_port_ship_to_state_for_tax_check(db_session, company, buyer):
+    igst_invoice = _make_invoice(db_session, company, buyer, igst=True)
+    igst_invoice.invoice_number = "INV-EXP-1"
+    db_session.flush()
+    intra_invoice = _make_invoice(db_session, company, buyer, igst=False)
+    export_form = _complete_form(
+        sub_supply_type="3",
+        transaction_type="2",
+        seller_gstin="27AABCT1234Q1Z3",
+        seller_state_code="27",
+        buyer_gstin="",
+        buyer_state_code="99",
+        ship_to_state_code="27",
+    )
+    assert validate_form_against_invoice(export_form, igst_invoice) == []
+    assert [e.field for e in validate_form_against_invoice(export_form, intra_invoice)] == ["buyer_state_code"]
+
+
+def test_pre_check_uses_place_of_supply_for_bill_to_ship_to_igst(db_session, company, buyer, product_with_hsn):
+    """Seller 27, buyer GSTIN 27, place_of_supply 29 with IGST pre-fills type 2 and ship-to 29."""
+    company.gst = "27AABCT1234Q1Z3"
+    company.address = "1 MG Road\nMumbai\n400001"
+    buyer.gst = "27BBBCD5678R2ZP"
+    buyer.address = "2 Link Road\nPune\n411001"
+    db_session.flush()
+
+    inv = _make_invoice(db_session, company, buyer, igst=True)
+    inv.place_of_supply = "29"
+    item = _item(inv, product_with_hsn, hsn="85176290")
+    db_session.add(item)
+    db_session.flush()
+
+    result = pre_check(inv, company, buyer, [item], {product_with_hsn.id: product_with_hsn})
+    form = result.form_data
+
+    assert result.valid is True
+    assert form.transaction_type == "2"
+    assert form.seller_state_code == "27"
+    assert form.buyer_state_code == "27"
+    assert form.ship_to_state_code == "29"
+    assert form.buyer_place == ""
+    assert any(m.field == "ship_to_state_code" and "place of supply (29)" in m.message for m in result.missing_fields)
+
+    form.vehicle_number = "MH12AB1234"
+    assert validate_form_data(form) == []
+    assert validate_form_against_invoice(form, inv) == []
+    bill = generate_eway_bill_json(inv, [item], {product_with_hsn.id: product_with_hsn}, form)["billLists"][0]
+    assert (bill["transType"], bill["toGstin"], bill["toStateCode"], bill["actualToStateCode"]) == (
+        2, "27BBBCD5678R2ZP", 27, 29,
+    )
+
+
+def test_pre_check_shipping_address_picks_up_place_of_supply_as_ship_to_state(db_session, company, buyer, product_with_hsn):
+    company.gst = "27AABCT1234Q1Z3"
+    company.address = "1 MG Road\nMumbai\n400001"
+    buyer.gst = "27BBBCD5678R2ZP"
+    buyer.address = "2 Link Road\nPune\n411001"
+    db_session.flush()
+
+    inv = _make_invoice(db_session, company, buyer, igst=True)
+    inv.place_of_supply = "29"
+    inv.shipping_address = "Plot 9, Whitefield\nBengaluru\n560066"
+    item = _item(inv, product_with_hsn, hsn="85176290")
+    db_session.add(item)
+    db_session.flush()
+
+    result = pre_check(inv, company, buyer, [item], {product_with_hsn.id: product_with_hsn})
+    assert result.valid is True
+    assert result.form_data.transaction_type == "2"
+    assert result.form_data.buyer_state_code == "27"
+    assert result.form_data.ship_to_state_code == "29"
+    assert result.form_data.buyer_pincode == "560066"
+    assert any(m.field == "ship_to_state_code" and "shipping address" in m.message for m in result.missing_fields)
 
 
 def test_only_services_is_refused(db_session, invoice, product_with_hsn):
@@ -924,6 +1106,8 @@ def test_only_services_is_refused(db_session, invoice, product_with_hsn):
     db_session.flush()
     errors = validate_invoice(invoice, [item], {product_with_hsn.id: product_with_hsn})
     assert [e.field for e in errors] == ["invoice_items"]
+    # The E-Way Bill window looks for these words (isServicesOnly in ewayBillForm.ts).
+    assert "only has services" in errors[0].message
 
 
 def test_mixed_goods_and_missing_hsn_reports_only_the_missing_code(
@@ -967,20 +1151,20 @@ def test_pre_check_prefers_the_invoice_over_changed_master_records(db_session, i
     company.gst = "07ZZZZZ9999Z1ZA"
     company.address = "New Office\nDelhi\n110001"
     buyer.name = "Renamed Buyer"
-    buyer.gst = "07BBBCD5678R2Z9"
+    buyer.gst = "07BBBCD5678R2ZR"
     buyer.address = "New Warehouse\nDelhi\n110002"
     invoice.company_name = "Test Corp"
-    invoice.company_gst = "29AABCT1234Q1Z5"
+    invoice.company_gst = "29AABCT1234Q1ZZ"
     invoice.company_address = "123 Main Street\nBangalore\n560001"
     invoice.ledger_name = "Best Buyer Ltd"
-    invoice.ledger_gst = "27BBBCD5678R2Z9"
+    invoice.ledger_gst = "27BBBCD5678R2ZP"
     invoice.ledger_address = "456 Tech Park\nMumbai\n400001"
     db_session.flush()
 
     form = pre_check(invoice, company, buyer, invoice_items, {product_with_hsn.id: product_with_hsn}).form_data
 
-    assert (form.seller_trade_name, form.seller_gstin, form.seller_pincode) == ("Test Corp", "29AABCT1234Q1Z5", "560001")
-    assert (form.buyer_trade_name, form.buyer_gstin, form.buyer_pincode) == ("Best Buyer Ltd", "27BBBCD5678R2Z9", "400001")
+    assert (form.seller_trade_name, form.seller_gstin, form.seller_pincode) == ("Test Corp", "29AABCT1234Q1ZZ", "560001")
+    assert (form.buyer_trade_name, form.buyer_gstin, form.buyer_pincode) == ("Best Buyer Ltd", "27BBBCD5678R2ZP", "400001")
     assert form.seller_state_code == "29"
     assert form.buyer_state_code == "27"
 
@@ -1000,7 +1184,7 @@ def test_pre_check_falls_back_when_the_snapshot_is_blank(db_session, invoice, in
 def test_a_buyer_who_registered_later_stays_unregistered_on_the_bill(db_session, invoice, invoice_items, company, buyer, product_with_hsn):
     invoice.ledger_name = "Best Buyer Ltd"
     invoice.ledger_gst = None
-    buyer.gst = "27BBBCD5678R2Z9"
+    buyer.gst = "27BBBCD5678R2ZP"
     db_session.flush()
     form = pre_check(invoice, company, buyer, invoice_items, {product_with_hsn.id: product_with_hsn}).form_data
     assert form.buyer_gstin == ""
@@ -1019,7 +1203,7 @@ def test_shipping_address_becomes_a_bill_to_ship_to(db_session, invoice, invoice
     assert form.buyer_pincode == "411001"
     # The Bill To party is still the buyer.
     assert form.buyer_trade_name == "Best Buyer Ltd"
-    assert form.buyer_gstin == "27BBBCD5678R2Z9"
+    assert form.buyer_gstin == "27BBBCD5678R2ZP"
     assert form.buyer_state_code == "27"
     assert form.ship_to_state_code == "27"
     assert any(e.field == "ship_to_state_code" for e in result.missing_fields)
@@ -1044,12 +1228,12 @@ def test_ship_to_party_goes_where_nic_says(db_session, invoice, invoice_items, p
     """Bill To: toGstin, toTrdName, toStateCode. Ship To: address, place, PIN, actualToStateCode."""
     form = _complete_form(
         transaction_type="2",
-        buyer_gstin="27BBBCD5678R2Z9", buyer_trade_name="Bill To Ltd", buyer_state_code="27",
+        buyer_gstin="27BBBCD5678R2ZP", buyer_trade_name="Bill To Ltd", buyer_state_code="27",
         buyer_address_1="Ship Street", buyer_place="Surat", buyer_pincode="395003", ship_to_state_code="24",
     )
     assert validate_form_data(form) == []
     bill = generate_eway_bill_json(invoice, invoice_items, {product_with_hsn.id: product_with_hsn}, form)["billLists"][0]
-    assert (bill["toGstin"], bill["toTrdName"], bill["toStateCode"]) == ("27BBBCD5678R2Z9", "Bill To Ltd", 27)
+    assert (bill["toGstin"], bill["toTrdName"], bill["toStateCode"]) == ("27BBBCD5678R2ZP", "Bill To Ltd", 27)
     assert (bill["toAddr1"], bill["toPlace"], bill["toPincode"], bill["actualToStateCode"]) == ("Ship Street", "Surat", 395003, 24)
     assert bill["transType"] == 2
 

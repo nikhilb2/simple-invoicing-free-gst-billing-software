@@ -13,9 +13,10 @@ from __future__ import annotations
 
 from datetime import datetime, time
 
+from sqlalchemy import case, func
 from sqlalchemy.orm import Session, selectinload
 
-from src.models.credit_note import CreditNote
+from src.models.credit_note import CreditNote, CreditNoteItem
 from src.models.invoice import Invoice, InvoiceItem
 from src.services.company_access import company_scope
 from src.services.gst_returns.classification import (
@@ -23,6 +24,7 @@ from src.services.gst_returns.classification import (
     InvoiceLine,
     NoteDoc,
     NoteLine,
+    NotesOnLine,
     to_decimal,
 )
 from src.services.gst_returns.gstr3b import ReturnPeriod
@@ -70,6 +72,44 @@ def load_invoices(db: Session, period: ReturnPeriod, company_id: int | None) -> 
     return [_invoice_doc(invoice) for invoice in invoices]
 
 
+def _load_notes_on_lines(
+    db: Session, item_ids: set[int], period: ReturnPeriod, company_id: int | None
+) -> dict[int, NotesOnLine]:
+    """What active notes take off each invoice line, including notes from earlier periods."""
+    if not item_ids:
+        return {}
+    returned = CreditNote.credit_note_type != "discount"
+    rows = (
+        db.query(
+            CreditNoteItem.invoice_item_id,
+            func.count(CreditNoteItem.id),
+            func.sum(CreditNoteItem.taxable_amount),
+            func.sum(case((returned, 1), else_=0)),
+            func.sum(case((returned, CreditNoteItem.taxable_amount), else_=0)),
+            func.sum(case((returned, CreditNoteItem.quantity), else_=0)),
+        )
+        .join(CreditNote, CreditNote.id == CreditNoteItem.credit_note_id)
+        .filter(
+            CreditNoteItem.invoice_item_id.in_(item_ids),
+            CreditNote.status == "active",
+            CreditNote.credit_note_date <= datetime.combine(period.to_date, time.max),
+            company_scope(CreditNote.company_id, company_id),
+        )
+        .group_by(CreditNoteItem.invoice_item_id)
+        .all()
+    )
+    return {
+        item_id: NotesOnLine(
+            count=count,
+            taxable=to_decimal(taxable),
+            returned_count=returned_count,
+            returned_taxable=to_decimal(returned_taxable),
+            returned_quantity=to_decimal(returned_quantity),
+        )
+        for item_id, count, taxable, returned_count, returned_taxable, returned_quantity in rows
+    }
+
+
 def load_notes(db: Session, period: ReturnPeriod, company_id: int | None) -> list[NoteDoc]:
     notes = (
         db.query(CreditNote)
@@ -108,6 +148,8 @@ def load_notes(db: Session, period: ReturnPeriod, company_id: int | None) -> lis
             .all()
         }
 
+    notes_on_lines = _load_notes_on_lines(db, item_ids, period, company_id)
+
     docs = []
     for note in notes:
         lines = []
@@ -132,6 +174,7 @@ def load_notes(db: Session, period: ReturnPeriod, company_id: int | None) -> lis
                     source_line_quantity=(
                         to_decimal(source_line.quantity) if source_line is not None else None
                     ),
+                    source_line_notes=notes_on_lines.get(item.invoice_item_id),
                     source_line_is_igst=(
                         to_decimal(source_line.igst_amount) > 0 if source_line is not None else None
                     ),

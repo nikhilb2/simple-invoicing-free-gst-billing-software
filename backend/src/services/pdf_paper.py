@@ -9,6 +9,7 @@ between pages.
 
 from __future__ import annotations
 
+import threading
 from typing import Literal, get_args
 
 import weasyprint
@@ -28,6 +29,9 @@ THERMAL_WIDTH_MM: dict[str, int] = {"thermal80": 80, "thermal58": 58}
 # Long enough for any receipt: 40 line items lay out in well under a metre.
 _THERMAL_LAYOUT_HEIGHT_MM = 5000
 _PX_PER_MM = 96 / 25.4
+
+# Routes run in a thread pool; this keeps PDF drawing to one at a time in this process.
+_draw_lock = threading.Lock()
 
 
 def is_thermal(paper: str | None) -> bool:
@@ -110,7 +114,16 @@ def render_pdf(html: str | list[str], paper: Paper = DEFAULT_PAPER) -> bytes:
     which is how Modern and Classic invoice copies each count their own pages. For
     a thermal roll it is one HTML string per copy, and each copy comes out as one
     page of exactly the length its content needs.
+
+    PDFs are drawn one at a time. An ``async`` route must call this through
+    ``run_in_threadpool``, or waiting for its turn would hold up every request.
     """
+    with _draw_lock:
+        # A separate call, so the laid-out documents are freed before the lock is.
+        return _draw(html, paper)
+
+
+def _draw(html: str | list[str], paper: Paper) -> bytes:
     if is_thermal(paper):
         htmls = [html] if isinstance(html, str) else list(html)
         width_mm = thermal_width_mm(paper)

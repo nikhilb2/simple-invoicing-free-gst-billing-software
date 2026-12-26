@@ -14,7 +14,10 @@ class CreditNoteItemCreate(BaseModel):
     invoice_id: int
     invoice_item_id: int
     quantity: Optional[Decimal] = Field(default=None, gt=0, lt=QUANTITY_LIMIT, decimal_places=3)
-    discount_amount_inclusive: Optional[Decimal] = Field(default=None, gt=0)
+    # Money is kept to the paisa: anything smaller saved a note of 0.00.
+    discount_amount_inclusive: Optional[Decimal] = Field(
+        default=None, ge=Decimal("0.01"), decimal_places=2
+    )
     # Which physical units are coming back — required on a return over a
     # serial-tracked product.
     serial_numbers: Optional[List[str]] = None

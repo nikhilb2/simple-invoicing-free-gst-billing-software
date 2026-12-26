@@ -487,3 +487,27 @@ describe('sectionHeaderTarget', () => {
     });
   });
 });
+
+describe('GST registration type (composition scheme)', () => {
+  const reportLinks = (composition: boolean) =>
+    (visiblePrimaryNav(true, false, false, false, composition).find((e) => e.kind === 'section' && e.id === 'reports') as
+      | Extract<ReturnType<typeof visiblePrimaryNav>[number], { kind: 'section' }>
+      | undefined)?.children.map((c) => c.to) ?? [];
+
+  it('shows GSTR-1 and GSTR-3B to a regular dealer, not the composition returns', () => {
+    expect(reportLinks(false)).toEqual(expect.arrayContaining(['/gstr1', '/gstr3b']));
+    expect(reportLinks(false)).not.toContain('/composition-returns');
+  });
+
+  it('swaps them for CMP-08 & GSTR-4 under the composition scheme', () => {
+    expect(reportLinks(true)).toContain('/composition-returns');
+    expect(reportLinks(true)).not.toContain('/gstr1');
+    expect(reportLinks(true)).not.toContain('/gstr3b');
+  });
+
+  it('titles the new pages', () => {
+    expect(resolveDocumentTitle('/composition-returns')).toContain('Composition Returns');
+    expect(resolveDocumentTitle('/settings/templates')).toContain('Document Templates');
+  });
+});
+

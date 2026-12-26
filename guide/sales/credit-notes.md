@@ -1,6 +1,6 @@
 ---
-title: "Credit note in GST: when to issue one"
-description: "What is a credit note in GST? When to issue one for returns, overcharging or discounts, the 30 November deadline, and how to make it in Simple Invoicing."
+title: "Credit note in GST: meaning and format"
+description: "What a credit note is in GST, when to issue one, what it must contain under Rule 53, the 30 November deadline, and how to make one free."
 ---
 
 # Credit note in GST
@@ -18,6 +18,24 @@ Section 34 sets two conditions to check:
 - **Input tax credit:** your GST does not go down if a registered buyer who claimed the input tax credit has not reversed it, or, for other buyers, if the tax was passed on to someone else (same section). The app does not check this.
 
 A discount given after the sale also needs the buyer to reverse the related input tax credit ([section 15(3)(b)](https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/acts/2017_CGST_act/active/chapter4/section15_v1.00.html)).
+
+## Credit note format: what it must contain
+
+There is no set layout. [Rule 53(1A) of the CGST Rules](https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter6/rule53_v1.00.html) lists the details a credit note must show:
+
+| Rule 53 asks for | On the app's PDF |
+|---|---|
+| Your name, address and GSTIN | **Issued by**, from the original invoice |
+| The type of document | The **Credit Note** title |
+| A serial number, unique in the financial year: at most 16 letters, digits, hyphens or slashes | The `CN-…` number, given automatically |
+| The date of issue | **Date** |
+| The buyer's name and address, and their GSTIN or UIN if registered | **Issued to** |
+| For an unregistered buyer, also the delivery address and the state's name and code | **State** (name and code) from the original invoice's place of supply, plus the buyer's address on that invoice |
+| The number and date of each original invoice | **Against invoice** |
+| The taxable value, tax rate and tax credited | The item table and **Tax breakup** |
+| Your signature or digital signature | **Authorised signatory** block at the bottom right (sign after printing, or add a digital signature) |
+
+Before you send it, sign in the **Authorised signatory** box (or add a digital signature). For an unregistered buyer whose delivery address differs from their billing address on the original invoice, make sure the delivery address is included.
 
 ## Credit note or debit note?
 

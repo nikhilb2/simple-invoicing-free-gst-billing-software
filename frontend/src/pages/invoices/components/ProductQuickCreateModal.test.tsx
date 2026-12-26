@@ -1,9 +1,12 @@
+// @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it, vi } from 'vitest';
-import ProductQuickCreateModal, { SerialTrackingHint, productFormFromLine, productFormOnOpen, serialAndDecimalOptionsVisible } from './ProductQuickCreateModal';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import ProductQuickCreateModal, { MORE_FIELDS_LABEL, SerialTrackingHint, missingFieldsLine, productFormFromLine, productFormOnOpen, productFormWithLoadedStockDefault, serialAndDecimalOptionsVisible } from './ProductQuickCreateModal';
 import { HSN_ALL_ZEROS_ERROR, HSN_FIELD_ERROR, shownHsnError } from '../../catalogue/productFormRules';
 
 /* Server rendering reads a zustand store's initial state, where the dialog is
@@ -16,6 +19,7 @@ vi.mock('../../../store/useInvoiceComposerStore', () => {
     setFeedbackSuccess: () => {},
     productCreateName: '',
     productCreatePrice: '',
+    productCreateLineId: null,
     setCreatedProduct: () => {},
   };
   return {
@@ -52,6 +56,94 @@ describe('ProductQuickCreateModal stock counting (issue 983)', () => {
     expect(stockBox(html)).toContain('checked');
     expect(html).toContain('Starts on because this company already counts stock.');
     expect(html).toMatch(/<input[^>]*id="modal-product-opening-stock"[^>]*required/);
+  });
+});
+
+describe('stock defaults arriving after the sheet opens (issue 1929)', () => {
+  const typed = { name: 'Tea', sku: '', hsn_sac: '', price: '25', gst_rate: '5', unit: 'Pieces', allow_decimal: false, maintain_inventory: false, track_serials: false, initial_quantity: '' };
+
+  it('enables stock counting without changing the fields already entered', () => {
+    expect(productFormWithLoadedStockDefault(typed, true, false)).toEqual({ ...typed, maintain_inventory: true });
+    expect(typed.maintain_inventory).toBe(false);
+  });
+
+  it('leaves the form alone when stock is not counted or either control was touched', () => {
+    expect(productFormWithLoadedStockDefault(typed, false, false)).toBe(typed);
+    expect(productFormWithLoadedStockDefault(typed, true, true)).toBe(typed);
+    const optedIn = { ...typed, maintain_inventory: true };
+    expect(productFormWithLoadedStockDefault(optedIn, true, true)).toBe(optedIn);
+  });
+
+});
+
+describe('the open modal when the stock default arrives', () => {
+  let root: Root | undefined;
+  let host: HTMLDivElement | undefined;
+  let client: QueryClient | undefined;
+
+  function render(countsStockByDefault: boolean) {
+    if (!root) {
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+      host = document.createElement('div');
+      document.body.appendChild(host);
+      root = createRoot(host);
+      client = new QueryClient();
+    }
+    act(() => root!.render(
+      <QueryClientProvider client={client!}>
+        <ProductQuickCreateModal countsStockByDefault={countsStockByDefault} showSerialAndDecimalOptions />
+      </QueryClientProvider>,
+    ));
+  }
+
+  function controls() {
+    const inventory = host!.querySelector<HTMLInputElement>('#modal-product-maintain-inventory')!;
+    const more = host!.querySelector<HTMLButtonElement>('.product-quick-create__more-toggle')!;
+    return { inventory, more };
+  }
+
+  afterEach(() => {
+    if (root) act(() => root!.unmount());
+    host?.remove();
+    client?.clear();
+    vi.unstubAllGlobals();
+    root = undefined;
+    host = undefined;
+    client = undefined;
+  });
+
+  it('checks inventory and opens More when an untouched form receives the default', () => {
+    render(false);
+    expect(controls().inventory.checked).toBe(false);
+    expect(controls().more.getAttribute('aria-expanded')).toBe('false');
+
+    render(true);
+    expect(controls().inventory.checked).toBe(true);
+    expect(controls().more.getAttribute('aria-expanded')).toBe('true');
+    expect(host!.querySelector('#modal-product-opening-stock')).not.toBeNull();
+  });
+
+  it('preserves an explicit untick when the default arrives', () => {
+    render(false);
+    act(() => controls().more.click());
+    act(() => controls().inventory.click());
+    expect(controls().inventory.checked).toBe(true);
+    act(() => controls().inventory.click());
+
+    render(true);
+    expect(controls().inventory.checked).toBe(false);
+    expect(controls().more.getAttribute('aria-expanded')).toBe('true');
+    expect(host!.querySelector('#modal-product-opening-stock')).toBeNull();
+  });
+
+  it('preserves a closed More section when the default arrives', () => {
+    render(false);
+    act(() => controls().more.click());
+    act(() => controls().more.click());
+
+    render(true);
+    expect(controls().inventory.checked).toBe(false);
+    expect(controls().more.getAttribute('aria-expanded')).toBe('false');
   });
 });
 
@@ -183,7 +275,7 @@ describe('ProductQuickCreateModal HSN field (issue 1525)', () => {
 });
 
 /* No DOM here, so the skip button's wiring is read from the source (#1440, Vikram's review on #1441). */
-const modalSource = readFileSync(fileURLToPath(new URL('./ProductQuickCreateModal.tsx', import.meta.url)), 'utf8');
+const modalSource = readFileSync(resolve(process.cwd(), 'src/pages/invoices/components/ProductQuickCreateModal.tsx'), 'utf8');
 
 describe('Save without HSN code sends a blank code (issue 1440)', () => {
   it('saves with an empty code instead of the refused one', () => {
@@ -195,5 +287,89 @@ describe('Save without HSN code sends a blank code (issue 1440)', () => {
     expect(modalSource).toContain('hsn_sac: hsnCode.trim(),');
     expect(modalSource).not.toContain('hsn_sac: productForm.hsn_sac.trim()');
     expect(modalSource).toContain('hsnSavedNote(hsnCode, created.data.hsn_warning)');
+  });
+});
+
+/* Issue 1912: the form asks for name, price and GST % first; the rest is under More. */
+describe('the refusal line under the header (issue 1912)', () => {
+  it('names one empty field', () => {
+    expect(missingFieldsLine(['gst'])).toBe('Add the GST % to save.');
+  });
+
+  it('names two empty fields in form order, joined with "and"', () => {
+    expect(missingFieldsLine(['gst', 'price'])).toBe('Add the unit price and GST % to save.');
+  });
+
+  it('names three in form order', () => {
+    expect(missingFieldsLine(['stock', 'name', 'gst'])).toBe('Add the product name, GST % and opening stock to save.');
+  });
+
+  it('says nothing once nothing is missing', () => {
+    expect(missingFieldsLine([])).toBe('');
+  });
+
+  it('shows the line with role alert and the field-error style, only after a refused Save', () => {
+    expect(modalSource).toMatch(/<p className="field-error field-error--block product-quick-create__refusal" role="alert">\{refusalLine\}<\/p>/);
+    expect(renderOpenModal(false)).not.toContain('product-quick-create__refusal');
+  });
+});
+
+describe('More: HSN code, unit, stock (issue 1912)', () => {
+  const idsInOrder = (html: string, ids: string[]) => ids.map((id) => html.indexOf(`id="${id}"`));
+
+  it('asks for the name, price and GST % first, then the link', () => {
+    const html = renderOpenModal(false);
+    const order = idsInOrder(html, ['modal-product-name', 'modal-product-price', 'modal-product-gst-rate', 'product-quick-create-more']);
+    expect(order.every((at) => at >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(html.indexOf(MORE_FIELDS_LABEL)).toBeGreaterThan(order[2]);
+    expect(html.indexOf(MORE_FIELDS_LABEL)).toBeLessThan(order[3]);
+  });
+
+  it('starts closed: the link says More and aria-expanded is false, the rest is hidden', () => {
+    const html = renderOpenModal(false);
+    expect(html).toMatch(/<button[^>]*aria-expanded="false"[^>]*aria-controls="product-quick-create-more"[^>]*>More: HSN code, unit, stock<\/button>/);
+    expect(html).toMatch(/<div id="product-quick-create-more"[^>]*hidden=""/);
+  });
+
+  it('starts open, saying Less, when the company already counts stock', () => {
+    const html = renderOpenModal(true);
+    expect(html).toMatch(/<button[^>]*aria-expanded="true"[^>]*>Less<\/button>/);
+    expect(html).not.toMatch(/<div id="product-quick-create-more"[^>]*hidden/);
+    expect(html).toContain('id="modal-product-opening-stock"');
+  });
+
+  it('keeps the optional fields in this order inside More: HSN, unit, stock, SKU, serials and decimals', () => {
+    const html = renderOpenModal(true);
+    const order = idsInOrder(html, ['modal-product-hsn-sac', 'modal-product-unit', 'modal-product-maintain-inventory', 'modal-product-opening-stock', 'modal-product-sku', 'modal-product-allow-decimal', 'modal-product-track-serials']);
+    expect(order.every((at) => at >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
+
+  it('leaves the optional fields in the page while closed, so closing never clears what was typed', () => {
+    const html = renderOpenModal(false);
+    expect(html).toContain('id="modal-product-hsn-sac"');
+    expect(html).toContain('id="modal-product-sku"');
+    expect(modalSource).toMatch(/onClick=\{\(\) => \{\s*stockControlsTouched\.current = true;\s*setMoreOpen\(\(open\) => !open\);/);
+  });
+
+  it('opens by itself when a hidden field is refused', () => {
+    expect(modalSource).toMatch(/if \(missing\.includes\('stock'\)\) setMoreOpen\(true\);/);
+    expect(modalSource).toMatch(/setHsnRefused\(true\);\s*setMoreOpen\(true\);/);
+    expect(modalSource).toMatch(/setMoreOpen\(true\);\s*setReveal\(\{ id: FIELD_IDS\.stock \}\)/);
+  });
+
+  it('shows Toor Dal 1kg as the example name', () => {
+    const html = renderOpenModal(false);
+    expect(html).toContain('placeholder="e.g. Toor Dal 1kg"');
+    expect(html).not.toContain('Widget Pro');
+  });
+
+  it('clears the bill\'s error toast when the form opens', () => {
+    expect(modalSource).toMatch(/if \(showProductCreateModal\) \{\s*submitGuard\.release\(\);[\s\S]*?setFeedbackError\(''\);[\s\S]*?setMoreOpen\(countsStockByDefault\);/);
+  });
+
+  it('puts the cursor in Product name on opening (a phone skips it, as the dialog hook decides)', () => {
+    expect(modalSource).toContain('initialFocus: nameInputRef');
   });
 });

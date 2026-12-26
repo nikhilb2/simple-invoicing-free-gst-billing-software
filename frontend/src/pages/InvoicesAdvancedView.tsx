@@ -22,6 +22,7 @@ import { invoiceQueryKeys } from '../features/invoices/queryKeys';
 import { fetchSalesPersons, salesPersonQueryKeys } from '../features/salesPersons/api';
 import { removedSalesPersonIds } from '../features/salesPersons/salesPersons';
 import EmptyState from '../components/EmptyState';
+import InvoiceSearchEmpty from './InvoiceSearchEmpty';
 import PageSizeSelect, { readStoredPageSize, storePageSize } from '../components/PageSizeSelect';
 import { numericParam, textParam } from '../utils/deepLink';
 import { invoiceFeedSummaryLine, isInvoiceFeedFiltered } from '../utils/invoiceFeedSummary';
@@ -154,6 +155,7 @@ export default function InvoicesAdvancedView() {
 
   const [searchParams, setSearchParams] = useSearchParams();
 
+  const feed = useInvoiceFeedViewStore();
   const {
     viewType,
     invoiceSearch,
@@ -179,7 +181,7 @@ export default function InvoicesAdvancedView() {
     setDateRange,
     applySearchDeepLink,
     resetFilters,
-  } = useInvoiceFeedViewStore();
+  } = feed;
 
   // Sync ?product_id from URL into store on mount
   useEffect(() => {
@@ -697,22 +699,14 @@ export default function InvoicesAdvancedView() {
         ) : invoices.length === 0 && isFirstRun(companyHasInvoice) ? (
           <FirstBillEmptyState page="feed" onFinish={() => navigate('/invoices')} />
         ) : invoices.length === 0 ? (
-          <EmptyState
-            message={
-              invoiceSearch
-                // The moment the searchable fields matter most: repeat them
-                // here, quote the term back so a typo is visible, and offer the
-                // way out, since an empty result is as often a stale filter as
-                // it is a genuinely absent invoice.
-                ? `No invoices match “${invoiceSearch}”. Search covers invoice number, ledger, product and serial/IMEI — check the term, or clear the filters.`
-                : FEED_EMPTY_NO_INVOICES
-            }
-            action={
-              invoiceSearch
-                ? { label: 'Reset filters', onClick: handleResetFilters }
-                : { label: 'Create First Invoice', onClick: () => navigate('/invoices') }
-            }
-          />
+          invoiceSearch ? (
+            <InvoiceSearchEmpty feed={feed} fyLabel={activeFY?.label} onReset={handleResetFilters} />
+          ) : (
+            <EmptyState
+              message={FEED_EMPTY_NO_INVOICES}
+              action={{ label: 'Create First Invoice', onClick: () => navigate('/invoices') }}
+            />
+          )
         ) : viewType === 'card' ? (
           <div className="invoice-feed-view__card-list">
               {invoices.map((invoice) => (

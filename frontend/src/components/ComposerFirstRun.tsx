@@ -6,6 +6,7 @@ import { showComposerSubmitHint } from '../features/firstInvoiceTour/tourSteps';
 import { plural } from '../utils/formatting';
 import { isQuotationVoucher, type ComposerVoucherType } from '../utils/quotationDraft';
 import { keptTypeNoun, type DraftKind } from '../utils/newInvoiceDraft';
+import { BILL_OF_SUPPLY } from '../features/composition/composition';
 
 /** Invoice totals belong only to the invoice composer; phones already hide them. */
 export function ComposerInvoiceCount({ voucherType, total }: { voucherType: ComposerVoucherType; total: number }) {
@@ -21,12 +22,12 @@ export const FIRST_ITEM_HINT = 'Name, price and GST %. It goes on this bill and 
 export const FIRST_CUSTOMER_TEXT = 'Only the name is needed. Phone, address and GSTIN can come later.';
 
 /** First run: one document type, with a quiet way to pick another (#1134). */
-export function BillTypeRow({ onChange }: { onChange: () => void }) {
+export function BillTypeRow({ onChange, billOfSupply = false }: { onChange: () => void; billOfSupply?: boolean }) {
   return (
     <div className="field" data-testid="invoice-bill-type-row">
       <span className="bill-type-row__label" id="invoice-bill-type-label">Bill type</span>
       <div className="bill-type-row__line">
-        <strong className="bill-type-row__value">Sales invoice</strong>
+        <strong className="bill-type-row__value">{billOfSupply ? BILL_OF_SUPPLY : 'Sales invoice'}</strong>
         <button type="button" className="link-button link-button--tap" aria-describedby="invoice-bill-type-label" onClick={onChange}>
           Change
         </button>

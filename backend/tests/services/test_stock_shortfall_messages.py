@@ -7,7 +7,11 @@ from fastapi import HTTPException
 from src.schemas.invoice import InvoiceCreate, InvoiceItemCreate
 from src.models.buyer import Buyer
 from src.models.inventory import Inventory
-from src.services.inventory_service import InventoryManager, shortfall_detail
+from src.services.inventory_service import (
+    InsufficientStockError,
+    InventoryManager,
+    shortfall_detail,
+)
 from tests.services.test_inventory_service import (
     add_item,
     make_company,
@@ -54,6 +58,7 @@ def test_editing_a_purchase_bill_down_names_the_bill_and_the_item(db_session):
     )
     with pytest.raises(HTTPException) as err:
         InventoryManager(db_session).apply_invoice_changes(bill, payload, company_id=company.id)
+    assert not isinstance(err.value, InsufficientStockError)
     assert err.value.detail == (
         f"Can't save bill PINV-2026-008: {product.name} would go below zero (1 in stock, "
         f"this change takes out 4). Add stock for {product.name} first, or reduce the quantity by 1 or less."
@@ -74,15 +79,56 @@ def test_raising_a_sales_invoice_above_stock_calls_it_an_invoice_and_gives_no_ca
         voucher_type="sales",
         items=[InvoiceItemCreate(product_id=product.id, quantity=7)],
     )
-    with pytest.raises(HTTPException) as err:
+    with pytest.raises(InsufficientStockError) as err:
         InventoryManager(db_session).apply_invoice_changes(invoice, payload, company_id=company.id)
-    assert err.value.detail == (
+    expected_detail = (
         f"Can't save invoice INV-2026-014: {product.name} would go below zero (1 in stock, "
         f"this change takes out 2). Add stock for {product.name} first."
     )
+    assert err.value.detail == expected_detail
+    assert err.value.body() == {
+        "detail": expected_detail,
+        "code": "insufficient_stock",
+        "product_id": product.id,
+        "product_name": product.name,
+        "available": "1",
+        "required": "2",
+    }
     # A sale over stock has to come down by at least the shortfall, so the
     # "reduce by N or less" ending of a purchase bill would be wrong here.
     assert "or less" not in err.value.detail
+
+
+def test_adding_a_short_item_to_a_sales_invoice_raises_insufficient_stock(db_session):
+    company, product, invoice = _bought_5_sold_4(db_session)
+    invoice.voucher_type = "sales"
+    invoice.invoice_number = "INV-2026-015"
+    added = make_product(db_session, company.id, sku="P-1879-ADD")
+    make_inventory(db_session, added.id, company.id, quantity=2)
+    ledger = Buyer(company_id=company.id, name="L", address="A", gst="29AABCU9603R1ZJ", phone_number="11")
+    db_session.add(ledger)
+    db_session.flush()
+    payload = InvoiceCreate(
+        ledger_id=ledger.id,
+        voucher_type="sales",
+        items=[
+            InvoiceItemCreate(product_id=product.id, quantity=5),
+            InvoiceItemCreate(product_id=added.id, quantity=6),
+        ],
+    )
+    with pytest.raises(InsufficientStockError) as err:
+        InventoryManager(db_session).apply_invoice_changes(invoice, payload, company_id=company.id)
+    assert err.value.body() == {
+        "detail": (
+            f"Can't save invoice INV-2026-015: {added.name} would go below zero (2 in stock, "
+            f"this change takes out 6). Add stock for {added.name} first."
+        ),
+        "code": "insufficient_stock",
+        "product_id": added.id,
+        "product_name": added.name,
+        "available": "2",
+        "required": "6",
+    }
 
 
 def test_editing_a_purchase_bill_with_nothing_in_stock_gives_no_reduce_clause(db_session):

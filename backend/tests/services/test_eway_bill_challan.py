@@ -152,6 +152,13 @@ def test_precheck_label_names_the_others_description():
     assert result.sub_supply_label == "Others (Supply on approval)"
 
 
+def test_precheck_label_does_not_repeat_others():
+    challan = make_challan(purpose="other")
+    result = pre_check(challan, COMPANY, None, challan.items, {5: PRODUCT})
+    assert result.form_data.sub_supply_type == "8"
+    assert result.sub_supply_label == "Others"
+
+
 def test_precheck_threshold_note_says_challan():
     challan = make_challan(purpose="other", taxable_amount=100, total_amount=118)
     result = pre_check(challan, COMPANY, None, challan.items, {5: PRODUCT})
@@ -198,6 +205,11 @@ def test_job_work_with_an_unknown_buyer_state_does_not_claim_it_is_not_needed():
 def test_job_work_shipped_elsewhere_does_not_claim_it_is_not_needed():
     # The ship-to state is not known from a free-text address, even when the billing state matches.
     challan = make_challan(purpose="job_work", interstate=False, shipping_address="Plot 4, MIDC\nNagpur\n440001", **SMALL)
+    assert _small_warning(challan) is None
+
+
+def test_job_work_with_other_state_place_of_supply_does_not_claim_it_is_not_needed():
+    challan = make_challan(purpose="job_work", interstate=False, place_of_supply="29", **SMALL)
     assert _small_warning(challan) is None
 
 

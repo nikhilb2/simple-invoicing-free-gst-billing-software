@@ -18,6 +18,10 @@ from src.api.routes.public_share import reset_rate_limits
 from src.core.config import settings
 from src.models.company import CompanyProfile
 from src.models.company_account import CompanyAccount
+from src.services.pdf_templates.quotation_template import (
+    NOT_A_TAX_INVOICE_NOTE,
+    NOT_A_TAX_INVOICE_NOTE_COMPOSITION,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -42,18 +46,39 @@ def _link(client, quote) -> dict:
     return ok(client.post("/api/share/", json={"resource_type": "quotation", "resource_id": quote["id"]}))
 
 
-@pytest.mark.parametrize("document_type, title", [("quotation", "Quotation"), ("proforma", "Proforma Invoice")])
-def test_page_names_the_document_and_carries_the_note(setup, document_type, title):
+def _set_registration(client, composition):
+    registration = {"gst_registration_type": "regular"}
+    if composition:
+        registration = {
+            "gst_registration_type": "composition",
+            "composition_category": "trader",
+            "composition_since": date.today().isoformat(),
+        }
+    ok(client.put("/api/company/gst-registration", json=registration))
+
+
+@pytest.mark.parametrize("composition", [False, True])
+@pytest.mark.parametrize("document_type, title, party, amount", [
+    ("quotation", "Quotation", "Quoted to", "Quoted total"),
+    ("proforma", "Proforma Invoice", "Issued to", "Proforma total"),
+])
+def test_page_names_the_document_and_carries_the_note(setup, document_type, title, party, amount, composition):
     client, ledger, product = setup
+    _set_registration(client, composition)
     quote = create_quotation(client, ledger["id"], product["id"], document_type=document_type)
     token = _link(client, quote)["token"]
 
     page = client.get(f"/s/{token}")
     assert page.status_code == 200
     assert f"{title} {quote['quotation_number']}" in page.text
-    assert "This is not a tax invoice and cannot be used to claim input tax credit." in page.text
-    assert "Quoted to" in page.text and "Quoted total" in page.text
+    assert party in page.text and amount in page.text
     assert "Billed to" not in page.text
+    if composition:
+        assert NOT_A_TAX_INVOICE_NOTE_COMPOSITION in page.text
+        assert NOT_A_TAX_INVOICE_NOTE not in page.text
+    else:
+        assert NOT_A_TAX_INVOICE_NOTE in page.text
+        assert NOT_A_TAX_INVOICE_NOTE_COMPOSITION not in page.text
 
 
 def test_pdf_and_document_routes_serve_the_quotation_template(setup):
@@ -241,6 +266,24 @@ def test_page_says_when_it_became_an_invoice(setup):
     token = _link(client, quote)["token"]
     ok(convert(client, quote["id"]))
     assert "has been converted to an invoice" in client.get(f"/s/{token}").text
+
+
+@pytest.mark.parametrize("document_type, label", [("quotation", "quotation"), ("proforma", "proforma invoice")])
+@pytest.mark.parametrize("composition", [False, True])
+def test_converted_notice_follows_the_issued_bill_after_a_scheme_change(setup, document_type, label, composition):
+    client, ledger, product = setup
+    _set_registration(client, composition)
+    quote = create_quotation(client, ledger["id"], product["id"], document_type=document_type)
+    token = _link(client, quote)["token"]
+    ok(convert(client, quote["id"]))
+    expected = (
+        f"This {label} has been turned into a bill of supply." if composition
+        else f"This {label} has been converted to an invoice."
+    )
+    assert expected in client.get(f"/s/{token}").text
+
+    _set_registration(client, not composition)
+    assert expected in client.get(f"/s/{token}").text
 
 
 # ---------------------------------------------------------------------------

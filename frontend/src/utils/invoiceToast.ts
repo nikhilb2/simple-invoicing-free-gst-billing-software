@@ -1,9 +1,11 @@
 import type { Product } from '../types/api';
+import { BILL_OF_SUPPLY } from '../features/composition/composition';
 
 export type InvoiceToastAction =
   | 'create'
   | 'edit'
   | 'fromQuotation'
+  | 'fromChallan'
   | 'cancel'
   | 'restore'
   | 'challanCreate'
@@ -15,9 +17,11 @@ type ToastProduct = Pick<Product, 'id' | 'maintain_inventory'>;
 export type InvoiceToastInput = {
   action: InvoiceToastAction;
   voucherType?: 'sales' | 'purchase';
+  /** True when the saved sales bill is a composition-scheme Bill of Supply. */
+  billOfSupply?: boolean;
   /** The saved document's number, from the API response. */
   number: string | null | undefined;
-  /** For `fromQuotation`: the number of the quotation it came from. */
+  /** For `fromQuotation` / `fromChallan`: the number of the document it came from. */
   sourceNumber?: string | null;
   lines: ToastLine[] | null | undefined;
   products: ToastProduct[] | null | undefined;
@@ -32,6 +36,7 @@ function stockVerb(action: InvoiceToastAction, voucherType: 'sales' | 'purchase'
     case 'challanEdit':
       return 'adjusted';
     case 'fromQuotation':
+    case 'fromChallan':
     case 'challanCreate':
       return 'updated';
     case 'cancel':
@@ -42,16 +47,19 @@ function stockVerb(action: InvoiceToastAction, voucherType: 'sales' | 'purchase'
 }
 
 function firstSentence(input: InvoiceToastInput, voucherType: 'sales' | 'purchase'): string {
-  const { action, number, sourceNumber } = input;
+  const { action, number, sourceNumber, billOfSupply } = input;
   const withNumber = (label: string) => (number ? `${label} ${number}` : label);
   const invoiceLabel = voucherType === 'purchase' ? 'Purchase invoice' : 'Invoice';
+  const saveLabel = voucherType === 'sales' && billOfSupply ? BILL_OF_SUPPLY : invoiceLabel;
   switch (action) {
     case 'create':
-      return `${withNumber(invoiceLabel)} saved.`;
+      return `${withNumber(saveLabel)} saved.`;
     case 'edit':
-      return `${withNumber(invoiceLabel)} updated.`;
+      return `${withNumber(saveLabel)} updated.`;
     case 'fromQuotation':
-      return `${withNumber('Invoice')} created${sourceNumber ? ` from ${sourceNumber}` : ''}.`;
+      return `${withNumber(saveLabel)} created${sourceNumber ? ` from ${sourceNumber}` : ''}.`;
+    case 'fromChallan':
+      return `${withNumber(saveLabel)} created${sourceNumber ? ` from delivery challan ${sourceNumber}` : ''}.`;
     case 'cancel':
       return `${withNumber(invoiceLabel)} cancelled.`;
     case 'restore':
@@ -102,6 +110,9 @@ export function invoiceToastMessage(input: InvoiceToastInput): string {
   const voucherType = input.voucherType ?? 'sales';
   const first = firstSentence(input, voucherType);
   if (!input.voucherType && NEEDS_VOUCHER_TYPE.includes(input.action)) return first;
+  /* A challan's goods are already out of stock, so saving its bill moves stock
+     only when a quantity changed: no stock sentence, as before (#1882). */
+  if (input.action === 'fromChallan') return first;
   const count = trackedStockCount(input.lines, input.products);
   if (!count) return first;
   return `${first} Stock ${stockVerb(input.action, voucherType)} for ${count}.`;
@@ -119,6 +130,6 @@ export function invoiceCancelConfirmMessage(input: {
   if (count) {
     parts.push(`Stock will be ${input.voucherType === 'purchase' ? 'taken out' : 'put back'} for ${count}.`);
   }
-  parts.push('You can still see it when you show cancelled invoices.');
+  parts.push('You can restore it later from Show cancelled.');
   return parts.join(' ');
 }

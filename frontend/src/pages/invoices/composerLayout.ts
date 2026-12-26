@@ -26,9 +26,12 @@ export function showsStockQuickAction(voucherType: ComposerVoucherType): boolean
 export function moreOptionsSummary({
   voucherType,
   inUse,
+  chargesGst = true,
 }: {
   voucherType: ComposerVoucherType;
   inUse: string[];
+  /** False on a Bill of Supply and the composition quote before it: there is no GST to include. */
+  chargesGst?: boolean;
 }): string {
   if (inUse.length > 0) return `In use: ${inUse.join(' · ')}`;
   const quote = voucherType === 'quotation' || voucherType === 'proforma';
@@ -38,7 +41,7 @@ export function moreOptionsSummary({
     voucherType === 'sales' || voucherType === 'purchase' || quote ? 'reference' : '',
     voucherType === 'sales' || quote ? 'shipping' : '',
     items ? 'round off' : '',
-    items ? 'prices include GST' : '',
+    items && chargesGst ? 'prices include GST' : '',
     showsStockQuickAction(voucherType) ? 'stock' : '',
   ].filter(Boolean);
   const text = parts.join(', ');
@@ -136,9 +139,39 @@ export function placeOfSupplyMode({
 }
 
 /** "Karnataka (29) · CGST + SGST", or "· IGST" for a sale to another state. */
-export function placeOfSupplyLineText(code: string, interstate: boolean): string {
+export function placeOfSupplyLineText(code: string, interstate: boolean, chargesGst = true): string {
   const name = GST_STATES.find((state) => state.code === code)?.name ?? code;
+  // A Bill of Supply charges no GST, so naming the tax heads would mislead.
+  if (!chargesGst) return `${name} (${code})`;
   return `${name} (${code}) · ${interstate ? 'IGST' : 'CGST + SGST'}`;
+}
+
+/** Shown on a composition dealer's Bill of Supply to another state; saving is still allowed. */
+export function interstateBillOfSupplyWarning({
+  isBillOfSupply,
+  interstate,
+  placeOfSupply,
+  companyGst,
+  customer,
+}: {
+  isBillOfSupply: boolean;
+  interstate: boolean;
+  placeOfSupply: string;
+  companyGst?: string | null;
+  customer?: { name: string; gst?: string | null } | null;
+}): string | null {
+  if (!isBillOfSupply || !interstate) return null;
+  const stateName = (code: string) => GST_STATES.find((state) => state.code === code)?.name;
+  const place = stateName(placeOfSupply);
+  const home = stateName(companyGst?.trim().slice(0, 2) ?? '');
+  // Only the customer's own GSTIN says where they are; a place of supply picked by hand does not.
+  const customerIsThere = Boolean(customer?.name && customer.gst?.trim().slice(0, 2) === placeOfSupply);
+  const where = !place
+    ? 'This sale goes to another state.'
+    : customerIsThere
+      ? `${customer?.name} is in ${place}.`
+      : `The place of supply is ${place}.`;
+  return `${where} Under the composition scheme you can sell only within ${home ?? 'your state'}. Check the place of supply before you save.`;
 }
 
 /** A line's GST rate as shown in its GST column: "5%", "0.25%". */

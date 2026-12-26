@@ -54,6 +54,7 @@ from src.schemas.delivery_challan import (
     DeliveryChallanUpdate,
 )
 from src.schemas.invoice import InvoiceItemCreate
+from src.services.composition import is_composition
 from src.services.company_access import company_scope
 from src.services.document_totals import require_money_fits, snapshot_company_fields
 from src.services.financial_year import (
@@ -360,7 +361,9 @@ def _apply_payload(
         )
         previous_gst_lines = processor.legacy_gst_lines(saved_items)
     validated = processor.resolve_items(lines, company.id, document_label="Delivery challan")
-    processor.validate_gst_rates(validated, company, previous_lines=previous_gst_lines)
+    no_gst = is_composition(company)
+    if not no_gst:
+        processor.validate_gst_rates(validated, company, previous_lines=previous_gst_lines)
     # NUMERIC(12, 3) rounds before checking the bound, as in validate_items.
     for _, product, quantity in validated:
         if quantity >= Decimal(QUANTITY_LIMIT) - Decimal("0.0005"):
@@ -371,7 +374,10 @@ def _apply_payload(
     _refuse_serial_products(validated)
 
     items: list[DeliveryChallanItem] = []
-    for result in processor.calculate_totals(validated, False, currency_code=challan.company_currency_code):
+    # A composition dealer's challan carries no GST: it becomes a bill of supply.
+    for result in processor.calculate_totals(
+        validated, False, currency_code=challan.company_currency_code, charge_gst=not no_gst
+    ):
         require_money_fits(
             result["unit_price"],
             result["taxable_amount"],
@@ -652,7 +658,9 @@ def _draft_warnings(
             continue
         challan_rate = Decimal(str(item.gst_rate or 0))
         current_rate = Decimal(str(product.gst_rate or 0))
-        if challan_rate != current_rate:
+        # A composition shop charges no GST, so its challan is always 0% and
+        # the bill of supply keeps that: a rate warning would change nothing (#1882).
+        if challan_rate != current_rate and not is_composition(company):
             warn(
                 "rate_changed",
                 f"GST on {product.name} was {_fmt_rate(challan_rate)}% on this challan and is now "

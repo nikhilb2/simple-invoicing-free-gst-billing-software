@@ -56,7 +56,7 @@ def recipients(db_session, monkeypatch, request):
     db_session.commit()
 
     # Rendering is unrelated to delivery; keep the real route, mail service and log.
-    monkeypatch.setattr(email_routes, "_build_invoice_pdf", lambda *args, **kwargs: io.BytesIO(b"pdf"))
+    monkeypatch.setattr(email_routes, "render_invoice_pdf", lambda *args, **kwargs: io.BytesIO(b"pdf"))
     pdf = MagicMock()
     pdf.write_pdf.return_value = b"pdf"
     monkeypatch.setattr(pdf_paper.weasyprint, "HTML", MagicMock(return_value=pdf))
@@ -120,6 +120,38 @@ def test_invoice_email_shows_the_due_date(client, db_session, monkeypatch, recip
         assert expected in html_body
     else:
         assert "Due date" not in html_body
+
+
+@pytest.mark.parametrize("share_url", [None, "https://example.com/s/token"])
+@pytest.mark.parametrize("bill_of_supply", [True, False])
+def test_invoice_email_names_the_document_it_carries(
+    client, db_session, monkeypatch, recipients, bill_of_supply, share_url,
+):
+    invoice = db_session.get(Invoice, recipients[0][1])
+    invoice.bill_of_supply = bill_of_supply
+    db_session.commit()
+    send = AsyncMock()
+    monkeypatch.setattr(email_routes, "send_email", send)
+    monkeypatch.setattr(email_routes, "document_share_url", lambda *args, **kwargs: share_url)
+
+    response = _send(client, "invoice", recipients[0])
+
+    assert response.status_code == 200, response.text
+    sent = send.call_args.kwargs
+    html_body = " ".join(sent["html_body"].split())
+    document, noun, date_label = (
+        ("Bill of Supply", "bill", "Bill date") if bill_of_supply else ("Invoice", "invoice", "Invoice date")
+    )
+    assert sent["subject"] == f"{document} INV-0"
+    assert f"<title>{document} INV-0</title>" in html_body
+    assert f"{document} from Email Test Co" in html_body
+    assert f"Please find attached {document.lower()} INV-0 for your reference" in html_body
+    assert date_label in html_body
+    assert f"The {noun} PDF is attached to this email." in html_body
+    assert f"questions about this {noun}, just reply" in html_body
+    if bill_of_supply:
+        for old in ("Invoice INV-0", "Invoice from", "Invoice date", "attached invoice", "this invoice"):
+            assert old not in html_body
 
 
 @pytest.mark.parametrize("kind", ["invoice", "payment-reminder", "due-reminders"])
@@ -229,3 +261,16 @@ def test_bulk_reminders_continue_after_a_failed_delivery(client, db_session, mon
     logs = db_session.query(EmailLog).order_by(EmailLog.id).all()
     assert [log.status for log in logs] == ["sent", "failed", "sent"]
     assert logs[1].error_message == str(error)
+
+
+@pytest.mark.parametrize("recipients", [1], indirect=True)
+def test_an_invoice_from_before_company_scoping_can_still_be_emailed(client, db_session, monkeypatch, recipients):
+    db_session.get(Invoice, recipients[0][1]).company_id = None
+    db_session.commit()
+    send = AsyncMock()
+    monkeypatch.setattr(email_routes, "send_email", send)
+
+    response = _send(client, "invoice", recipients[0])
+
+    assert response.status_code == 200, response.text
+    assert send.call_args.kwargs["attachments"] == [(b"pdf", "invoice_INV-0.pdf")]

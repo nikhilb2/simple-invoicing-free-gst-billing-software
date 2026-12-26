@@ -14,6 +14,7 @@ columns as a sale, so the header and the party block need no change.
 
 from decimal import Decimal
 
+from src.core.validation import GST_STATE_NAMES
 from src.models.company import CompanyProfile
 from src.models.buyer import Buyer as Ledger
 from src.models.credit_note import CreditNote
@@ -21,7 +22,7 @@ from src.models.invoice import Invoice
 from src.models.product import Product
 from src.services.gst_tax_service import to_india_date
 
-from .builders import _address_html, _amount_in_words_indian, _e, _fmt_currency, _fmt_rate, _pdf_display_quantity, document_paper_css
+from .builders import composition_declaration_html, is_bill_of_supply, _address_html, _amount_in_words_indian, _e, _fmt_currency, _fmt_rate, _pdf_display_quantity, document_paper_css
 from .purchase_template import _build_item_serials_html, _extract_pan_from_gstin, _is_interstate_supply
 
 CREDIT_NOTE_TYPE_LABELS = {
@@ -83,6 +84,7 @@ def _build_credit_note_html(
     decides the seller and party snapshot and whether tax splits as IGST or
     CGST + SGST — the same rule ``create_credit_note`` used to compute the amounts.
     """
+    compact = paper == "a5"
     page_rule, paper_css = document_paper_css(paper)
     inward = credit_note.direction == "inward"
     document_label = "Debit Note" if inward else "Credit Note"
@@ -111,6 +113,12 @@ def _build_credit_note_html(
     party_address = (first_invoice.ledger_address if first_invoice else None) or (ledger.address if ledger else None)
     party_gst = (first_invoice.ledger_gst if first_invoice else None) or (ledger.gst if ledger else None)
     party_phone = (first_invoice.ledger_phone if first_invoice else None) or (ledger.phone_number if ledger else None)
+    place_of_supply = getattr(first_invoice, "place_of_supply", None) if first_invoice else None
+    party_state_html = (
+        f"<p>State: {_e(GST_STATE_NAMES.get(place_of_supply, place_of_supply))} ({_e(place_of_supply)})</p>"
+        if not inward and not party_gst and place_of_supply
+        else ""
+    )
 
     # The note's own tax heads say which columns it needs: the GSTINs cannot, since
     # a sale's place of supply can differ from the state on the buyer's GSTIN.
@@ -121,6 +129,8 @@ def _build_credit_note_html(
     else:
         interstate_supply = _is_interstate_supply(seller_gst, ledger.gst if ledger else party_gst)
     is_discount = credit_note.credit_note_type == "discount"
+    # A note against a composition dealer's bill of supply: no GST column or amount.
+    no_tax = not inward and first_invoice is not None and is_bill_of_supply(first_invoice)
 
     item_rows = ""
     for idx, item in enumerate(credit_note.items or [], start=1):
@@ -148,12 +158,12 @@ def _build_credit_note_html(
           <td>{idx}</td>
           <td>{product_name}{_build_item_serials_html(serials[idx - 1] if serials else None)}</td>
           <td class="nowrap">{hsn}</td>
-          <td>{source_number}</td>
+          <td class="nowrap">{source_number}</td>
           <td class="right">{_pdf_display_quantity(item.quantity, getattr(prod, 'allow_decimal', None) if prod else None)}</td>
           <td class="right">{_fmt_currency(float(item.unit_price or 0), currency)}</td>
-          <td class="right">{_fmt_currency(float(item.taxable_amount or 0), currency)}</td>
-          <td class="right">{_fmt_rate(float(item.gst_rate or 0))}%</td>
-          {tax_cells}
+          {"" if no_tax else f'<td class="right">{_fmt_currency(float(item.taxable_amount or 0), currency)}</td>'}
+          {"" if no_tax else f'<td class="right">{_fmt_rate(float(item.gst_rate or 0))}%</td>'}
+          {"" if no_tax else tax_cells}
           <td class="right">{_fmt_currency(float(item.line_total or 0), currency)}</td>
         </tr>"""
 
@@ -162,6 +172,8 @@ def _build_credit_note_html(
         if interstate_supply
         else '<th class="right">CGST</th><th class="right">SGST</th>'
     )
+    if no_tax:
+        tax_header_cells = ""
     if interstate_supply:
         tax_breakup_rows = f"<p>IGST: {_fmt_currency(float(credit_note.igst_amount or 0), currency)}</p>"
     else:
@@ -173,10 +185,25 @@ def _build_credit_note_html(
         (credit_note.cgst_amount or 0) + (credit_note.sgst_amount or 0) + (credit_note.igst_amount or 0)
     )
 
+    if no_tax:
+        totals_head_html = (
+            '<p class="eyebrow">Totals</p>'
+            f"<p>Value: {_fmt_currency(float(credit_note.taxable_amount or 0), currency)}</p>"
+        )
+    else:
+        totals_head_html = (
+            '<p class="eyebrow">Tax breakup</p>'
+            f"<p>Taxable: {_fmt_currency(float(credit_note.taxable_amount or 0), currency)}</p>"
+            f"{tax_breakup_rows}"
+            f"<p>Total tax: {_fmt_currency(total_tax, currency)}</p>"
+        )
     tcs_reversed = float(getattr(credit_note, "tcs_amount", 0) or 0)
     tcs_reversed_html = (
         f"<p>TCS reversed: {_fmt_currency(tcs_reversed, currency)}</p>\n    " if tcs_reversed != 0 else ""
     )
+    # In the total, but not part of the taxable value or the GST (#1892). Last, as on the bill.
+    round_off = float(getattr(credit_note, "round_off_amount", 0) or 0)
+    round_off_html = f"<p>Round off: {_fmt_currency(round_off, currency)}</p>\n    " if round_off else ""
 
     company_header_html = ""
     if logo_data and logo_mime_type:
@@ -350,7 +377,18 @@ def _build_credit_note_html(
   .sheet__table tbody td.right {{
     white-space: nowrap;
   }}
+  /* The bill number and HSN stay whole: "overflow-wrap: anywhere" above let a
+     long item name squeeze "INV-2026-003" into "INV-2026-00" / "3". A GST bill
+     number is at most 16 characters (Rule 46), so the column stays narrow. */
+  .sheet__table tbody td.nowrap {{
+    white-space: nowrap;
+    overflow-wrap: normal;
+  }}
   .sheet__table tbody tr {{
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }}
+  .sheet__closing {{
     break-inside: avoid;
     page-break-inside: avoid;
   }}
@@ -360,6 +398,31 @@ def _build_credit_note_html(
     text-align: right;
     break-inside: avoid;
     page-break-inside: avoid;
+  }}
+  .sheet__sign-row {{
+    display: flex;
+    justify-content: flex-end;
+    margin-top: {'6px' if compact else '8px'};
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }}
+  .sheet__signature {{
+    flex: 0 0 {'150px' if compact else '200px'};
+    text-align: right;
+    font-size: 9px;
+    color: #374151;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }}
+  .sheet__signature p {{
+    margin: 0;
+  }}
+  .sheet__signature-space {{
+    height: {'9mm' if compact else '12mm'};
+  }}
+  .sheet__signature-line {{
+    border-top: 1px solid #9ca3af;
+    padding-top: 3px;
   }}
   .sheet__totals p {{
     font-size: 9px;
@@ -384,6 +447,12 @@ def _build_credit_note_html(
   .sheet__logo {{
     margin-bottom: 8px;
   }}
+  .sheet__declaration {{
+    text-align: center;
+    font-size: 9px;
+    font-weight: 600;
+    margin-bottom: 10px;
+  }}
   .sheet__logo-img {{
     max-width: 180px;
     max-height: 80px;
@@ -394,6 +463,7 @@ def _build_credit_note_html(
 <body>
 <div class="sheet">
   <div class="sheet__title">{document_label}</div>
+  {composition_declaration_html("sheet__declaration") if no_tax else ""}
   {cancelled_html}
   <header class="sheet__header">
     <div>
@@ -418,6 +488,7 @@ def _build_credit_note_html(
     <h4>{_e(party_name) or 'Unknown ledger'}</h4>
     {_address_html(party_address)}
     <p>{_join_parts(_gst_parts(party_gst, party_phone))}</p>
+    {party_state_html}
   </div>
 
   {reason_html}
@@ -431,8 +502,8 @@ def _build_credit_note_html(
         <th>Invoice</th>
         <th class="right">Qty</th>
         <th class="right">Rate</th>
-        <th class="right">Taxable</th>
-        <th class="right">GST</th>
+        {"" if no_tax else '<th class="right">Taxable</th>'}
+        {"" if no_tax else '<th class="right">GST</th>'}
         {tax_header_cells}
         <th class="right">Amount</th>
       </tr>
@@ -442,16 +513,21 @@ def _build_credit_note_html(
     </tbody>
   </table>
 
-  <section class="sheet__totals">
-    <p class="eyebrow">Tax breakup</p>
-    <p>Taxable: {_fmt_currency(float(credit_note.taxable_amount or 0), currency)}</p>
-    {tax_breakup_rows}
-    <p>Total tax: {_fmt_currency(total_tax, currency)}</p>
-    {tcs_reversed_html}<p class="eyebrow" style="margin-top: 10px;">Total {"debit" if inward else "credit"}</p>
-    <p class="sheet__total-value">{_fmt_currency(float(credit_note.total_amount or 0), currency)}</p>
-    <p class="sheet__amount-words">{_amount_in_words_indian(float(credit_note.total_amount or 0), currency)}</p>
-    <p class="muted-text">Authorized by {_e(seller_name) or 'Billing company'}</p>
-  </section>
+  <div class="sheet__closing">
+    <section class="sheet__totals">
+      {totals_head_html}
+      {tcs_reversed_html}{round_off_html}<p class="eyebrow" style="margin-top: 10px;">Total {"debit" if inward else "credit"}</p>
+      <p class="sheet__total-value">{_fmt_currency(float(credit_note.total_amount or 0), currency)}</p>
+      <p class="sheet__amount-words">{_amount_in_words_indian(float(credit_note.total_amount or 0), currency)}</p>
+    </section>
+    <div class="sheet__sign-row">
+      <div class="sheet__signature">
+        <p>For {_e(seller_name) or 'Billing company'}</p>
+        <div class="sheet__signature-space"></div>
+        <p class="sheet__signature-line">Authorised signatory</p>
+      </div>
+    </div>
+  </div>
 </div>
 </body>
 </html>"""

@@ -25,6 +25,9 @@ class BOMComponentOut(BaseModel):
     # that don't, so they can never be "short").
     component_maintain_inventory: bool = True
     component_stock: float = 0.0
+    # Production can't use up a serial-numbered part, so the Produce page says
+    # so before the run is tried (#1860).
+    component_track_serials: bool = False
 
 
 class BOMCreate(BaseModel):

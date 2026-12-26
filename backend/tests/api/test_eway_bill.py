@@ -49,7 +49,7 @@ def company(db):
     c = CompanyProfile(
         name="API Corp",
         address="123 API Road\nBangalore\n560001",
-        gst="29AABCT1234Q1Z5",
+        gst="29AABCT1234Q1ZZ",
         phone_number="9999999999",
         currency_code="INR",
     )
@@ -93,7 +93,7 @@ def buyer_with_gst(db, company):
     b = Buyer(
         name="GST Buyer",
         address="456 Buyer Lane\nMumbai\n400001",
-        gst="27BBBCD5678R2Z9",
+        gst="27BBBCD5678R2ZP",
         phone_number="8888888888",
         company_id=company.id,
     )
@@ -169,8 +169,8 @@ def test_precheck_returns_200(client, invoice):
     assert resp.status_code == 200
     data = resp.json()
     assert data["valid"] is True
-    assert data["form_data"]["seller_gstin"] == "29AABCT1234Q1Z5"
-    assert data["form_data"]["buyer_gstin"] == "27BBBCD5678R2Z9"
+    assert data["form_data"]["seller_gstin"] == "29AABCT1234Q1ZZ"
+    assert data["form_data"]["buyer_gstin"] == "27BBBCD5678R2ZP"
 
 
 def test_precheck_404_nonexistent(client):
@@ -200,13 +200,13 @@ def test_precheck_auto_fills_default_transporter(client, db, company, invoice):
 
 def test_generate_json_200(client, invoice):
     form = {
-        "seller_gstin": "29AABCT1234Q1Z5",
+        "seller_gstin": "29AABCT1234Q1ZZ",
         "seller_trade_name": "API Corp",
         "seller_address_1": "123 API Road",
         "seller_place": "Karnataka",
         "seller_state_code": "29",
         "seller_pincode": "560001",
-        "buyer_gstin": "27BBBCD5678R2Z9",
+        "buyer_gstin": "27BBBCD5678R2ZP",
         "buyer_trade_name": "GST Buyer",
         "buyer_address_1": "456 Buyer Lane",
         "buyer_place": "Maharashtra",
@@ -240,14 +240,14 @@ def test_generate_json_422_validation_error(client, invoice):
 
 def test_generate_full_json_structure(client, invoice):
     form = {
-        "seller_gstin": "29AABCT1234Q1Z5",
+        "seller_gstin": "29AABCT1234Q1ZZ",
         "seller_trade_name": "API Corp",
         "seller_address_1": "123 API Road",
         "seller_address_2": "Bangalore",
         "seller_place": "Karnataka",
         "seller_state_code": "29",
         "seller_pincode": "560001",
-        "buyer_gstin": "27BBBCD5678R2Z9",
+        "buyer_gstin": "27BBBCD5678R2ZP",
         "buyer_trade_name": "GST Buyer",
         "buyer_address_1": "456 Buyer Lane",
         "buyer_address_2": "Mumbai",
@@ -277,8 +277,8 @@ def test_generate_full_json_structure(client, invoice):
 
     assert bill["docNo"] == "EWB-API-001"
     assert bill["docType"] == "INV"
-    assert bill["fromGstin"] == "29AABCT1234Q1Z5"
-    assert bill["toGstin"] == "27BBBCD5678R2Z9"
+    assert bill["fromGstin"] == "29AABCT1234Q1ZZ"
+    assert bill["toGstin"] == "27BBBCD5678R2ZP"
     assert bill["fromStateCode"] == 29
     assert bill["toStateCode"] == 27
     assert bill["fromPincode"] == 560001
@@ -293,13 +293,13 @@ def test_generate_full_json_structure(client, invoice):
 
 def test_generate_saves_transporter(client, db, company, invoice):
     form = {
-        "seller_gstin": "29AABCT1234Q1Z5",
+        "seller_gstin": "29AABCT1234Q1ZZ",
         "seller_trade_name": "API Corp",
         "seller_address_1": "123 API Road",
         "seller_place": "Karnataka",
         "seller_state_code": "29",
         "seller_pincode": "560001",
-        "buyer_gstin": "27BBBCD5678R2Z9",
+        "buyer_gstin": "27BBBCD5678R2ZP",
         "buyer_trade_name": "GST Buyer",
         "buyer_address_1": "456 Buyer Lane",
         "buyer_place": "Maharashtra",
@@ -434,13 +434,13 @@ def test_eway_bill_settings_defaults(client):
 
 def _valid_form(**overrides) -> dict:
     form = {
-        "seller_gstin": "29AABCT1234Q1Z5",
+        "seller_gstin": "29AABCT1234Q1ZZ",
         "seller_trade_name": "API Corp",
         "seller_address_1": "123 API Road",
         "seller_place": "Karnataka",
         "seller_state_code": "29",
         "seller_pincode": "560001",
-        "buyer_gstin": "27BBBCD5678R2Z9",
+        "buyer_gstin": "27BBBCD5678R2ZP",
         "buyer_trade_name": "GST Buyer",
         "buyer_address_1": "456 Buyer Lane",
         "buyer_place": "Maharashtra",
@@ -674,6 +674,51 @@ def test_precheck_fills_delivery_from_the_shipping_address(client, db, invoice):
     assert data["form_data"]["buyer_address_1"] == "Warehouse 9"
     assert data["form_data"]["buyer_pincode"] == "411001"
     assert data["form_data"]["buyer_trade_name"] == "GST Buyer"
+
+
+def test_bill_to_ship_to_igst_same_seller_buyer_state_end_to_end(client, db, company, invoice):
+    """Issue #1908: Maharashtra seller + Maharashtra buyer + place of supply 29 with IGST."""
+    company.gst = "27AABCT1234Q1Z3"
+    company.address = "1 MG Road\nMumbai\n400001"
+    invoice.company_gst = company.gst
+    invoice.company_address = company.address
+    invoice.ledger_gst = "27BBBCD5678R2ZP"
+    invoice.ledger_address = "2 Link Road\nPune\n411001"
+    invoice.place_of_supply = "29"
+    db.flush()
+
+    pre = client.get(f"/api/invoices/{invoice.id}/eway-bill/precheck")
+    assert pre.status_code == 200
+    pre_data = pre.json()
+    assert pre_data["valid"] is True
+    assert pre_data["form_data"]["transaction_type"] == "2"
+    assert pre_data["form_data"]["buyer_state_code"] == "27"
+    assert pre_data["form_data"]["ship_to_state_code"] == "29"
+
+    form = pre_data["form_data"]
+    form.update({
+        "buyer_address_1": "Plot 9, Whitefield",
+        "buyer_place": "Bengaluru",
+        "buyer_pincode": "560066",
+        "vehicle_number": "MH12AB1234",
+        "distance_km": 850,
+    })
+    gen = client.post(f"/api/invoices/{invoice.id}/eway-bill/generate", json=form)
+    assert gen.status_code == 200, gen.text
+    bill = gen.json()["billLists"][0]
+    assert bill["transType"] == 2
+    assert bill["fromGstin"] == "27AABCT1234Q1Z3"
+    assert bill["fromStateCode"] == 27
+    assert bill["toGstin"] == "27BBBCD5678R2ZP"
+    assert bill["toStateCode"] == 27
+    assert bill["actualToStateCode"] == 29
+    assert bill["igstValue"] == 180.0
+
+    # Leaving ship_to_state_code equal to seller & buyer state still fails with 422.
+    bad_form = {**form, "ship_to_state_code": "27"}
+    bad = client.post(f"/api/invoices/{invoice.id}/eway-bill/generate", json=bad_form)
+    assert bad.status_code == 422
+    assert [e["field"] for e in bad.json()["detail"]["errors"]] == ["ship_to_state_code"]
 
 
 # ── Tenant scoping ──

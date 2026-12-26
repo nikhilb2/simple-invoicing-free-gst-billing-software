@@ -74,6 +74,14 @@ describe('ComposerTotals (issue 1154)', () => {
     expect(html.indexOf('composer-totals__note')).toBeLessThan(html.indexOf('Taxable value'));
   });
 
+  it('a bill of supply totals its value of supply, in either discount order (issue 1882)', () => {
+    const before = render({ valueOfSupply: true, gstRows: [], total: 250, hint: null });
+    expect(labels(before)).toEqual(['Subtotal', 'Discount', 'Value of supply', 'Total']);
+    expect(before).not.toContain('Taxable value');
+    const after = render({ mode: 'after_tax', valueOfSupply: true, gstRows: [], total: 250, hint: null });
+    expect(labels(after)).toEqual(['Value of supply', 'Discount', 'Total']);
+  });
+
   it('puts TCS after the GST and before the round off', () => {
     const html = render({ tcs: { label: 'TCS @ 1% (s.394(1))', amount: 2.95 }, roundOff: 0.05, total: 298 });
     expect(labels(html)).toEqual(['Subtotal', 'Discount', 'Taxable value', 'CGST', 'SGST', 'TCS @ 1% (s.394(1))', 'Round off', 'Total']);

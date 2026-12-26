@@ -141,6 +141,43 @@ describe('QuotationsTable', () => {
     expect(html).not.toMatch(/Paid|Unpaid|Due|Balance/);
   });
 
+  it('gives the converted bill link a touch-target class', () => {
+    const html = render([quotation({
+      status: 'converted',
+      display_status: 'converted',
+      converted_invoice_id: 9,
+      converted_invoice_number: 'INV-2026-009',
+    })]);
+    expect(html).toContain('class="quotation-converted-link"');
+  });
+
+  it('keeps phone controls at least 44px on touch screens in styles.css', () => {
+    const css = readFileSync(resolve(__dirname, '../styles.css'), 'utf8');
+    const touchBlock = css.split('/* ── Touch targets')[1].split('/* ── Settings shell')[0];
+    for (const selector of [
+      '.sidebar-toggle',
+      '.theme-toggle',
+      '.sidebar__close',
+      '.sidebar__link',
+      '.scope-preset',
+      '.scope-bar .input',
+      '.ledger-card__name',
+      '.ledger-chip',
+      '.quotation-converted-link',
+    ]) {
+      expect(touchBlock).toContain(selector);
+    }
+    expect(touchBlock).toMatch(/\.sidebar-toggle \{[^}]*min-width: 44px;[^}]*min-height: 44px;/);
+    expect(touchBlock).toMatch(/\.theme-toggle,\s*\.sidebar__close \{[^}]*min-width: 44px;[^}]*min-height: 44px;/);
+    expect(touchBlock).toMatch(/\.sidebar__link \{[^}]*min-height: 44px;/);
+    expect(touchBlock).toMatch(/\.scope-preset \{[^}]*min-height: 44px;/);
+    expect(touchBlock).toMatch(/\.scope-bar \.input \{[^}]*min-height: 44px;/);
+    expect(touchBlock).toMatch(
+      /\.ledger-card__name,\s*\.ledger-chip,\s*\.quotation-converted-link \{[^}]*display: inline-flex;[^}]*align-items: center;[^}]*min-height: 44px;/,
+    );
+    expect(touchBlock).not.toContain('min-height: 40px');
+  });
+
   it('styles .error-text and table-cell .error-text with --danger in styles.css', () => {
     const css = readFileSync(resolve(__dirname, '../styles.css'), 'utf8');
     expect(css).toMatch(/\.error-text,\s*\.invoice-feed-table\s+tbody\s+td\.error-text\s*\{[^}]*color:\s*var\(--danger\);/);

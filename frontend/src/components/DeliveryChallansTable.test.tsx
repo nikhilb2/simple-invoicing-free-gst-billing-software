@@ -106,6 +106,26 @@ describe('DeliveryChallansTable', () => {
     expect(html).toContain('/invoices-view?search=INV-2026-009');
   });
 
+  it('shows accessible phone actions and the open age on each card', () => {
+    const cards = render([challan({ age_days: 0 }), challan({ id: 2, challan_number: 'DC-2' })]).split('</table>')[1];
+    expect(cards).toContain('role="list"');
+    expect(cards.match(/role="listitem"/g)).toHaveLength(2);
+    expect(cards).toContain('aria-label="View DC-2026-001"');
+    expect(cards).toContain('aria-label="Convert DC-2 to invoice"');
+    expect(cards).toContain('Out today');
+    expect(cards).toContain('Out for 14 days');
+    expect(cards).toContain('1,200');
+  });
+
+  it.each(['invoiced', 'cancelled'] as const)('keeps only View on a %s card', (status) => {
+    const invoice = status === 'invoiced' ? 'INV/2' : null;
+    const card = render([challan({ status, invoice_number: invoice })]).split('</table>')[1];
+    expect(card).toContain('aria-label="View DC-2026-001"');
+    expect(card).not.toContain('Convert');
+    expect(card).not.toContain('Out for');
+    if (invoice) expect(card).toContain('href="/invoices-view?search=INV%2F2">Invoice INV/2</a>');
+  });
+
   it('has no payment language anywhere', () => {
     expect(render([challan()])).not.toMatch(/Paid|Unpaid|Due|Balance/);
   });

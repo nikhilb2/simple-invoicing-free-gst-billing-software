@@ -1,9 +1,11 @@
 ---
-title: "Send invoices, UPI QR and e-way bills"
-description: "Share a GST invoice PDF on WhatsApp or by email, add a pay-by-UPI QR code, and build the e-way bill JSON file for the government portal."
+title: "Send an invoice by WhatsApp or email"
+description: "Send a GST invoice on WhatsApp or by email, with a link where your customer can pay by UPI. Also the UPI QR on the PDF and the e-way bill JSON file."
 ---
 
-# Send and share an invoice
+# Send an invoice on WhatsApp or email
+
+To send an invoice, open its preview and click **Share** for a link you can send on WhatsApp, or **Email** to send the PDF. If you add a UPI ID to a bank account, the link also shows your customer how to pay by UPI. It's free on the [hosted app](https://app.gstbill.in/register?utm_source=guide&utm_medium=seo&utm_campaign=sending).
 
 The preview opens after you save an invoice, or from the eye icon in the [Invoice Feed](./invoice-feed). It shows the PDF your customer will receive.
 
@@ -98,6 +100,6 @@ When a bill or challan is at or below your configured limit, the window opens wi
 
 A delivery challan for **Job work** that goes to a job worker in another state needs an e-way bill at any value, so the app never says it probably isn't needed. It also stays quiet when it cannot tell the state, for example when the challan ships to a different address. A job work challan that stays in your own state still gets the box.
 
-An e-way bill needs at least one item of goods, so a services-only invoice is refused.
+E-way bills are only for moving goods. When a bill or challan has only services (SAC codes), the window says it doesn't need one and shows only a **Close** button.
 
 Tick **Save as default transporter** to save a transporter you use often.

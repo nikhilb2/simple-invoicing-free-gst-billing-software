@@ -51,7 +51,13 @@ function collectElements(node: unknown, out: ReactNodeLike[] = []): ReactNodeLik
   return out;
 }
 
-async function setupProducePage(options: { quantity: string; produceShouldFail?: boolean; directCall?: boolean }) {
+async function setupProducePage(options: {
+  quantity: string;
+  products?: Product[];
+  loadingProducts?: boolean;
+  produceShouldFail?: boolean;
+  directCall?: boolean;
+}) {
   vi.resetModules();
   const setQuantity = vi.fn();
   const setNotes = vi.fn();
@@ -90,10 +96,10 @@ async function setupProducePage(options: { quantity: string; produceShouldFail?:
       },
       useState: (initial: unknown) => {
         stateIndex += 1;
-        if (stateIndex === 1) return [[sampleProduct], vi.fn()];
-        if (stateIndex === 2) return [false, vi.fn()];
-        if (stateIndex === 3) return [sampleProduct, vi.fn()];
-        if (stateIndex === 4) return [sampleBom, vi.fn()];
+        if (stateIndex === 1) return [options.products ?? [sampleProduct], vi.fn()];
+        if (stateIndex === 2) return [options.loadingProducts ?? false, vi.fn()];
+        if (stateIndex === 3) return [options.products ? null : sampleProduct, vi.fn()];
+        if (stateIndex === 4) return [options.products ? [] : sampleBom, vi.fn()];
         if (stateIndex === 6) return [options.quantity, (v: string) => { callOrder.push(`setQuantity:${v}`); setQuantity(v); }];
         if (stateIndex === 7) return ['', setNotes];
         if (stateIndex === 12) return [0, vi.fn()];
@@ -171,5 +177,38 @@ describe('ProduceItemsPage post-produce quantity clearing (issue 1467)', () => {
 
     expect(setQuantity).not.toHaveBeenCalled();
     expect(setError).toHaveBeenCalledWith('Stock mismatch');
+  });
+});
+
+describe('ProduceItemsPage empty state and wording (issue 1898)', () => {
+  it('shows a clear action linking to /catalogue?new=made-in-house and avoids jargon', async () => {
+    const { ProduceItemsPage } = await setupProducePage({ quantity: '', products: [] });
+    const html = renderToStaticMarkup(
+      <MemoryRouter>
+        <ProduceItemsPage />
+      </MemoryRouter>,
+    );
+    expect(html).toContain('Nothing to produce yet');
+    expect(html).toContain('Products you make yourself show here. Add one, then list the parts it uses.');
+    expect(html).toContain('Make a product from its parts. Pick what to make and how many; the parts come off your stock.');
+    expect(html).toContain('href="/catalogue?new=made-in-house"');
+    expect(html).toContain('class="button button--primary empty-state__cta"');
+    expect(html).toContain('Add a product you make');
+    expect(html).toContain('href="/catalogue"');
+    expect(html).toContain('class="link-button link-button--tap"');
+    expect(html).toContain('Already in your list? Open Products &amp; Stock');
+    expect(html.toLowerCase()).not.toContain('producable');
+    expect(html.toLowerCase()).not.toContain('bill of materials');
+  });
+
+  it('uses plain wording while loading products', async () => {
+    const { ProduceItemsPage } = await setupProducePage({ quantity: '', products: [], loadingProducts: true });
+    const html = renderToStaticMarkup(
+      <MemoryRouter>
+        <ProduceItemsPage />
+      </MemoryRouter>,
+    );
+    expect(html).toContain('Loading products you make…');
+    expect(html.toLowerCase()).not.toContain('producable');
   });
 });
