@@ -48,7 +48,7 @@ for (const [width, height, theme, qty, price, amount, small] of [
     const line = page.locator('.composer-line').first();
     await line.locator('[id^="invoice-quantity-"]').fill(qty);
     await line.locator('[id^="invoice-price-"]').fill(price);
-    const remove = line.getByRole('button', { name: 'Remove line item 1', exact: true });
+    const remove = line.getByRole('button', { name: 'Clear line item 1', exact: true });
     const value = line.locator('.line-item__amount strong');
     await expect(value).toHaveText(amount);
     await expect(line.locator('.line-item__gst')).toHaveText('GST 5%');
@@ -82,9 +82,9 @@ test('desktop preserves the original separate Remove column', async ({ page }) =
   await page.setViewportSize({ width: 1440, height: 900 });
   await loadComposer(page, 'light');
   const line = page.locator('.composer-line').first();
-  const remove = line.getByRole('button', { name: 'Remove line item 1', exact: true });
+  const remove = line.getByRole('button', { name: 'Clear line item 1', exact: true });
   await expect(line.locator('.line-item__remove-phone')).toBeHidden();
-  await expect(line.locator('.line-item__footer').getByRole('button', { name: 'Remove line item 1' })).toBeVisible();
+  await expect(line.locator('.line-item__footer').getByRole('button', { name: 'Clear line item 1' })).toBeVisible();
   expect((await remove.boundingBox())!.x).toBeGreaterThan((await line.locator('.line-item__amount').boundingBox())!.x);
 });
 
@@ -110,7 +110,7 @@ test('the ledger invoice modal also keeps the amount apart from Remove at 320px'
   await selectComboboxOption(page, (await item.getAttribute('id'))!, product.name);
   await modal.locator('[id^="modal-inv-qty-"]').first().fill('1000');
   await modal.locator('[id^="modal-inv-price-"]').first().fill('99999');
-  const remove = modal.getByRole('button', { name: 'Remove line item 1', exact: true });
+  const remove = modal.getByRole('button', { name: 'Clear line item 1', exact: true });
   const value = modal.locator('.line-item__price-value');
   await expect(value).toHaveText('₹10,49,98,950.00');
   const [itemBox, removeBox, totalBox] = await Promise.all([item.boundingBox(), remove.boundingBox(), value.boundingBox()]);
@@ -122,3 +122,40 @@ test('the ledger invoice modal also keeps the amount apart from Remove at 320px'
   await page.keyboard.press('Tab');
   await expect(remove).toBeFocused();
 });
+
+for (const [width, height] of [[390, 844], [1440, 900]] as const) {
+  for (const ledgerMode of [false, true]) {
+    test(`clears the only line in the ${ledgerMode ? 'ledger modal' : 'composer'} at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await loadComposer(page, 'light', ledgerMode ? '/ledgers/1' : '/invoices');
+      if (ledgerMode) {
+        await page.getByRole('button', { name: 'More ledger actions' }).click();
+        await page.getByRole('menuitem', { name: 'Create Invoice', exact: true }).click();
+      }
+      const line = page.locator(ledgerMode ? '.modal-invoice-line' : '.composer-line').first();
+      const item = line.getByRole('combobox').first();
+      const clear = line.getByRole('button', { name: 'Clear line item 1', exact: true });
+      const qty = line.locator(ledgerMode ? '[id^="modal-inv-qty-"]' : '[id^="invoice-quantity-"]');
+      const price = line.locator(ledgerMode ? '[id^="modal-inv-price-"]' : '[id^="invoice-price-"]');
+      await selectComboboxOption(page, (await item.getAttribute('id'))!, product.name);
+      await qty.fill('3');
+      await price.fill('840');
+      await expect(clear).toHaveAttribute('title', 'Clear line item 1');
+      if (ledgerMode && width === 1440) await expect(clear).toHaveText('Clear');
+      await clear.click();
+      await expect(item).toBeFocused();
+      await expect(item).toHaveValue('');
+      await expect(qty).toHaveValue('1');
+      await expect(price).toHaveValue('');
+      await expect(clear).toBeDisabled();
+      await item.fill('Unlisted sample');
+      await qty.focus();
+      await expect(clear).toBeEnabled();
+      await clear.click();
+      await expect(item).toBeFocused();
+      await expect(item).toHaveValue('');
+      await expect(clear).toBeDisabled();
+      await expect(line.getByText(/Pick a product from the list/)).toHaveCount(0);
+    });
+  }
+}

@@ -1,3 +1,4 @@
+import { lineRemoval } from '../pages/invoices/lineRemoval';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoiceToastMessage } from '../utils/invoiceToast';
 import { invoiceSaveWarningMessage } from '../utils/invoiceSaveWarnings';
@@ -33,6 +34,7 @@ import { reportUnsavedBill } from '../lib/pageCompany';
 type ModalInvoiceFormItem = {
   id: number;
   productId: string;
+  typedName?: string;
   quantity: string;
   unit_price: string;
   description: string;
@@ -96,6 +98,12 @@ export default function CreateInvoiceModal({
   }, [placeOfSupplyChoice]);
   const [items, setItems] = useState<ModalInvoiceFormItem[]>([createItem(1)]);
   const [nextItemId, setNextItemId] = useState(2);
+  const clearedLine = useRef<number | null>(null);
+  useEffect(() => {
+    if (clearedLine.current === null) return;
+    document.getElementById(`modal-inv-product-${clearedLine.current}`)?.focus();
+    clearedLine.current = null;
+  }, [items]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [stockShortage, setStockShortage] = useState<StockShortage | null>(null);
@@ -231,10 +239,19 @@ export default function CreateInvoiceModal({
   }
 
   function removeItem(id: number) {
-    setItems((c) => (c.length === 1 ? c : c.filter((i) => i.id !== id)));
+    const item = items.find((line) => line.id === id);
+    if (!item) return;
+    const action = lineRemoval(item, items.length);
+    if (action === 'remove') {
+      setItems((current) => current.filter((line) => line.id !== id));
+    } else if (action === 'clear') {
+      clearedLine.current = nextItemId;
+      setItems([createItem(nextItemId)]);
+      setNextItemId((current) => current + 1);
+    }
   }
 
-  function updateItem(id: number, key: 'productId' | 'quantity' | 'unit_price' | 'description' | 'discount_type' | 'discount_value', value: string) {
+  function updateItem(id: number, key: 'productId' | 'typedName' | 'quantity' | 'unit_price' | 'description' | 'discount_type' | 'discount_value', value: string) {
     // Serials belong to the product that was on the line, not to its successor.
     setItems((c) => c.map((i) => (i.id === id ? { ...i, [key]: value, ...(key === 'productId' ? { serials: [] } : {}) } : i)));
   }
@@ -257,6 +274,7 @@ export default function CreateInvoiceModal({
       ? {
         ...i,
         productId: String(product.id),
+        typedName: '',
         unit_price: how === 'typed' ? autoPickedPrice(i.unit_price, product.price) : String(product.price),
         serials: [],
         ...pickReturned(i, String(product.id)),
@@ -561,6 +579,8 @@ export default function CreateInvoiceModal({
 
               <div className="stack">
                 {items.map((item, index) => {
+                  const removal = lineRemoval(item, items.length);
+                  const removeLabel = removal === 'remove' ? `Remove line item ${index + 1}` : 'Clear line item 1';
                   const selectedProduct = products.find((p) => p.id === Number(item.productId));
                   const selectedUnit = selectedProduct?.unit || 'Pieces';
                   const allowDecimalQuantity = Boolean(selectedProduct?.allow_decimal);
@@ -587,13 +607,14 @@ export default function CreateInvoiceModal({
                           products={products}
                           value={item.productId}
                           onChange={(_productId, newProduct, how) => pickItem(item.id, newProduct, how)}
+                          onQueryChange={(text) => updateItem(item.id, 'typedName', text)}
                           onUnpick={(previous) => unpickItem(item.id, previous)}
                           required
                         />
                       </div>
 
                       <div className="line-item__remove-phone">
-                        <button type="button" className="button button--danger button--icon" onClick={() => removeItem(item.id)} title={`Remove line item ${index + 1}`} aria-label={`Remove line item ${index + 1}`}>
+                        <button type="button" className="button button--danger button--icon" onClick={() => removeItem(item.id)} disabled={removal === 'none'} title={removeLabel} aria-label={removeLabel}>
                           <Trash2 size={15} aria-hidden="true" />
                         </button>
                       </div>
@@ -642,7 +663,7 @@ export default function CreateInvoiceModal({
                           })}
                         </div>
                       </div>
-                      <button type="button" className="button button--danger modal-invoice-line__remove-wide" onClick={() => removeItem(item.id)} title={`Remove line item ${index + 1}`} aria-label={`Remove line item ${index + 1}`}>Remove</button>
+                      <button type="button" className="button button--danger modal-invoice-line__remove-wide" onClick={() => removeItem(item.id)} disabled={removal === 'none'} title={removeLabel} aria-label={removeLabel}>{removal === 'remove' ? 'Remove' : 'Clear'}</button>
                       <LineFieldErrors
                         errors={fieldErrors.errors}
                         fields={[
