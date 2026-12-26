@@ -3544,7 +3544,18 @@ export default function InvoicesPage() {
             </div>
           )}
 
-          <p className="muted-text composer-billing-line" data-testid="composer-billing-line">{billingAsLine(company?.name, company?.gst)}</p>
+          {(() => {
+            const billingLine = billingAsLine(company?.name, company?.gst);
+            return (
+              <p
+                className="muted-text composer-billing-line"
+                aria-hidden={billingLine === '' || undefined}
+                data-testid="composer-billing-line"
+              >
+                {billingLine}
+              </p>
+            );
+          })()}
 
           {voucherType === 'purchase' && isComposition(company) ? (
             <p className="scheme-note scheme-note--info composer-scheme-note" role="note" data-testid="composer-no-itc">

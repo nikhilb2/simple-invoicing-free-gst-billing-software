@@ -9,12 +9,14 @@ describe('composerMobile', () => {
     expect(savedDocumentsLabel(true)).toBe('Saved quotations →');
   });
 
-  it('names the billing company with its GSTIN, or says the name is not set', () => {
+  it('returns an empty line while loading, and names the billing company once loaded', () => {
+    expect(billingAsLine(undefined)).toBe('');
+    expect(billingAsLine(null, '07ABCDE1234F1Z2')).toBe('');
     expect(billingAsLine(' Acme Traders ', ' 07ABCDE1234F1Z2 ')).toBe('Billing as Acme Traders · GSTIN 07ABCDE1234F1Z2');
     expect(billingAsLine('Acme Traders', '')).toBe('Billing as Acme Traders');
     expect(billingAsLine('Acme Traders', null)).toBe('Billing as Acme Traders');
     expect(billingAsLine('', '07ABCDE1234F1Z2')).toBe('Billing as: business name not set');
-    expect(billingAsLine(undefined)).toBe('Billing as: business name not set');
+    expect(billingAsLine('   ')).toBe('Billing as: business name not set');
   });
 
   it('labels the sticky total', () => {
