@@ -11,9 +11,12 @@ export function savedDocumentsLabel(isQuote: boolean): string {
   return isQuote ? 'Saved quotations →' : 'Saved invoices →';
 }
 
-/** The one muted line that replaces the Billing company card (#976, #1213). Plain text: no link. */
+/** The one muted line that replaces the Billing company card (#976, #1213). Plain text: no link.
+ * Returns an empty string while the company is still loading (`null`/`undefined`) so it never
+ * flashes "business name not set" before the query resolves (#1926). */
 export function billingAsLine(companyName?: string | null, gst?: string | null): string {
-  const name = companyName?.trim();
+  if (companyName == null) return '';
+  const name = companyName.trim();
   if (!name) return 'Billing as: business name not set';
   const gstin = gst?.trim();
   return gstin ? `Billing as ${name} · GSTIN ${gstin}` : `Billing as ${name}`;
