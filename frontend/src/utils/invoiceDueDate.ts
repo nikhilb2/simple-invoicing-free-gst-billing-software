@@ -1,5 +1,6 @@
 import { formatDate, plural } from './formatting';
 import { toIsoDate } from './dateRanges';
+import { indiaToday } from './invoiceRepeat';
 
 export type DueDateMode = 'none' | 'exact' | 'days';
 
@@ -150,6 +151,20 @@ export function dueBadgeLabel(dueInDays: number | null | undefined): string {
   if (overdue !== null) return overdue;
   if (dueInDays === 0) return 'Due today';
   return `Due in ${plural(dueInDays, 'day')}`;
+}
+
+/**
+ * "billed today / yesterday / N days ago" for a bill with no due date, counted
+ * from its invoice date to today in India. `now` is injectable for tests.
+ */
+export function billedAgoLabel(invoiceDate: string | null | undefined, now: Date = new Date()): string {
+  const day = (invoiceDate ?? '').slice(0, 10);
+  const today = indiaToday(now);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return '';
+  const days = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86_400_000);
+  if (days <= 0) return 'billed today';
+  if (days === 1) return 'billed yesterday';
+  return `billed ${days} days ago`;
 }
 
 export type OverdueInvoiceInput = {

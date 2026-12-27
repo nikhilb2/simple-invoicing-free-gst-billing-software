@@ -54,19 +54,21 @@ def test_dues_and_dashboard_agree_at_indian_midnight(client, monkeypatch, instan
     body = ageing.json()
     assert body["as_of_date"] == gst_tax_service.india_today().isoformat()
     buckets = {bucket["key"]: bucket for bucket in body["buckets"]}
-    key = "1_30" if days_overdue else "not_yet_due"
+    # A bill with no due date is never overdue, whatever the hour in India.
+    key = ("1_30" if days_overdue else "not_yet_due") if has_due_date else "no_due_date"
     assert buckets[key]["invoice_count"] == 1
     assert buckets[key]["total_remaining"] == 100
 
     dues = client.get("/api/invoices/dues")
     assert dues.status_code == 200, dues.text
     item = next(item for item in dues.json()["items"] if item["id"] == invoice["id"])
-    assert item["due_in_days"] == -days_overdue
+    assert item["due_in_days"] == (-days_overdue if has_due_date else None)
 
+    overdue = days_overdue if has_due_date else 0
     metrics = client.get("/api/dashboard/metrics")
     assert metrics.status_code == 200, metrics.text
-    assert metrics.json()["receivables"]["overdue_count"] == days_overdue
-    assert metrics.json()["receivables"]["overdue_amount"] == 100 * days_overdue
+    assert metrics.json()["receivables"]["overdue_count"] == overdue
+    assert metrics.json()["receivables"]["overdue_amount"] == 100 * overdue
 
 
 def test_dashboard_month_rolls_over_at_indian_midnight(client, monkeypatch):

@@ -53,6 +53,31 @@ describe('DueInvoiceRow', () => {
     expect(html).toContain('INV-2026-012 · due ');
   });
 
+  test('a bill with no due date says so and counts from the bill date, with no overdue badge', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-27T05:00:00Z'));
+      const noDue = (invoice_date: string) => render(invoice({ invoice_date, due_date: null, due_in_days: null }));
+      const html = noDue('2026-12-17');
+      expect(html).toContain('INV-2026-012 · No due date · billed 10 days ago');
+      expect(html).not.toContain('overdue');
+      expect(html).not.toContain('Overdue');
+      expect(html).not.toContain(' · due ');
+      expect(noDue('2026-12-27')).toContain('billed today');
+      expect(noDue('2026-12-26')).toContain('billed yesterday');
+      expect(noDue('2026-12-25')).toContain('billed 2 days ago');
+      expect(html).toContain('Bill%20INV-2026-012%20dated%2017-12-2026');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('a supplier bill with no due date reads the same', () => {
+    const html = render(invoice({ voucher_type: 'purchase', invoice_date: '2020-01-01', due_date: null, due_in_days: null }));
+    expect(html).toContain('No due date · billed ');
+    expect(html).not.toContain('overdue');
+  });
+
   test('an unpaid row shows only the bill, and no raw status words', () => {
     const html = render(invoice({ payment_status: 'unpaid', paid_amount: 0, total_amount: 52.5, outstanding_amount: 52.5 }));
     expect(html).toContain('Bill ₹52.50');

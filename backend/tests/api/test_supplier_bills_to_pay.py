@@ -148,12 +148,14 @@ def test_a_supplier_credit_note_lowers_the_bill_and_a_cancelled_bill_is_gone(cli
     assert _late(client) == {"1_30": (1, 700)}
 
 
-def test_a_bill_with_no_due_date_is_due_on_its_own_date(client):
+def test_a_bill_with_no_due_date_is_never_late(client):
     bill = _bill(client, create_ledger(client, "Supplier"), 300, dated=-31)
     assert bill["due_date"] is None
     row = _to_pay(client)["items"][0]
-    assert (row["due_date"][:10], row["due_in_days"]) == (_day(-31), -31)
-    assert _late(client) == {"31_60": (1, 300)}
+    assert (row["due_date"], row["due_in_days"]) == (None, None)
+    assert _late(client) == {"no_due_date": (1, 300)}
+    assert _to_pay(client, due_date_to=_day(-1))["items"] == []
+    assert _to_pay(client, due_date_from=_day(0))["items"] == []
 
 
 @pytest.mark.parametrize("owed_to_us,net", [(40, -60), (100, 0), (250, 150)])

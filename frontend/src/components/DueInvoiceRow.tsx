@@ -3,7 +3,7 @@ import type { Invoice } from '../types/api';
 import formatCurrency from '../utils/formatting';
 import { buildWhatsAppUrl, toWhatsAppNumber } from '../utils/phone';
 import { buildWhatsAppReminderMessage } from '../utils/whatsappReminder';
-import { dueBadgeLabel, formatInvoiceDateLabel, isOverdueInvoice } from '../utils/invoiceDueDate.ts';
+import { billedAgoLabel, dueBadgeLabel, formatInvoiceDateLabel, isOverdueInvoice } from '../utils/invoiceDueDate.ts';
 import { canRecordPayment } from '../utils/invoicePayment';
 import OverdueBadge from './OverdueBadge';
 
@@ -34,6 +34,7 @@ export default function DueInvoiceRow({ invoice, currencyCode, onPreview, onReco
   const number = invoice.invoice_number || `#${invoice.id}`;
   const customer = invoice.ledger_name || 'Unknown ledger';
   const overdue = isOverdueInvoice(invoice, invoice.voucher_type);
+  const noDueDate = !invoice.due_date;
   const ledgerPhone = invoice.ledger?.phone_number ?? null;
   const whatsappNumber = toWhatsAppNumber(ledgerPhone);
   const whatsappUrl = buildWhatsAppUrl(
@@ -44,6 +45,7 @@ export default function DueInvoiceRow({ invoice, currencyCode, onPreview, onReco
       outstandingAmount: invoice.outstanding_amount,
       currencyCode: currency,
       dueDate: invoice.due_date,
+      invoiceDate: invoice.invoice_date,
       overdue,
     }),
   );
@@ -69,10 +71,16 @@ export default function DueInvoiceRow({ invoice, currencyCode, onPreview, onReco
         <span className="table-subtext">
           {number}
           {toPay && invoice.supplier_invoice_number ? ` · Supplier's bill ${invoice.supplier_invoice_number}` : null}
-          {' · due '}
-          {formatInvoiceDateLabel(invoice.due_date)}
-          {overdue ? ' ' : ' · '}
-          {overdue ? <OverdueBadge invoice={invoice} voucherType={invoice.voucher_type} /> : <span className="table-subtext">{dueBadgeLabel(invoice.due_in_days)}</span>}
+          {noDueDate ? (
+            ` · No due date · ${billedAgoLabel(invoice.invoice_date)}`
+          ) : (
+            <>
+              {' · due '}
+              {formatInvoiceDateLabel(invoice.due_date)}
+              {overdue ? ' ' : ' · '}
+              {overdue ? <OverdueBadge invoice={invoice} voucherType={invoice.voucher_type} /> : <span className="table-subtext">{dueBadgeLabel(invoice.due_in_days)}</span>}
+            </>
+          )}
         </span>
         <span className="invoice-row__price">{formatCurrency(invoice.outstanding_amount, currency)} {toPay ? 'to pay' : 'due'}</span>
         <span className="table-subtext">

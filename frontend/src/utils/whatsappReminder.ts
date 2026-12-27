@@ -6,6 +6,8 @@ export type WhatsAppReminderDetails = {
   outstandingAmount: number;
   currencyCode: string;
   dueDate: string | null | undefined;
+  /** The bill's own date, printed when it has no due date. */
+  invoiceDate?: string | null;
   overdue: boolean;
 };
 
@@ -18,23 +20,22 @@ export type WhatsAppReminderDetails = {
  *
  * Wording choice: an overdue invoice says it was due on its due date and
  * is still outstanding, while a not yet due invoice says it is due on its
- * due date. With no due date, both cases say it is still outstanding, so
- * the message never prints a placeholder date.
+ * due date. A bill with no due date is never called due or overdue: it says
+ * the bill, dated by its invoice date, is still pending.
  */
 export function buildWhatsAppReminderMessage(details: WhatsAppReminderDetails): string {
   const name = details.customerName?.trim() || 'there';
   const amount = formatCurrency(details.outstandingAmount, details.currencyCode);
   const dueLabel = details.dueDate ? formatDate(details.dueDate) : null;
 
-  if (details.overdue) {
-    if (dueLabel) {
-      return `Hi ${name}, a friendly reminder: invoice ${details.invoiceNumber} for ${amount} was due on ${dueLabel} and is still outstanding. Please arrange payment at your earliest convenience. Thank you.`;
-    }
-    return `Hi ${name}, a friendly reminder: invoice ${details.invoiceNumber} for ${amount} is now overdue and is still outstanding. Please arrange payment at your earliest convenience. Thank you.`;
+  if (!dueLabel) {
+    const dated = details.invoiceDate ? ` dated ${formatDate(details.invoiceDate)}` : '';
+    return `Hi ${name}, a friendly reminder: Bill ${details.invoiceNumber}${dated} for ${amount} is still pending. Please arrange payment at your earliest convenience. Thank you.`;
   }
 
-  if (dueLabel) {
-    return `Hi ${name}, a friendly reminder: invoice ${details.invoiceNumber} for ${amount} is due on ${dueLabel}. Please arrange payment by then. Thank you.`;
+  if (details.overdue) {
+    return `Hi ${name}, a friendly reminder: invoice ${details.invoiceNumber} for ${amount} was due on ${dueLabel} and is still outstanding. Please arrange payment at your earliest convenience. Thank you.`;
   }
-  return `Hi ${name}, a friendly reminder: invoice ${details.invoiceNumber} for ${amount} is still outstanding. Please arrange payment at your earliest convenience. Thank you.`;
+
+  return `Hi ${name}, a friendly reminder: invoice ${details.invoiceNumber} for ${amount} is due on ${dueLabel}. Please arrange payment by then. Thank you.`;
 }

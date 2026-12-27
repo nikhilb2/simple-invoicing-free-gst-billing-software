@@ -761,6 +761,7 @@ _AGEING_BUCKETS = [
     ("31_60", "31 to 60 days overdue"),
     ("61_90", "61 to 90 days overdue"),
     ("over_90", "Over 90 days overdue"),
+    ("no_due_date", "No due date"),
 ]
 
 
@@ -792,7 +793,8 @@ def dues_ageing_summary(
     with ``voucher_type=purchase`` the supplier bills still to pay.
 
     Uses the date in India, the same definition of overdue as the dashboard,
-    so the two surfaces agree. An invoice due today counts as not yet due.
+    so the two surfaces agree. An invoice due today counts as not yet due, and
+    one with no due date goes in its own bucket.
     """
     try:
         today = india_today()
@@ -809,8 +811,10 @@ def dues_ageing_summary(
         totals: dict[str, Decimal] = {key: Decimal("0") for key, _ in _AGEING_BUCKETS}
         counts: dict[str, int] = {key: 0 for key, _ in _AGEING_BUCKETS}
         for invoice in outstanding_invoices:
-            days_overdue = (today - (invoice.due_date or invoice.invoice_date).date()).days
-            key = _ageing_bucket_key(days_overdue)
+            if invoice.due_date is None:
+                key = "no_due_date"
+            else:
+                key = _ageing_bucket_key((today - invoice.due_date.date()).days)
             totals[key] += Decimal(str(payment_summaries[invoice.id].remaining_amount or 0))
             counts[key] += 1
         return DuesAgeingOut(
@@ -843,8 +847,10 @@ def _sort_due_invoices(invoices: list[Invoice], payment_summaries, sort: _Invoic
         return sorted(invoices, key=lambda invoice: (-payment_summaries[invoice.id].remaining_amount, invoice.id))
     if sort == "due-date-asc":
         def due_date_key(invoice):
-            effective_due_date = invoice.due_date or invoice.invoice_date
-            return (effective_due_date is None, effective_due_date, invoice.id)
+            # Bills with a due date first, by due date; the rest by invoice date.
+            if invoice.due_date is None:
+                return (1, invoice.invoice_date or datetime.max, invoice.id)
+            return (0, invoice.due_date, invoice.id)
 
         return sorted(invoices, key=due_date_key)
 
@@ -890,13 +896,7 @@ def list_due_invoices(
         _enrich_items_with_serials(paged_invoices, db)
         items = [_to_invoice_out(invoice, payment_summary=payment_summaries.get(invoice.id)) for invoice in paged_invoices]
 
-        today = india_today()
         for item in items:
-            # The Dues page, its overdue badge and the reminder read these two
-            # fields, so an invoice with no due date shows as due on its invoice date.
-            if item.due_date is None:
-                item.due_date = item.invoice_date
-                item.due_in_days = (item.invoice_date.date() - today).days
             receivable, payable = open_amounts.get(item.ledger_id, (0.0, 0.0))
             item.ledger_payable_amount = payable
             item.ledger_net_receivable = round(receivable - payable, 2)

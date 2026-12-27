@@ -183,8 +183,8 @@ def get_dashboard_metrics(
     for invoice in due_invoices:
         remaining = Decimal(str(summaries[invoice.id].remaining_amount or 0))
         outstanding_amount += remaining
-        # An invoice with no due date counts as due on its invoice date, as on Dues.
-        if (invoice.due_date or invoice.invoice_date).date() < today:
+        # An invoice with no due date is never overdue.
+        if invoice.due_date is not None and invoice.due_date.date() < today:
             overdue_amount += remaining
             overdue_count += 1
     receivables = ReceivablesMetrics(

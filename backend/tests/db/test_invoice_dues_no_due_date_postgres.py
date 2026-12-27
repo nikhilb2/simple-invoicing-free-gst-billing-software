@@ -1,11 +1,12 @@
 """Invoices stored with no due date, on Dues and the dashboard, on real Postgres.
 
 The API, MCP, duplicating an invoice and marketplace posting can all store a NULL
-due date. Those invoices count as due on their invoice date, on every Dues surface
-and in the dashboard's overdue figures. The stored value stays NULL.
+due date. Those invoices are never due or overdue: Dues returns no due date for
+them, no due-date window matches them, they sort after bills that have a due date,
+ageing puts them in their own bucket and the dashboard leaves them out of overdue.
 
-The dues query filters and orders on COALESCE(due_date, invoice_date) in SQL, so
-these run on Postgres rather than the suite's SQLite. Skipped when DATABASE_URL is
+The dues query orders with NULLs last in SQL, so these run on Postgres rather
+than the suite's SQLite. Skipped when DATABASE_URL is
 not Postgres.
 """
 
@@ -138,104 +139,96 @@ def _stored_due_date(db, invoice_id):
         ).scalar()
 
 
-def test_appears_on_dues_and_ageing_while_the_stored_date_stays_null(
+def test_appears_on_dues_with_no_due_date_and_the_stored_date_stays_null(
     client, clean_rls_db, customer, product
 ):
-    invoice = _invoice(client, customer, product, invoice_date=_days_ago(0))
+    invoice = _invoice(client, customer, product, invoice_date=_days_ago(10))
     assert invoice["due_date"] is None
 
     dues = _dues(client)
     assert [item["id"] for item in dues["items"]] == [invoice["id"]]
     assert dues["total"] == 1
     item = dues["items"][0]
-    assert item["due_date"] == item["invoice_date"]
-    assert item["due_date"].startswith(_days_ago(0))
-    assert item["due_in_days"] == 0
+    assert item["due_date"] is None
+    assert item["due_in_days"] is None
 
     ageing = _ageing(client)
     assert ageing["total_invoice_count"] == 1
     assert ageing["total_remaining"] == invoice["total_amount"]
 
-    # Only Dues shows the effective date: the row and the invoice itself are unchanged.
     assert _stored_due_date(clean_rls_db, invoice["id"]) is None
     fetched = iso._ok(client.get(f"/api/invoices/{invoice['id']}"))
     assert fetched["due_date"] is None
     assert fetched["due_in_days"] is None
 
 
-@pytest.mark.parametrize("days_ago,bucket", [
-    (0, "not_yet_due"),
-    (1, "1_30"),
-    (30, "1_30"),
-    (31, "31_60"),
-    (40, "31_60"),
-    (70, "61_90"),
-    (100, "over_90"),
-])
-def test_ages_by_the_invoice_date(client, customer, product, days_ago, bucket):
+@pytest.mark.parametrize("days_ago", [0, 1, 30, 40, 100])
+def test_goes_in_the_no_due_date_bucket_whatever_its_age(client, customer, product, days_ago):
     invoice = _invoice(client, customer, product, invoice_date=_days_ago(days_ago))
 
     item = _dues(client)["items"][0]
-    assert item["due_date"].startswith(_days_ago(days_ago))
-    assert item["due_in_days"] == -days_ago
+    assert item["due_date"] is None
+    assert item["due_in_days"] is None
 
     buckets = _buckets(_ageing(client))
-    assert buckets[bucket]["invoice_count"] == 1
-    assert buckets[bucket]["total_remaining"] == invoice["total_amount"]
+    assert buckets["no_due_date"]["label"] == "No due date"
+    assert buckets["no_due_date"]["invoice_count"] == 1
+    assert buckets["no_due_date"]["total_remaining"] == invoice["total_amount"]
     assert sum(entry["invoice_count"] for entry in buckets.values()) == 1
 
 
-def test_a_part_payment_leaves_the_remainder_on_dues(client, customer, product):
+def test_a_part_payment_leaves_the_remainder_in_the_no_due_date_bucket(client, customer, product):
     invoice = _invoice(client, customer, product, invoice_date=_days_ago(40))
     _receipt(client, customer, invoice, 50)
 
     remaining = invoice["total_amount"] - 50
     assert _dues(client)["items"][0]["outstanding_amount"] == remaining
-    assert _buckets(_ageing(client))["31_60"]["total_remaining"] == remaining
-    assert _receivables(client)["overdue_amount"] == remaining
+    assert _buckets(_ageing(client))["no_due_date"]["total_remaining"] == remaining
+    assert _receivables(client)["overdue_amount"] == 0
+    assert _receivables(client)["outstanding_amount"] == remaining
 
 
-@pytest.mark.parametrize("window,listed", [
-    ({"due_date_from": _days_ago(11), "due_date_to": _days_ago(9)}, True),
-    ({"due_date_from": _days_ago(10), "due_date_to": _days_ago(10)}, True),
-    ({"due_date_from": _days_ago(10)}, True),
-    ({"due_date_to": _days_ago(10)}, True),
-    ({"due_date_from": _days_ago(9)}, False),
-    ({"due_date_to": _days_ago(11)}, False),
+@pytest.mark.parametrize("window", [
+    {"due_date_from": _days_ago(11), "due_date_to": _days_ago(9)},
+    {"due_date_from": _days_ago(10), "due_date_to": _days_ago(10)},
+    {"due_date_from": _days_ago(10)},
+    {"due_date_to": _days_ago(10)},
+    {"due_date_to": _days_ago(1)},
 ])
-def test_due_date_filters_use_the_invoice_date(client, customer, product, window, listed):
+def test_due_date_windows_never_match_a_bill_with_no_due_date(client, customer, product, window):
     invoice = _invoice(client, customer, product, invoice_date=_days_ago(10))
 
-    assert [item["id"] for item in _dues(client, **window)["items"]] == ([invoice["id"]] if listed else [])
-    assert _ageing(client, **window)["total_invoice_count"] == (1 if listed else 0)
+    assert [item["id"] for item in _dues(client)["items"]] == [invoice["id"]]
+    assert _dues(client, **window)["items"] == []
+    assert _ageing(client, **window)["total_invoice_count"] == 0
 
 
-def test_supplier_bills_to_pay_age_and_filter_by_the_effective_date(client, customer, product):
+def test_supplier_bills_with_no_due_date_sort_last_and_skip_the_windows(client, customer, product):
     no_date = _invoice(client, customer, product, invoice_date=_days_ago(40), voucher_type="purchase")
     dated = _invoice(
         client, customer, product, invoice_date=_days_ago(90), due_date=_days_ago(5), voucher_type="purchase"
     )
     bills = {"voucher_type": "purchase"}
 
-    assert [item["id"] for item in _dues(client, **bills)["items"]] == [no_date["id"], dated["id"]]
-    assert [item["id"] for item in _dues(client, due_date_to=_days_ago(40), **bills)["items"]] == [no_date["id"]]
+    assert [item["id"] for item in _dues(client, **bills)["items"]] == [dated["id"], no_date["id"]]
+    assert [item["id"] for item in _dues(client, due_date_to=_days_ago(1), **bills)["items"]] == [dated["id"]]
     buckets = _buckets(_ageing(client, **bills))
-    assert buckets["31_60"]["total_remaining"] == no_date["total_amount"]
+    assert buckets["no_due_date"]["total_remaining"] == no_date["total_amount"]
     assert buckets["1_30"]["total_remaining"] == dated["total_amount"]
     assert _dues(client)["items"] == []
 
 
-def test_dashboard_overdue_counts_a_backdated_invoice_and_agrees_with_ageing(client, customer, product):
-    backdated = _invoice(client, customer, product, invoice_date=_days_ago(40))
-    today = _invoice(client, customer, product, invoice_date=_days_ago(0))
+def test_dashboard_overdue_leaves_out_a_bill_with_no_due_date_and_agrees_with_ageing(client, customer, product):
+    no_date = _invoice(client, customer, product, invoice_date=_days_ago(40))
+    overdue = _invoice(client, customer, product, invoice_date=_days_ago(40), due_date=_days_ago(10))
 
     receivables = _receivables(client)
     assert receivables["overdue_count"] == 1
-    assert receivables["overdue_amount"] == backdated["total_amount"]
-    assert receivables["outstanding_amount"] == backdated["total_amount"] + today["total_amount"]
+    assert receivables["overdue_amount"] == overdue["total_amount"]
+    assert receivables["outstanding_amount"] == no_date["total_amount"] + overdue["total_amount"]
 
     ageing = _ageing(client)
-    overdue_tiles = [bucket for bucket in ageing["buckets"] if bucket["key"] != "not_yet_due"]
+    overdue_tiles = [bucket for bucket in ageing["buckets"] if bucket["key"] not in ("not_yet_due", "no_due_date")]
     assert sum(bucket["invoice_count"] for bucket in overdue_tiles) == receivables["overdue_count"]
     assert sum(bucket["total_remaining"] for bucket in overdue_tiles) == receivables["overdue_amount"]
     assert ageing["total_remaining"] == receivables["outstanding_amount"]
@@ -261,7 +254,7 @@ def test_cancelled_purchase_and_paid_invoices_stay_out(client, customer, product
     assert receivables["overdue_amount"] == 0
 
 
-def test_a_duplicated_invoice_appears_on_dues(client, customer, product):
+def test_a_duplicated_invoice_appears_on_dues_with_no_due_date(client, customer, product):
     original = _invoice(
         client, customer, product, invoice_date=_days_ago(5), due_date=_days_ago(0)
     )
@@ -271,10 +264,10 @@ def test_a_duplicated_invoice_appears_on_dues(client, customer, product):
 
     items = {item["id"]: item for item in _dues(client)["items"]}
     assert set(items) == {original["id"], copy_id}
-    assert items[copy_id]["due_date"] == copy["invoice_date"]
+    assert items[copy_id]["due_date"] is None
 
 
-def test_real_due_dates_behave_as_before_and_mix_by_effective_date(client, customer, product):
+def test_real_due_dates_behave_as_before_and_bills_with_none_come_last(client, customer, product):
     # The real due dates sit far from their invoice dates, to catch the wrong date being used.
     real_past = _invoice(client, customer, product, invoice_date=_days_ago(90), due_date=_days_ago(5))
     real_future = _invoice(
@@ -283,7 +276,7 @@ def test_real_due_dates_behave_as_before_and_mix_by_effective_date(client, custo
     )
     no_date_old = _invoice(client, customer, product, invoice_date=_days_ago(10))
     no_date_today = _invoice(client, customer, product, invoice_date=_days_ago(0))
-    expected = [no_date_old["id"], real_past["id"], no_date_today["id"], real_future["id"]]
+    expected = [real_past["id"], real_future["id"], no_date_old["id"], no_date_today["id"]]
 
     assert [item["id"] for item in _dues(client)["items"]] == expected
     assert [item["id"] for item in _dues(client, sort="due-date-asc")["items"]] == expected
@@ -294,12 +287,12 @@ def test_real_due_dates_behave_as_before_and_mix_by_effective_date(client, custo
     assert items[real_future["id"]]["due_in_days"] == 5
 
     buckets = _buckets(_ageing(client))
-    assert buckets["not_yet_due"]["invoice_count"] == 2
-    assert buckets["1_30"]["invoice_count"] == 2
-    assert buckets["61_90"]["invoice_count"] == 0
+    assert buckets["not_yet_due"]["invoice_count"] == 1
+    assert buckets["1_30"]["invoice_count"] == 1
+    assert buckets["no_due_date"]["invoice_count"] == 2
 
     # Filtering on the real due date, not the invoice date inside the same window.
     only_old_invoice_date = {"due_date_from": _days_ago(91), "due_date_to": _days_ago(89)}
     assert _dues(client, **only_old_invoice_date)["items"] == []
     receivables = _receivables(client)
-    assert receivables["overdue_count"] == 2
+    assert receivables["overdue_count"] == 1

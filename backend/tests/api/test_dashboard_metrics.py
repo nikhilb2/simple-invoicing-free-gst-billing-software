@@ -191,7 +191,7 @@ def test_dashboard_current_month_stops_at_next_month(
 
 
 def _overdue_bucket_totals(ageing_body):
-    overdue_buckets = [b for b in ageing_body["buckets"] if b["key"] != "not_yet_due"]
+    overdue_buckets = [b for b in ageing_body["buckets"] if b["key"] not in ("not_yet_due", "no_due_date")]
     return (
         sum(b["total_remaining"] for b in overdue_buckets),
         sum(b["invoice_count"] for b in overdue_buckets),

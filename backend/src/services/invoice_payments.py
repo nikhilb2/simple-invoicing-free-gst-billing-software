@@ -4,7 +4,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from typing import Literal
 
 from fastapi import HTTPException
-from sqlalchemy import func, or_
+from sqlalchemy import case, func, or_
 from sqlalchemy.orm import Session, joinedload
 
 from src.api.search import contains_pattern
@@ -214,7 +214,9 @@ def outstanding_due_invoices(
 
     Returns the outstanding sales invoices, after dropping invoices with
     nothing remaining and ledgers whose receivable is fully offset by payables.
-    An invoice with no due date counts as due on its invoice date. All surfaces
+    An invoice with no due date is never due or overdue: it matches no due-date
+    window and sorts after the invoices that have one. (Payment auto-allocation
+    is separate and still treats the invoice date as the due date.) All surfaces
     read the same rows, so the tiles and the list can never disagree about which
     invoices count.
 
@@ -222,7 +224,6 @@ def outstanding_due_invoices(
     Those are never dropped for an offset: a bill keeps its due date even when
     the supplier owes us as much.
     """
-    effective_due_date = func.coalesce(Invoice.due_date, Invoice.invoice_date)
     base = db.query(Invoice)
     if eager_load:
         base = base.options(joinedload(Invoice.ledger), joinedload(Invoice.items))
@@ -242,11 +243,16 @@ def outstanding_due_invoices(
             columns.append(Invoice.supplier_invoice_number)
         base = base.filter(or_(*(column.ilike(term, escape="\\") for column in columns)))
     if due_date_from is not None:
-        base = base.filter(effective_due_date >= datetime.combine(due_date_from, datetime.min.time()))
+        base = base.filter(Invoice.due_date >= datetime.combine(due_date_from, datetime.min.time()))
     if due_date_to is not None:
-        base = base.filter(effective_due_date <= datetime.combine(due_date_to, datetime.max.time()))
+        base = base.filter(Invoice.due_date <= datetime.combine(due_date_to, datetime.max.time()))
 
-    invoices = base.order_by(effective_due_date.asc(), Invoice.invoice_date.asc(), Invoice.id.asc()).all()
+    invoices = base.order_by(
+        case((Invoice.due_date.is_(None), 1), else_=0),
+        Invoice.due_date.asc(),
+        Invoice.invoice_date.asc(),
+        Invoice.id.asc(),
+    ).all()
     payment_summaries = build_invoice_payment_summaries(db, invoices)
     outstanding_invoices = [
         invoice

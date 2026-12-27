@@ -35,16 +35,20 @@ describe('buildWhatsAppReminderMessage', () => {
     expect(message).not.toContain('overdue');
   });
 
-  test('a missing due date never prints a placeholder date', () => {
+  test('a bill with no due date is pending, never due or overdue', () => {
     const message = buildWhatsAppReminderMessage({
       ...base,
       customerName: 'Asha Sharma',
       dueDate: null,
+      invoiceDate: '2026-12-17T00:00:00',
       overdue: false,
     });
-    expect(message).toContain('is still outstanding');
-    expect(message).not.toContain('—');
+    expect(message).toBe(
+      'Hi Asha Sharma, a friendly reminder: Bill INV-42 dated 17-12-2026 for ₹1,250.50 is still pending. Please arrange payment at your earliest convenience. Thank you.',
+    );
     expect(message).not.toContain('due on');
+    expect(message).not.toContain('overdue');
+    expect(message).not.toContain('—');
   });
 
   test('a missing customer name falls back to a plain greeting', () => {

@@ -130,6 +130,7 @@ def test_dues_ageing_buckets_remaining_amounts(client):
             "31_60",
             "61_90",
             "over_90",
+            "no_due_date",
         ]
         assert buckets["not_yet_due"] == {
             "key": "not_yet_due",
@@ -145,6 +146,12 @@ def test_dues_ageing_buckets_remaining_amounts(client):
         assert buckets["61_90"]["total_remaining"] == 150
         assert buckets["over_90"]["invoice_count"] == 1
         assert buckets["over_90"]["total_remaining"] == 400
+        assert buckets["no_due_date"] == {
+            "key": "no_due_date",
+            "label": "No due date",
+            "invoice_count": 0,
+            "total_remaining": 0,
+        }
 
 
 def test_dues_ageing_responds_to_ledger_and_search_filters(client):

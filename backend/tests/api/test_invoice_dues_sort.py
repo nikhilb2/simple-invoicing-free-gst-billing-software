@@ -131,7 +131,7 @@ def test_due_date_sort_handles_missing_dates_last_with_stable_ids():
     assert [invoice.id for invoice in ordered] == [2, 1, 4]
 
 
-def test_due_date_sort_uses_the_invoice_date_when_there_is_no_due_date():
+def test_due_date_sort_puts_bills_with_no_due_date_after_dated_ones_by_invoice_date():
     from src.api.routes.invoices import _sort_due_invoices
 
     invoices = [
@@ -141,4 +141,5 @@ def test_due_date_sort_uses_the_invoice_date_when_there_is_no_due_date():
         Invoice(id=4, due_date=None, invoice_date=None),
     ]
     ordered = _sort_due_invoices(invoices, {}, "due-date-asc")
-    assert [invoice.id for invoice in ordered] == [3, 2, 1, 4]
+    # Due dates first (3, 1); then no due date by invoice date, a missing one last (2, 4).
+    assert [invoice.id for invoice in ordered] == [3, 1, 2, 4]

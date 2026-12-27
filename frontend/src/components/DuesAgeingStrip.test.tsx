@@ -11,9 +11,10 @@ const ageing: DuesAgeing = {
     { key: '31_60', label: '31 to 60 days overdue', invoice_count: 1, total_remaining: 200 },
     { key: '61_90', label: '61 to 90 days overdue', invoice_count: 1, total_remaining: 150 },
     { key: 'over_90', label: 'Over 90 days overdue', invoice_count: 1, total_remaining: 400 },
+    { key: 'no_due_date', label: 'No due date', invoice_count: 1, total_remaining: 100 },
   ],
-  total_invoice_count: 6,
-  total_remaining: 1100,
+  total_invoice_count: 7,
+  total_remaining: 1200,
 };
 
 describe('DuesAgeingTiles', () => {
@@ -25,10 +26,11 @@ describe('DuesAgeingTiles', () => {
     expect(html).toContain('31 to 60 days overdue');
     expect(html).toContain('61 to 90 days overdue');
     expect(html).toContain('Over 90 days overdue');
+    expect(html).toContain('No due date');
     expect(html).toContain('Total outstanding');
     expect(html).toContain('(2)');
-    expect(html).toContain('(6)');
-    expect(html).toContain('1,100');
+    expect(html).toContain('(7)');
+    expect(html).toContain('1,200');
   });
 
   test('shows zero buckets as zero, not as missing tiles', () => {

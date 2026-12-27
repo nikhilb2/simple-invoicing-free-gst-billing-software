@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { DEFAULT_DUE_MODE, addDaysToIsoDate, buildDueWindow, createDueDateFormState, dueBadgeLabel, isOverdueInvoice, overdueLabel, resolveDueDate } from './invoiceDueDate.ts';
+import { DEFAULT_DUE_MODE, addDaysToIsoDate, billedAgoLabel, buildDueWindow, createDueDateFormState, dueBadgeLabel, isOverdueInvoice, overdueLabel, resolveDueDate } from './invoiceDueDate.ts';
 
 describe('addDaysToIsoDate — calendar arithmetic on ISO dates', () => {
   test('same-day addition is a no-op', () => {
@@ -306,4 +306,18 @@ test('supports the last four-digit due date without allowing year 10000', () => 
   expect(addDaysToIsoDate('9999-12-30', 1)).toBe('9999-12-31');
   expect(addDaysToIsoDate('9999-12-30', 2)).toBe('');
   expect(addDaysToIsoDate('2026-11-20', 30)).toBe('2026-12-20');
+});
+
+describe('billedAgoLabel', () => {
+  const now = new Date('2026-12-26T19:00:00Z'); // 27 Dec 00:30 in India
+
+  test('counts from the invoice date to today in India', () => {
+    expect(billedAgoLabel('2026-12-27', now)).toBe('billed today');
+    expect(billedAgoLabel('2026-12-26T00:00:00', now)).toBe('billed yesterday');
+    expect(billedAgoLabel('2026-12-17', now)).toBe('billed 10 days ago');
+  });
+
+  test('is empty without a usable date', () => {
+    expect(billedAgoLabel(null, now)).toBe('');
+  });
 });
