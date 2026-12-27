@@ -1,10 +1,26 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import api, { getApiErrorMessage } from '../api/client';
 import GstinInput from '../components/GstinInput';
+import KeptDraftNotice from '../components/KeptDraftNotice';
 import StatusToasts from '../components/StatusToasts';
 import type { CompanyProfile, Ledger, LedgerCreate } from '../types/api';
 import { GSTIN_LENGTH, describeGstin, gstinError, normalizeGstinInput } from '../utils/gstin';
+import { clearFormDraft, formDraftKey, localDraftStorage, readFormDraft, writeFormDraft } from '../utils/formDraft';
+import { activeCompanyId } from '../utils/getStarted';
+import {
+  LEDGER_NOTICE_TITLE,
+  LEDGER_SAVE_LABEL,
+  NEW_LEDGER_DRAFT_FORM,
+  emptyLedgerForm,
+  hasRealLedgerInput,
+  ledgerDraftFrom,
+  ledgerDraftSnapshot,
+  restoreLedgerDraft,
+  type LedgerDraft,
+} from '../utils/ledgerDraft';
+import { keptNoticeStays } from '../utils/newInvoiceDraft';
+import { useAuthStore } from '../store/useAuthStore';
 import {
   applyOpeningBalanceSide,
   openingBalanceMagnitude,
@@ -34,23 +50,96 @@ export default function   LedgerCreatePage() {
       .catch(() => { /* the checkbox just stays hidden */ });
     return () => { cancelled = true; };
   }, []);
-  const [form, setForm] = useState<LedgerCreate>({
-    name: '',
-    address: '',
-    gst: '',
-    pan: '',
-    party_type: null,
-    tcs_declaration_received: false,
-    opening_balance: null,
-    phone_number: '',
-    email: '',
-    website: '',
-    bank_name: '',
-    branch_name: '',
-    account_name: '',
-    account_number: '',
-    ifsc_code: '',
-  });
+  const [form, setForm] = useState<LedgerCreate>(() => emptyLedgerForm());
+
+  /* An unfinished new ledger is kept in the browser (#870). The edit page keeps nothing. */
+  const draftUserId = useAuthStore((state) => state.userId);
+  const draftKey = editingLedgerId ? null : formDraftKey(draftUserId, activeCompanyId(), NEW_LEDGER_DRAFT_FORM);
+  const currentDraft: LedgerDraft = ledgerDraftFrom(form, openingBalanceSide);
+  const currentDraftSnapshot = ledgerDraftSnapshot(currentDraft);
+  const [keptNotice, setKeptNotice] = useState<{ savedAt: number; snapshot: string } | null>(null);
+  const draftRestoreStartedRef = useRef(false);
+  /** Writing starts once the restore has been decided, so an empty form never replaces a kept draft. */
+  const [draftSettled, setDraftSettled] = useState(false);
+  const draftSavedSnapshotRef = useRef(currentDraftSnapshot);
+  const draftPendingRef = useRef<{ key: string; draft: LedgerDraft } | null>(null);
+  /** Set once the ledger is saved: nothing is written again after that. */
+  const draftDoneRef = useRef(false);
+
+  function flushDraft() {
+    const pending = draftPendingRef.current;
+    draftPendingRef.current = null;
+    if (!pending || draftDoneRef.current) return;
+    if (hasRealLedgerInput(pending.draft)) writeFormDraft(pending.key, pending.draft, localDraftStorage());
+    else clearFormDraft(pending.key, localDraftStorage());
+  }
+
+  useEffect(() => {
+    if (!draftKey || draftRestoreStartedRef.current) return;
+    draftRestoreStartedRef.current = true;
+    const kept = readFormDraft<LedgerDraft>(draftKey, localDraftStorage());
+    if (!kept) { setDraftSettled(true); return; }
+    const restored = restoreLedgerDraft(kept.value);
+    if (!restored) {
+      clearFormDraft(draftKey, localDraftStorage());
+      setDraftSettled(true);
+      return;
+    }
+    /* The user id can arrive after typing has started: never overwrite that. */
+    if (hasRealLedgerInput(currentDraft)) { setDraftSettled(true); return; }
+    setForm(restored.form);
+    setOpeningBalanceSide(restored.openingBalanceSide);
+    /* The kept copy is left alone until the user changes something, so its time stays true. */
+    const snapshot = ledgerDraftSnapshot(ledgerDraftFrom(restored.form, restored.openingBalanceSide));
+    draftSavedSnapshotRef.current = snapshot;
+    setDraftSettled(true);
+    /* Every time a kept draft fills the form, the notice shows. */
+    setKeptNotice({ savedAt: kept.savedAt, snapshot });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reads the kept draft once, when its key is known
+  }, [draftKey]);
+
+  /* Keep the form about 500 ms after the last change. A form with no real input clears the draft. */
+  useEffect(() => {
+    if (!draftKey || !draftSettled || draftDoneRef.current) return undefined;
+    if (currentDraftSnapshot === draftSavedSnapshotRef.current) {
+      draftPendingRef.current = null;
+      return undefined;
+    }
+    draftPendingRef.current = { key: draftKey, draft: currentDraft };
+    const timer = window.setTimeout(() => {
+      draftSavedSnapshotRef.current = currentDraftSnapshot;
+      flushDraft();
+    }, 500);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the snapshot stands for the draft
+  }, [currentDraftSnapshot, draftKey, draftSettled]);
+
+  /* Leaving within the 500 ms (Cancel, a menu tap, a refresh) must not lose the last edit. Cancel never clears the draft. */
+  useEffect(() => {
+    const onPageHide = () => flushDraft();
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      window.removeEventListener('pagehide', onPageHide);
+      flushDraft();
+    };
+  }, []);
+
+  /* The notice goes as soon as anything in the form changes. */
+  useEffect(() => {
+    if (keptNotice && !keptNoticeStays(keptNotice.snapshot, currentDraftSnapshot, draftKey !== null)) setKeptNotice(null);
+  }, [keptNotice, currentDraftSnapshot, draftKey]);
+
+  function startFresh() {
+    draftPendingRef.current = null;
+    clearFormDraft(draftKey, localDraftStorage());
+    setKeptNotice(null);
+    setGstTouched(false);
+    setOpeningBalanceSide('debit');
+    const fresh = emptyLedgerForm();
+    setForm(fresh);
+    draftSavedSnapshotRef.current = ledgerDraftSnapshot(ledgerDraftFrom(fresh, 'debit'));
+    document.getElementById('ledger-name')?.focus();
+  }
 
   useEffect(() => {
     if (!editingLedgerId) return;
@@ -122,6 +211,10 @@ export default function   LedgerCreatePage() {
         navigate('/ledgers', { state: { success: 'Ledger updated successfully.' } });
       } else {
         await api.post<Ledger>('/ledgers/', payload);
+        /* Saved: the kept copy is done with. Only a new ledger ever had one. */
+        draftDoneRef.current = true;
+        draftPendingRef.current = null;
+        clearFormDraft(draftKey, localDraftStorage());
         navigate('/ledgers', { state: { success: 'Ledger created successfully.' } });
       }
     } catch (err) {
@@ -171,6 +264,16 @@ export default function   LedgerCreatePage() {
             </div>
           </div>
           <form className="stack" onSubmit={handleSubmit}>
+            {keptNotice && draftKey ? (
+              <KeptDraftNotice
+                title={LEDGER_NOTICE_TITLE}
+                savedAt={keptNotice.savedAt}
+                saveLabel={LEDGER_SAVE_LABEL}
+                droppedItems={0}
+                customerDropped={false}
+                onStartFresh={startFresh}
+              />
+            ) : null}
             <section className="form-section">
               <div className="form-section__header">
                 <div>
@@ -420,7 +523,7 @@ export default function   LedgerCreatePage() {
               <button className="button button--primary" disabled={submitting} title={editingLedgerId ? "Update ledger" : "Create ledger"} aria-label={editingLedgerId ? "Update ledger" : "Create ledger"}>
                 {submitting
                   ? (editingLedgerId ? 'Updating ledger...' : 'Saving ledger...')
-                  : (editingLedgerId ? 'Update ledger' : 'Create ledger')}
+                  : (editingLedgerId ? 'Update ledger' : LEDGER_SAVE_LABEL)}
               </button>
             </div>
           </form>

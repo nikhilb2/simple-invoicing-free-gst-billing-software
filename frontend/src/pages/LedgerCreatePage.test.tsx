@@ -1,7 +1,13 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import LedgerCreatePage from './LedgerCreatePage';
+
+// The page reaches the auth store for the kept-draft key (#870), and that
+// store reads localStorage when its module loads.
+vi.hoisted(() => {
+  vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
+});
 
 /* No DOM here, so the form is read back from server-rendered markup. */
 function render() {
