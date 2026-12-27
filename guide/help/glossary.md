@@ -34,7 +34,7 @@ To correct your own B2B invoice after filing, use **Table 9A, Amended B2B invoic
 | **B2BA** | A correction to a B2B invoice that was already reported. |
 | **B2CL** | An inter-state sale above ₹1 lakh to an unregistered buyer. |
 | **B2CS** | Any other sale to an unregistered buyer. |
-| **BOM (bill of materials)** | The components needed to make one unit of a product. |
+| **BOM (bill of materials)** | The parts needed to make one unit of a product. The app calls this list **Parts**. |
 | **CGST, SGST** | Central and state GST, charged on sales within a state. Each is half the rate. |
 | **COGS** | Cost of goods sold: net units sold × cost per unit. |
 | **Credit note** | A document that reduces what a customer owes, after an invoice was issued. |

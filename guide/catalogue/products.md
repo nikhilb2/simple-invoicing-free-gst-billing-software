@@ -60,9 +60,9 @@ Each row has two buttons on the right. They stay in view when the table scrolls 
 | Menu item | What it does |
 |---|---|
 | **All settings** | Opens the full form. |
-| **Duplicate** | Starts a new product with everything copied except the SKU, opening stock and serials. A bill of materials is not copied. |
+| **Duplicate** | Starts a new product with everything copied except the SKU, opening stock and serials. Its parts list is not copied. |
 | **Serial numbers** | Serial-tracked products only. Lists every serial and where it went. |
-| **Bill of materials** | Made-in-house products only. |
+| **Parts** | Made-in-house products only. Lists what goes into one unit. See [Manufacturing](./manufacturing). |
 | **Publish to marketplace** | Only when a marketplace is connected. See [Marketplace](../marketplace/). |
 | **Delete** | Deletes the product, if nothing depends on it. |
 
@@ -88,7 +88,7 @@ Deleting cannot be undone, and it is blocked if the product is:
 - on any sales or purchase invoice, or on a quotation
 - serial-tracked with serial records
 - linked to a marketplace listing, product or order
-- a component in another product's bill of materials
+- a part of another product you make
 - part of your production history
 
 There is no archive option. If a product you no longer sell has history, leave it in place. Turning off **Maintain inventory for this product** takes it out of your stock counts.
