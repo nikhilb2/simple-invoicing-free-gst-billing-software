@@ -33,7 +33,7 @@ import EmptyState from '../components/EmptyState';
 import LedgerPhoneLinks from '../components/LedgerPhoneLinks';
 import { toIsoDate } from '../utils/dateRanges';
 import { defaultPaymentAccountId } from '../utils/cashBank';
-import { defaultPaymentDateInput, firstProblemField, paymentFieldProblems, type PaymentFieldProblems } from '../utils/paymentDate';
+import { defaultPaymentDateInput, firstProblemField, isAmountOutOfRange, paymentAmountProblem, paymentFieldProblems, type PaymentFieldProblems } from '../utils/paymentDate';
 import { PaymentAmountField, PaymentDateField } from '../components/PaymentFields';
 import { revealFieldError } from './catalogue/productFormRules';
 
@@ -432,14 +432,16 @@ export default function LedgerViewPage() {
           </button>
         </div>
 
-        <p className="muted-text" style={{ margin: 0 }}>
-          Allocated {formatCurrency(allocatedTotal, activeCurrencyCode)}
-          {' · '}
-          {remainingUnallocated >= 0
-            ? `Unallocated ${formatCurrency(remainingUnallocated, activeCurrencyCode)}`
-            : `Over-allocated by ${formatCurrency(Math.abs(remainingUnallocated), activeCurrencyCode)}`}
-          {tdsTotal > 0 ? ` · TDS ${formatCurrency(tdsTotal, activeCurrencyCode)}` : ''}
-        </p>
+        {isAmountOutOfRange(input.amount) ? null : (
+          <p className="muted-text" style={{ margin: 0 }}>
+            Allocated {formatCurrency(allocatedTotal, activeCurrencyCode)}
+            {' · '}
+            {remainingUnallocated >= 0
+              ? `Unallocated ${formatCurrency(remainingUnallocated, activeCurrencyCode)}`
+              : `Over-allocated by ${formatCurrency(Math.abs(remainingUnallocated), activeCurrencyCode)}`}
+            {tdsTotal > 0 ? ` · TDS ${formatCurrency(tdsTotal, activeCurrencyCode)}` : ''}
+          </p>
+        )}
 
         {!input.loading && input.outstanding.length > 0 ? (
           <input
@@ -1269,6 +1271,7 @@ export default function LedgerViewPage() {
                   value={paymentForm.amount ?? 0}
                   error={payProblems.amount}
                   onChange={(amount) => { setPaymentForm((f) => ({ ...f, amount })); setPayProblems((p) => ({ ...p, amount: undefined })); }}
+                  onBlur={() => setPayProblems((p) => ({ ...p, amount: paymentAmountProblem(paymentForm.amount ?? 0) }))}
                 />
                 <div className="field">
                   <label htmlFor="pay-account">Account</label>
@@ -1446,6 +1449,7 @@ export default function LedgerViewPage() {
                   value={editPaymentForm.amount ?? 0}
                   error={editPayProblems.amount}
                   onChange={(amount) => { setEditPaymentForm((f) => ({ ...f, amount })); setEditPayProblems((p) => ({ ...p, amount: undefined })); }}
+                  onBlur={() => setEditPayProblems((p) => ({ ...p, amount: paymentAmountProblem(editPaymentForm.amount ?? 0) }))}
                 />
                 <div className="field">
                   <label htmlFor="edit-pay-account">Account</label>

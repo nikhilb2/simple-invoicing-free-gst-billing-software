@@ -20,11 +20,14 @@ export function PaymentAmountField({
   value,
   error,
   onChange,
+  onBlur,
 }: {
   id: string;
   value: number;
   error?: string;
   onChange: (amount: number) => void;
+  /** The form checks the amount when the person leaves the box. */
+  onBlur?: () => void;
 }) {
   return (
     <div className="field">
@@ -37,6 +40,7 @@ export function PaymentAmountField({
         step="0.01"
         value={value || ''}
         onChange={(e) => onChange(parseFloat(e.target.value) || 0)}
+        onBlur={onBlur}
         {...describedBy(id, error)}
       />
       <FieldError id={id} error={error} />

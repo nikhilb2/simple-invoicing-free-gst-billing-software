@@ -232,6 +232,23 @@ describe('reading API errors', () => {
       );
     });
 
+    it('shows a message once when the 422 body repeats it', () => {
+      const item = { type: 'value_error', loc: ['body', 'transporter_gstin'], msg: 'Value error, Transporter GSTIN must be 15 characters.' };
+      expect(getApiErrorMessage(failure(422, { detail: [item, { ...item }] }), 'x')).toBe('Transporter GSTIN must be 15 characters.');
+    });
+
+    it('says a too-big payment amount in the form\'s words, once, never the raw pydantic text', () => {
+      const item = { type: 'less_than', loc: ['body', 'amount'], msg: 'Input should be less than 99999999.995', input: 1e12, ctx: { lt: 99999999.995 } };
+      const message = getApiErrorMessage(failure(422, { detail: [item, { ...item }] }), 'x');
+      expect(message).toBe('Enter an amount up to ₹9,99,99,999.99');
+      expect(message).not.toContain('Input should be');
+    });
+
+    it('says a payment amount at or below 0 in the form\'s words', () => {
+      const item = { type: 'greater_than', loc: ['body', 'amount'], msg: 'Input should be greater than 0', input: -5 };
+      expect(getApiErrorMessage(failure(422, { detail: [item] }), 'x')).toBe('Enter an amount more than 0');
+    });
+
     it('reads a FastAPI validation list, naming the field', () => {
       expect(getApiErrorMessage(failure(422, fastApiBody), 'x')).toBe(
         'Distance km must be a whole number. Transporter GSTIN must be 15 characters. JSON decode error',

@@ -1,3 +1,4 @@
+import formatCurrency from './formatting';
 import { toLocalDateTimeInput } from './dateRanges';
 import { endOfIndiaTodayInput, indiaToday } from './invoiceRepeat';
 
@@ -15,7 +16,17 @@ export const RECEIPT_DATE_AFTER_TODAY =
 export const PAYMENT_DATE_AFTER_TODAY = 'The payment date can’t be after today.';
 export const ENTRY_DATE_AFTER_TODAY = 'The date can’t be after today.';
 export const DATE_REQUIRED = 'Enter a date.';
-export const AMOUNT_NOT_POSITIVE = 'Amount must be greater than 0';
+export const AMOUNT_NOT_POSITIVE = 'Enter an amount more than 0';
+/**
+ * The most a receipt, payment or Cash & Bank entry can be: ₹9,99,99,999.99. The server takes
+ * amounts below MONEY_STORAGE_CUTOFF (99999999.995) in backend/src/core/document_limits.py;
+ * 99999999.99 is the highest of those to 2 decimals. Keep the two in step.
+ */
+export const PAYMENT_AMOUNT_MAX = 99_999_999.99;
+/** The too-big text, with the limit written by the app's own Indian currency formatter. */
+export function amountTooBigText(): string {
+  return `Enter an amount up to ${formatCurrency(PAYMENT_AMOUNT_MAX, 'INR')}`;
+}
 /** The same text as every other money field (useFormFieldErrors). */
 export const AMOUNT_TOO_PRECISE = 'Use up to 2 decimals.';
 
@@ -49,12 +60,25 @@ export interface PaymentFieldInput {
   now?: Date;
 }
 
+/** True while the amount is empty, 0, minus or above the limit: no allocation line is meaningful then. */
+export function isAmountOutOfRange(amount: number): boolean {
+  return !(amount > 0) || amount > PAYMENT_AMOUNT_MAX;
+}
+
+/** The message under the Amount box, or undefined when the amount may be sent. Used on blur and on Save. */
+export function paymentAmountProblem(amount: number): string | undefined {
+  // What the browser's required, min="0.01" and step="0.01" on Amount used to refuse.
+  if (!(amount > 0)) return AMOUNT_NOT_POSITIVE;
+  if (amount > PAYMENT_AMOUNT_MAX) return amountTooBigText();
+  if (Math.abs(amount * 100 - Math.round(amount * 100)) > 1e-6) return AMOUNT_TOO_PRECISE;
+  return undefined;
+}
+
 /** Problems under Amount and Date, keyed by field. Empty when the form may be sent. */
 export function paymentFieldProblems(input: PaymentFieldInput): PaymentFieldProblems {
   const problems: PaymentFieldProblems = {};
-  // What the browser's required, min="0.01" and step="0.01" on Amount used to refuse.
-  if (!(input.amount > 0)) problems.amount = AMOUNT_NOT_POSITIVE;
-  else if (Math.abs(input.amount * 100 - Math.round(input.amount * 100)) > 1e-6) problems.amount = AMOUNT_TOO_PRECISE;
+  const amountProblem = paymentAmountProblem(input.amount);
+  if (amountProblem) problems.amount = amountProblem;
 
   // A half-typed date reads as empty too; the server answers either with its raw "valid datetime" text.
   if (!input.date) {

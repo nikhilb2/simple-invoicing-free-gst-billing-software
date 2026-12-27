@@ -15,7 +15,7 @@ import FYDateWarning from './FYDateWarning';
 import PaymentModeAccount from './PaymentModeAccount';
 import { useEscapeClose } from '../hooks/useEscapeClose';
 import { useDialogFocus } from '../hooks/useDialogFocus';
-import { defaultPaymentDateInput, firstProblemField, paymentFieldProblems, type PaymentFieldProblems } from '../utils/paymentDate';
+import { defaultPaymentDateInput, firstProblemField, isAmountOutOfRange, paymentAmountProblem, paymentFieldProblems, type PaymentFieldProblems } from '../utils/paymentDate';
 import { PaymentDateField } from './PaymentFields';
 import { endOfIndiaTodayInput } from '../utils/invoiceRepeat';
 import { accountForPaymentMode, defaultPaymentAccountId } from '../utils/cashBank';
@@ -417,14 +417,16 @@ export default function ReceiptModal({
         </button>
       </div>
 
-      <p className="muted-text" style={{ margin: 0 }}>
-        Allocated {formatCurrency(allocatedTotal, currencyCode)}
-        {' · '}
-        {remainingUnallocated >= 0
-          ? `Unallocated ${formatCurrency(remainingUnallocated, currencyCode)}`
-          : `Over-allocated by ${formatCurrency(Math.abs(remainingUnallocated), currencyCode)}`}
-        {tdsTotal > 0 ? ` · TDS ${formatCurrency(tdsTotal, currencyCode)}` : ''}
-      </p>
+      {isAmountOutOfRange(form.amount) ? null : (
+        <p className="muted-text" style={{ margin: 0 }}>
+          Allocated {formatCurrency(allocatedTotal, currencyCode)}
+          {' · '}
+          {remainingUnallocated >= 0
+            ? `Unallocated ${formatCurrency(remainingUnallocated, currencyCode)}`
+            : `Over-allocated by ${formatCurrency(Math.abs(remainingUnallocated), currencyCode)}`}
+          {tdsTotal > 0 ? ` · TDS ${formatCurrency(tdsTotal, currencyCode)}` : ''}
+        </p>
+      )}
 
       {!loadingOutstanding && outstandingInvoices.length > 0 ? (
         <input
@@ -776,6 +778,7 @@ export default function ReceiptModal({
                   setForm((f) => ({ ...f, amount: parseFloat(e.target.value) || 0 }));
                   setFullProblems((p) => ({ ...p, amount: undefined }));
                 }}
+                onBlur={() => setFullProblems((p) => ({ ...p, amount: paymentAmountProblem(form.amount) }))}
                 aria-invalid={fullProblems.amount ? true : undefined}
                 aria-describedby={fullProblems.amount ? 'rcpt-amount-error' : undefined}
               />

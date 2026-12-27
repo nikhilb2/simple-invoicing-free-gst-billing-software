@@ -131,3 +131,11 @@ describe('which account a non-cash payment goes to (issue 1170)', () => {
     expect(pick('bank', [], false).html).toBe('');
   });
 });
+
+describe('ReceiptModal full form: the allocation line', () => {
+  test('hides the allocation line while the amount is empty or not more than 0', () => {
+    const text = textOf(render({ invoiceId: undefined, invoiceNumber: undefined, amountDue: undefined }));
+    expect(text).toContain('Allocate against invoices');
+    expect(text).not.toMatch(/Allocated ₹|Over-allocated/);
+  });
+});

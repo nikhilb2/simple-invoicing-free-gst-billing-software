@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   AMOUNT_NOT_POSITIVE,
+  PAYMENT_AMOUNT_MAX,
+  amountTooBigText,
+  isAmountOutOfRange,
+  paymentAmountProblem,
   DATE_REQUIRED,
   ENTRY_DATE_AFTER_TODAY,
   PAYMENT_DATE_AFTER_TODAY,
@@ -75,6 +79,26 @@ describe('paymentFieldProblems: the amount, what the browser used to check (#180
     expect(paymentFieldProblems({ ...base, amount: 0 }).amount).toBe(AMOUNT_NOT_POSITIVE);
     expect(paymentFieldProblems({ ...base, amount: -5 }).amount).toBe(AMOUNT_NOT_POSITIVE);
     expect(paymentFieldProblems({ ...base, amount: Number.NaN }).amount).toBe(AMOUNT_NOT_POSITIVE);
+  });
+
+  it('refuses an amount above the limit, in the app\'s Indian format', () => {
+    expect(paymentFieldProblems({ ...base, amount: 1000000000000 }).amount).toBe('Enter an amount up to ₹9,99,99,999.99');
+    expect(paymentFieldProblems({ ...base, amount: 100000000 }).amount).toBe(amountTooBigText());
+    expect(paymentFieldProblems({ ...base, amount: 99999999.99 }).amount).toBeUndefined();
+    expect(PAYMENT_AMOUNT_MAX).toBe(99999999.99);
+  });
+
+  it('checks the amount alone for the blur check', () => {
+    expect(paymentAmountProblem(-50)).toBe('Enter an amount more than 0');
+    expect(paymentAmountProblem(0)).toBe('Enter an amount more than 0');
+    expect(paymentAmountProblem(1e12)).toBe('Enter an amount up to ₹9,99,99,999.99');
+    expect(paymentAmountProblem(1.005)).toBe('Use up to 2 decimals.');
+    expect(paymentAmountProblem(250)).toBeUndefined();
+  });
+
+  it('says an amount is out of range for 0, minus, NaN and too big, not for a valid one', () => {
+    expect([0, -50, Number.NaN, 1e12, 100000000].map(isAmountOutOfRange)).toEqual([true, true, true, true, true]);
+    expect([0.01, 250, 99999999.99].map(isAmountOutOfRange)).toEqual([false, false, false]);
   });
 
   it('refuses more than 2 decimals (step) and accepts 2', () => {

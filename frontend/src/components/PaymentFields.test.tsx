@@ -1,5 +1,6 @@
 import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { paymentAmountProblem } from '../utils/paymentDate';
 import { PaymentAmountField, PaymentDateField } from './PaymentFields';
 
 beforeEach(() => {
@@ -36,9 +37,22 @@ describe('PaymentDateField (issue 1809)', () => {
 
 describe('PaymentAmountField (issue 1809)', () => {
   it('marks an amount problem the same way', () => {
-    const html = renderToString(<PaymentAmountField id="pay-amount" value={0} error="Amount must be greater than 0" onChange={() => {}} />);
+    const html = renderToString(<PaymentAmountField id="pay-amount" value={0} error="Enter an amount more than 0" onChange={() => {}} />);
     expect(html).toContain('aria-invalid="true"');
     expect(html).toContain('aria-describedby="pay-amount-error"');
-    expect(html).toContain('Amount must be greater than 0');
+    expect(html).toContain('Enter an amount more than 0');
+  });
+
+  it('shows the too-big message under the box', () => {
+    const html = renderToString(<PaymentAmountField id="pay-amount" value={1000000000000} error={paymentAmountProblem(1000000000000)} onChange={() => {}} />);
+    expect(html).toMatch(/<small id="pay-amount-error" class="field-error" role="alert">Enter an amount up to ₹9,99,99,999\.99<\/small>/);
+    expect(html.indexOf('<input')).toBeLessThan(html.indexOf('field-error'));
+  });
+
+  it('has no message, aria-invalid or aria-describedby once the amount is fixed', () => {
+    const html = renderToString(<PaymentAmountField id="pay-amount" value={99999999.99} error={paymentAmountProblem(99999999.99)} onChange={() => {}} />);
+    expect(html).not.toContain('field-error');
+    expect(html).not.toContain('aria-invalid');
+    expect(html).not.toContain('aria-describedby');
   });
 });

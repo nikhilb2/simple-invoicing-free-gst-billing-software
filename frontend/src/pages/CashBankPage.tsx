@@ -22,7 +22,7 @@ import { paymentChangePermission } from '../utils/authRole';
 import { useFY } from '../context/FYContext';
 import { useEscapeClose } from '../hooks/useEscapeClose';
 import { deepLinkClass, numericParam, useDeepLinkScroll } from '../utils/deepLink';
-import { defaultPaymentDateInput, firstProblemField, paymentFieldProblems, type PaymentFieldProblems } from '../utils/paymentDate';
+import { defaultPaymentDateInput, firstProblemField, paymentAmountProblem, paymentFieldProblems, type PaymentFieldProblems } from '../utils/paymentDate';
 import { PaymentAmountField, PaymentDateField } from '../components/PaymentFields';
 import { revealFieldError } from './catalogue/productFormRules';
 
@@ -641,6 +641,7 @@ export default function CashBankPage() {
                     setEntryForm((current) => ({ ...current, amount }));
                     setEntryProblems((p) => ({ ...p, amount: undefined }));
                   }}
+                  onBlur={() => setEntryProblems((p) => ({ ...p, amount: paymentAmountProblem(entryForm.amount) }))}
                 />
 
                 <PaymentDateField

@@ -172,9 +172,16 @@ test.describe('Payments (Receipt / Payment)', () => {
     // 3. Try to submit with zero amount — our own check refuses it, under the field
     await modal.locator('#pay-amount').fill('0');
     await modal.locator('button:has-text("Save")').click();
-    await expect(modal.locator('#pay-amount-error')).toHaveText('Amount must be greater than 0');
+    await expect(modal.locator('#pay-amount-error')).toHaveText('Enter an amount more than 0');
     await expect(modal.locator('#pay-amount')).toHaveAttribute('aria-invalid', 'true');
     await expect(modal).toBeVisible();
+
+    // A too-big amount is refused under the box too, with no request and no allocation line
+    await modal.locator('#pay-amount').fill('1000000000000');
+    await modal.locator('button:has-text("Save")').click();
+    await expect(modal.locator('#pay-amount-error')).toHaveText('Enter an amount up to ₹9,99,99,999.99');
+    await expect(modal).not.toContainText('Unallocated ₹');
+    await expect(modal).not.toContainText('Over-allocated');
 
     // A date after today is refused under the Date field, with no request (#1809)
     await modal.locator('#pay-amount').fill('100');

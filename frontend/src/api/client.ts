@@ -4,6 +4,7 @@ import { postToNative } from '../lib/nativeBridge';
 import { dropStaleCompanyId, getCompanySwitch, getPageCompanyId, waitForCompanySwitch } from '../lib/pageCompany';
 import { NO_ANSWER_MESSAGE } from '../utils/saveFeedback';
 import { SESSION_EXPIRED_REASON, loginPathWithNext } from '../utils/nextPath';
+import { AMOUNT_NOT_POSITIVE, amountTooBigText } from '../utils/paymentDate';
 
 const baseURL = import.meta.env.VITE_API_BASE_URL || '/api';
 
@@ -288,6 +289,13 @@ const PLAIN_VALIDATION_MESSAGES: Record<string, string> = {
   date_from_datetime_parsing: 'must be a valid date',
 };
 
+const AMOUNT_LIMIT_TYPES = new Set(['less_than', 'less_than_equal', 'greater_than', 'greater_than_equal']);
+
+/** The messages once each, in order: FastAPI can send the same item twice. */
+function joinMessages(messages: string[]): string {
+  return Array.from(new Set(messages)).join(' ');
+}
+
 // Field names that read badly when only capitalised ("Gst", "Hsn sac").
 const FIELD_WORDS: Record<string, string> = {
   gst: 'GSTIN',
@@ -343,6 +351,11 @@ function readValidationList(detail: unknown[]): ApiFieldError[] {
     const path = (item.loc ?? []).filter((part): part is string => typeof part === 'string' && part !== 'body');
     const field = path[path.length - 1] ?? '';
     const text = item.msg.replace(/^Value error, /, '');
+    // Pydantic's limit wording ("Input should be less than 99999999.995") is for developers: a payment amount gets the form's own lines.
+    if (field === 'amount' && typeof item.type === 'string' && AMOUNT_LIMIT_TYPES.has(item.type)) {
+      const tooBig = item.type.startsWith('less_than');
+      return [{ field, message: tooBig ? amountTooBigText() : AMOUNT_NOT_POSITIVE }];
+    }
     const plain = typeof item.type === 'string' ? PLAIN_VALIDATION_MESSAGES[item.type] : undefined;
     // A line error says which line, so the user knows which one to fix.
     const line = lineNumber(item.loc);
@@ -359,7 +372,7 @@ function readDetail(detail: unknown): ApiErrorDetails | null {
   }
   if (Array.isArray(detail)) {
     const fieldErrors = readValidationList(detail);
-    return fieldErrors.length ? { message: fieldErrors.map((e) => e.message).join(' '), fieldErrors } : null;
+    return fieldErrors.length ? { message: joinMessages(fieldErrors.map((e) => e.message)), fieldErrors } : null;
   }
   if (detail && typeof detail === 'object') {
     const { message, errors, code } = detail as { message?: unknown; errors?: unknown; code?: unknown };
@@ -368,7 +381,7 @@ function readDetail(detail: unknown): ApiErrorDetails | null {
       ? errors.filter((e): e is ApiFieldError => typeof e?.field === 'string' && typeof e?.message === 'string')
       : [];
     if (fieldErrors.length) {
-      return { message: fieldErrors.map((e) => e.message).join(' '), fieldErrors };
+      return { message: joinMessages(fieldErrors.map((e) => e.message)), fieldErrors };
     }
     // Coded errors carry {code, message}; show the message, and keep the code for
     // callers that act on it. With responseType: 'blob', getApiErrorCode cannot see it.
