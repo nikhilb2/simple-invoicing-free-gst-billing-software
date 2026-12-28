@@ -633,6 +633,16 @@ def _build_tax_ledger_totals(entries: list[TaxLedgerEntry]) -> TaxLedgerTotals:
     credit_igst = sum(entry.credit_igst for entry in entries)
     credit_total_tax = sum(entry.credit_total_tax for entry in entries)
 
+    # Split the way `_build_tax_liability` splits output from input: a note is
+    # taken off the side of the bill it belongs to.
+    taxable = {"sales": 0.0, "purchase": 0.0}
+    tax = {"sales": 0.0, "purchase": 0.0}
+    for entry in entries:
+        sign = -1.0 if entry.entry_type == "credit_note" else 1.0
+        side = "sales" if entry.source_voucher_type == "sales" else "purchase"
+        taxable[side] += sign * (entry.debit_taxable + entry.credit_taxable)
+        tax[side] += sign * (entry.debit_total_tax + entry.credit_total_tax)
+
     return TaxLedgerTotals(
         debit_taxable=debit_taxable,
         credit_taxable=credit_taxable,
@@ -652,6 +662,11 @@ def _build_tax_ledger_totals(entries: list[TaxLedgerEntry]) -> TaxLedgerTotals:
         debit_gross=debit_taxable + debit_total_tax,
         credit_gross=credit_taxable + credit_total_tax,
         net_gross=(debit_taxable + debit_total_tax) - (credit_taxable + credit_total_tax),
+        # Adding 0.0 turns -0.0 into 0.0, so a side that cancels out is not negative.
+        sales_taxable=round(taxable["sales"], 2) + 0.0,
+        sales_tax=round(tax["sales"], 2) + 0.0,
+        purchase_taxable=round(taxable["purchase"], 2) + 0.0,
+        purchase_tax=round(tax["purchase"], 2) + 0.0,
     )
 
 

@@ -278,6 +278,11 @@ class TaxLedgerTotals(BaseModel):
     debit_gross: float = 0.0
     credit_gross: float = 0.0
     net_gross: float = 0.0
+    # Sales and purchases apart, each net of its own notes.
+    sales_taxable: float = 0.0
+    sales_tax: float = 0.0
+    purchase_taxable: float = 0.0
+    purchase_tax: float = 0.0
 
 
 class TaxLiabilityBucket(BaseModel):
