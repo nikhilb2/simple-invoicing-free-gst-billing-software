@@ -67,6 +67,15 @@ describe('validity dates', () => {
     expect(addDaysToIsoDate('2026-12-20', 30)).toBe('2027-01-19');
   });
 
+  it('leaves validity blank for an impossible document date', () => {
+    expect(defaultValidUntil('2026-02-30')).toBe('');
+  });
+
+  it('does not truncate a validity date beyond year 9999', () => {
+    expect(defaultValidUntil('9999-12-01')).toBe('9999-12-31');
+    expect(defaultValidUntil('9999-12-02')).toBe('');
+  });
+
   it('gives nothing for a blank date rather than an invalid one', () => {
     expect(defaultValidUntil('')).toBe('');
   });

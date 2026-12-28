@@ -11,7 +11,7 @@ import type { InvoiceFormItem } from '../pages/invoices/types';
 import { savedLineGstRate } from '../pages/invoices/billedRate';
 import { toIsoDate } from './dateRanges';
 import type { InvoiceComposerPrefs } from './invoiceComposerPrefs';
-import type { DueDateMode } from './invoiceDueDate';
+import { addDaysToIsoDate, type DueDateMode } from './invoiceDueDate';
 
 /** Everything the composer's voucher select can hold. */
 export type ComposerVoucherType = 'sales' | 'purchase' | 'payment' | 'receipt' | QuotationDocumentType;
@@ -27,20 +27,7 @@ export function isSaleLikeVoucher(voucherType: ComposerVoucherType): boolean {
   return voucherType === 'sales' || isQuotationVoucher(voucherType);
 }
 
-/**
- * `date` plus a number of days, both as YYYY-MM-DD.
- *
- * Works on the calendar date in UTC on purpose: going through a local Date lands on
- * the previous day east of UTC, which is everywhere this app is used.
- */
-export function addDaysToIsoDate(date: string, days: number): string {
-  const parsed = new Date(`${date}T00:00:00Z`);
-  if (Number.isNaN(parsed.getTime())) {
-    return '';
-  }
-  parsed.setUTCDate(parsed.getUTCDate() + days);
-  return parsed.toISOString().slice(0, 10);
-}
+export { addDaysToIsoDate };
 
 export function defaultValidUntil(date: string): string {
   return addDaysToIsoDate(date, DEFAULT_VALIDITY_DAYS);
