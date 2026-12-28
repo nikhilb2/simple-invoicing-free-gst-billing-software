@@ -5000,6 +5000,12 @@ a.invoice-row {
   min-width: 980px;
 }
 
+@media (max-width: 767px) {
+  .tax-ledger-identifier {
+    white-space: nowrap;
+  }
+}
+
 .tax-ledger-thead--sticky th {
   position: sticky;
   top: 0;

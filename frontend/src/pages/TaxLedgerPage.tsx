@@ -326,10 +326,10 @@ function TaxLedgerReport() {
                       className={rowClass}
                       style={{ height: `${virtualRow.size}px` }}
                     >
-                      <td>
+                      <td className="tax-ledger-identifier">
                         {formatDate(entry.date)}
                       </td>
-                      <td>
+                      <td className="tax-ledger-identifier">
                         <strong className="text-xs">{entry.reference_number}</strong>
                       </td>
                       <td className="text-xs">{entry.ledger_name}</td>
