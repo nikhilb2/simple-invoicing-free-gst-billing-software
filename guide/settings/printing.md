@@ -37,6 +37,7 @@ Every document preview has a paper picker next to **Copies**. Use it when one pr
 Set **Copies** in the preview to the number you need. Each copy is printed with its own label:
 
 - With the **Modern** or **Classic** design (A4), the labels are **Original for recipient**, **Duplicate for transporter** and **Triplicate for supplier**.
+- If every line on the invoice has a SAC code (starting with 99), those two designs print **Original for recipient** and **Duplicate for supplier** instead.
 - With **Standard**, and on A5 and thermal paper, they are **Original**, **Duplicate** and **Triplicate**.
 
 ## Invoice design

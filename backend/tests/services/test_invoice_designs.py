@@ -24,8 +24,10 @@ from src.services.invoice_design_sample import build_sample_invoice
 from src.services.pdf_templates import _build_invoice_html, _build_multi_copy_invoice_html
 from src.services.pdf_templates.design_parts import (
     RULE48_COPY_LABELS,
+    RULE48_SERVICES_COPY_LABELS,
     bill_tax,
     build_hsn_summary,
+    is_services_only,
     item_sub_lines_html,
     line_tax,
     rule48_copy_label,
@@ -211,6 +213,40 @@ def test_item_sub_lines_are_description_then_imei_numbers_each_unbreakable():
 def test_rule48_copy_labels():
     assert [rule48_copy_label(n) for n in (1, 2, 3, 4)] == [*RULE48_COPY_LABELS, "4th Copy"]
     assert RULE48_COPY_LABELS == ("Original for recipient", "Duplicate for transporter", "Triplicate for supplier")
+    # Services are invoiced in two copies: no transporter, and no label for a third.
+    assert RULE48_SERVICES_COPY_LABELS == ("Original for recipient", "Duplicate for supplier")
+    assert [rule48_copy_label(n, services_only=True) for n in (1, 2, 3, 4)] == [
+        *RULE48_SERVICES_COPY_LABELS, "3rd Copy", "4th Copy",
+    ]
+
+
+@pytest.mark.parametrize("codes,product_code,expected", [
+    (["998222"], None, True),
+    (["998222", "9983"], None, True),
+    (["0713", "998222"], None, False),  # goods and services on one invoice
+    (["998222", None], None, False),  # no code counts as goods
+    (["998222", " "], None, False),
+    ([None], "998222", True),  # the line prints its product's code
+    (["0713"], "998222", False),
+    ([], None, False),
+])
+def test_services_only_needs_a_sac_on_every_line(codes, product_code, expected):
+    products = {1: Product(id=1, name="p", hsn_sac=product_code)}
+    assert is_services_only([_item(1, hsn=code) for code in codes], products) is expected
+
+
+@pytest.mark.parametrize("design", [MODERN, CLASSIC])
+@pytest.mark.parametrize("codes,labels", [
+    (["998222", "998222"], ["Original for recipient", "Duplicate for supplier", "3rd Copy"]),
+    (["0713", "998222"], list(RULE48_COPY_LABELS)),
+])
+def test_new_designs_label_a_services_only_invoice_for_two_copies(design, codes, labels):
+    invoice = make_invoice(2)
+    for item, code in zip(invoice.items, codes):
+        item.hsn_sac = code
+    pages = _build_multi_copy_invoice_html(invoice, _products(), [], 3, design=design)
+    known = "|".join({*RULE48_COPY_LABELS, *RULE48_SERVICES_COPY_LABELS, "3rd Copy"})
+    assert [re.findall(known, page) for page in pages] == [[label] for label in labels]
 
 
 @pytest.mark.parametrize("design", [MODERN, CLASSIC])

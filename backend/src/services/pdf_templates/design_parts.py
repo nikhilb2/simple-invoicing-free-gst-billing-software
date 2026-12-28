@@ -34,15 +34,18 @@ from .builders import (
 )
 from .invoice_design import TEXT_COLOURS, TEXT_PARTS, PartStyle, TextStyles
 
-# Rule 48(4) CGST Rules: the copies of a tax invoice for goods. The challan
+# Rule 48(1) CGST Rules: the copies of a tax invoice for goods. The challan
 # template uses the same pattern (CHALLAN_COPY_LABELS). A5 and thermal bills keep
 # today's "Original" / "Duplicate" / "Triplicate".
 RULE48_COPY_LABELS = ("Original for recipient", "Duplicate for transporter", "Triplicate for supplier")
+# Rule 48(2): services are invoiced in two copies, with no transporter.
+RULE48_SERVICES_COPY_LABELS = ("Original for recipient", "Duplicate for supplier")
 
 
-def rule48_copy_label(copy_number: int) -> str:
-    if 1 <= copy_number <= len(RULE48_COPY_LABELS):
-        return RULE48_COPY_LABELS[copy_number - 1]
+def rule48_copy_label(copy_number: int, *, services_only: bool = False) -> str:
+    labels = RULE48_SERVICES_COPY_LABELS if services_only else RULE48_COPY_LABELS
+    if 1 <= copy_number <= len(labels):
+        return labels[copy_number - 1]
     n = copy_number
     suffix = "th" if (n % 100) in (11, 12, 13) else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
     return f"{n}{suffix} Copy"
@@ -185,6 +188,11 @@ class HsnSummary:
 def line_hsn(item: InvoiceItem, product: Product | None) -> str:
     """The line's HSN/SAC, falling back to the product's, else ``N/A``."""
     return (item.hsn_sac or (product.hsn_sac if product else None) or "N/A").strip() or "N/A"
+
+
+def is_services_only(items: list[InvoiceItem], products: dict[int, Product]) -> bool:
+    """Whether every line prints a SAC, which starts with 99. A line with no code counts as goods."""
+    return bool(items) and all(line_hsn(i, products.get(i.product_id)).startswith("99") for i in items)
 
 
 def build_hsn_summary(

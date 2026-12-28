@@ -38,6 +38,7 @@ from .design_parts import (
     build_hsn_summary,
     buyer_state_code,
     invoice_date_text,
+    is_services_only,
     item_sub_lines_html,
     line_tax,
     logo_img,
@@ -233,6 +234,7 @@ def build_classic_invoice_html(
     inv_number = invoice.invoice_number or f"#{invoice.id}"
     no_tax = is_bill_of_supply(invoice)
     title = BILL_OF_SUPPLY_TITLE.upper() if no_tax else "TAX INVOICE" if invoice.ledger_gst else "SALES INVOICE"
+    copy_label = rule48_copy_label(copy_number, services_only=is_services_only(items, product_map))
     company_name = _e(invoice.company_name) or "Company not set"
     m = lambda v: money(v, currency, symbol=False)  # noqa: E731
 
@@ -476,7 +478,7 @@ def build_classic_invoice_html(
 <div class="invoice-sheet invoice-sheet--classic {logo_class}">
 {invoice_cancellation_html(invoice)}
 <div class="box">
-  <div class="title">{centre_logo}{title}{composition_declaration_html("decl") if no_tax else ""}<span class="copy">{_e(rule48_copy_label(copy_number))}</span></div>
+  <div class="title">{centre_logo}{title}{composition_declaration_html("decl") if no_tax else ""}<span class="copy">{_e(copy_label)}</span></div>
   {head}
   {lines_table}
   {words}
