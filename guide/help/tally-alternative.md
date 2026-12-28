@@ -1,6 +1,6 @@
 ---
 title: "Move from Tally to Simple Invoicing"
-description: "How to move a small business from TallyPrime to Simple Invoicing: set up your company, import stock as a CSV, add ledgers with opening balances, and check totals before you switch."
+description: "Move a small business from TallyPrime to Simple Invoicing: set up your company, import stock by CSV, add ledgers with opening balances, check totals."
 ---
 
 # Move from Tally to Simple Invoicing

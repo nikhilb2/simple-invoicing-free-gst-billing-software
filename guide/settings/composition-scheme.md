@@ -1,6 +1,6 @@
 ---
-title: "GST composition scheme: Bills of Supply, CMP-08 and GSTR-4"
-description: "Set up Simple Invoicing for a composition dealer: Bills of Supply with no GST, the mandatory declaration, no input tax credit, CMP-08 every quarter and GSTR-4 once a year."
+title: "GST composition scheme: CMP-08 and GSTR-4"
+description: "Set up a composition dealer: Bills of Supply with no GST, the declaration, no input tax credit, CMP-08 every quarter and GSTR-4 once a year."
 ---
 
 # Composition scheme

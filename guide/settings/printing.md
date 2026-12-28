@@ -1,16 +1,20 @@
 ---
-title: "Printing on A5 and thermal printers"
-description: "Choose A4, A5, 80 mm roll or 58 mm roll paper for your GST invoices and other PDFs, and set up your printer so the bill prints at the right size."
+title: "Invoice size: A4, A5 or thermal roll"
+description: "GST law sets no invoice size. Print bills on A4, A5 or an 80 mm or 58 mm thermal roll, print the copies Rule 48 asks for, and get printer settings right."
 ---
 
-# Printing on A5 and thermal printers
+# Invoice size: A4, A5 and thermal printing
 
-Your PDFs can print on four paper sizes:
+**What size should a GST invoice be?** Any size you like. [Rule 46 of the CGST Rules](https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter6/rule46_v1.00.html) lists what a tax invoice must show, such as your GSTIN, the invoice number and date, the HSN code, the taxable value and the tax, but it sets no paper size. So pick the size that suits how you bill.
 
-- **A4**
-- **A5**
-- **80 mm roll**
-- **58 mm roll**
+Simple Invoicing prints your bills on four paper sizes:
+
+| Size | Paper | Good for |
+|---|---|---|
+| **A4** | 210 × 297 mm | Most bills, and bills with many items |
+| **A5** | 148 × 210 mm, half of A4 | A full bill on less paper |
+| **80 mm roll** | Thermal roll, 80 mm wide | The billing printer at a shop counter |
+| **58 mm roll** | Thermal roll, 58 mm wide | A small handheld or Bluetooth printer |
 
 ## Choose a default
 
@@ -25,6 +29,15 @@ The default is used for:
 ## Choose paper for one print
 
 Every document preview has a paper picker next to **Copies**. Use it when one print needs a different size. It changes only that print. Your default stays as it was.
+
+## How many copies to print
+
+[Rule 48 of the CGST Rules](https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter6/rule48_v1.00.html) asks for a tax invoice for goods in three copies: the original for the recipient, the duplicate for the transporter and the triplicate for the supplier. For services it asks for two: the original for the recipient and the duplicate for the supplier.
+
+Set **Copies** in the preview to the number you need. Each copy is printed with its own label:
+
+- With the **Modern** or **Classic** design (A4), the labels are **Original for recipient**, **Duplicate for transporter** and **Triplicate for supplier**.
+- With **Standard**, and on A5 and thermal paper, they are **Original**, **Duplicate** and **Triplicate**.
 
 ## Invoice design
 
@@ -115,3 +128,7 @@ For a thermal printer, also do this in the printer driver:
 - Set margins to none.
 
 If the bill prints too small, too large or cut off, check the scale and the roll width first.
+
+## Try it
+
+- [Create a free account](https://app.gstbill.in/register?utm_source=guide&utm_medium=seo&utm_campaign=printing)

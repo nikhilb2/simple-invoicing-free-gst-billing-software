@@ -1,6 +1,6 @@
 ---
-title: "CMP-08 and GSTR-4: composition returns worked out from your bills"
-description: "Work out your quarterly CMP-08 statement and the GSTR-4 annual summary from your Bills of Supply, export PDF, CSV or JSON, and track which quarters are paid and filed."
+title: "CMP-08 and GSTR-4 from your bills"
+description: "Work out your quarterly CMP-08 and yearly GSTR-4 from your Bills of Supply, export PDF, CSV or JSON, and track which quarters are paid and filed."
 ---
 
 # CMP-08 and GSTR-4

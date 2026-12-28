@@ -1,5 +1,5 @@
 ---
-title: "GSTR-3B worksheet: check your figures before 20th"
+title: "GSTR-3B worksheet: check before the 20th"
 description: "Prepare GSTR-3B from your own bills: see your tax estimate, spot what won't match the GST portal, and keep a CSV or PDF copy. Free."
 ---
 

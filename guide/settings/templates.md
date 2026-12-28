@@ -1,6 +1,6 @@
 ---
-title: "Document templates: your own invoice design in HTML and CSS"
-description: "Design your own invoice, bill of supply, quotation, credit note and delivery challan PDFs in HTML and CSS, preview the real PDF, and share designs as a file."
+title: "Custom invoice templates in HTML and CSS"
+description: "Design your own invoice, quotation, credit note and delivery challan PDFs in HTML and CSS, preview the real PDF, and share designs as a file."
 ---
 
 # Document templates

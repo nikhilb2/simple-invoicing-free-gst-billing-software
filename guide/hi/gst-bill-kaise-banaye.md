@@ -1,5 +1,5 @@
 ---
-title: "GST bill kaise banaye, free aur step by step"
+title: "GST bill kaise banaye: free, step by step"
 description: "GST bill kaise banaye: company setup, customer, items, HSN, CGST SGST IGST, aur bill ko PDF ya thermal roll par print karna. Simple Invoicing mein free."
 ---
 
