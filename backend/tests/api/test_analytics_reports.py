@@ -136,6 +136,35 @@ class TestMonthlySales:
         assert data["totals"]["total_sales"] == sum(r["total_sales"] for r in data["rows"])
         assert data["totals"]["average_invoice_value"] == 118.00
 
+    def test_average_invoice_value_ignores_credit_notes(self, client):
+        """#1958: returns lower total sales, not what the average bill was."""
+        product = _create_product(client, "MON-AVG", "Widget", 100)
+        ledger = _create_ledger(client, "Acme")
+        line = {"product_id": product, "unit_price": 100, "gst_rate": 18}
+        big = _create_invoice(client, ledger, [{**line, "quantity": 10}], invoice_date=datetime(2026, 3, 10))
+        _create_invoice(client, ledger, [{**line, "quantity": 1}], invoice_date=datetime(2026, 4, 10))
+        _create_invoice(client, ledger, [{**line, "quantity": 3}], invoice_date=datetime(2026, 4, 11))
+        # March's bill is returned in April (more than April sold) and May (no bills).
+        item_id = big["items"][0]["id"]
+        _create_note(client, big, {item_id: 8}, credit_note_date=date(2026, 4, 20))
+        _create_note(client, big, {item_id: 2}, credit_note_date=date(2026, 5, 5))
+
+        params = {"from_date": "2026-04-01", "to_date": "2026-05-31"}
+        data = client.get("/api/analytics/sales-by-month", params=params).json()
+
+        assert [row["total_sales"] for row in data["rows"]] == [-472.00, -236.00]
+        assert [row["average_invoice_value"] for row in data["rows"]] == [236.00, 0.0]
+        assert data["totals"]["total_sales"] == -708.00
+        assert data["totals"]["average_invoice_value"] == 236.00
+
+        export = client.get("/api/analytics/sales-by-month/csv", params=params)
+        assert export.status_code == 200, export.text
+        rows = list(csv.reader(StringIO(export.text.lstrip("\ufeff"))))
+        header = next(row for row in rows if "Average Invoice Value" in row)
+        column = header.index("Average Invoice Value")
+        body = rows[rows.index(header) + 1:]
+        assert [row[column] for row in body if len(row) > column] == ["236.00", "0.00", "236.00"]
+
     def test_discount_given_is_derived(self, client):
         product = _create_product(client, "MON-4", "Widget", 100)
         ledger = _create_ledger(client, "Acme")

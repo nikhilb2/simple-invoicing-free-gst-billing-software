@@ -402,7 +402,7 @@ def test_dashboard_net_sales_this_month_and_top_products_match_analytics_after_c
     metrics = client.get("/api/dashboard/metrics").json()
     assert metrics["sales"]["total_sales"] == 9440
     assert metrics["sales"]["this_month_sales"] == 9440
-    assert metrics["sales"]["average_invoice_value"] == 9440
+    assert metrics["sales"]["average_invoice_value"] == 11800
     assert metrics["charts"]["monthly"][-1]["sales"] == 9440
     assert [(row["product_id"], row["quantity"], row["revenue"]) for row in metrics["charts"]["top_products"]] == [
         (product, 8, 9440),

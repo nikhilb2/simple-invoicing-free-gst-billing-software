@@ -21,6 +21,8 @@ The tab and filters are kept in the page address, so you can bookmark a view or 
 
 A chart and a table of each month in the range: **Invoices**, **Total Sales** (with GST), **Taxable Value**, **GST Collected**, **Discount Given** and **Avg Invoice Value**. Use **Export CSV** to download the table.
 
+**Avg Invoice Value** is the total of the month's invoices ÷ the number of those invoices (credit notes don't change it).
+
 The column names stay the same when **Type** is set to Purchase, so "Total Sales" then means total purchases.
 
 ## Product-wise Sales

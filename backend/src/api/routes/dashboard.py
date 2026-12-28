@@ -163,7 +163,8 @@ def get_dashboard_metrics(
         total_sales=float(total_sales),
         total_purchases=float(total_purchases),
         this_month_sales=float(this_month_sales),
-        average_invoice_value=float(total_sales / sales_count) if sales_count else 0.0,
+        # Over the bills alone: a credit note lowers sales, not what a bill was.
+        average_invoice_value=float(Decimal(str(sales_row[2] or 0)) / sales_count) if sales_count else 0.0,
     )
 
     # --- Receivables (shares the canonical dues definition) --------------

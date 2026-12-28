@@ -157,7 +157,7 @@ def _monthly_report(
             taxable_value=float(bucket.taxable_value),
             gst_collected=float(bucket.gst_collected),
             discount_given=float(bucket.discount_given),
-            average_invoice_value=float(average_of(bucket.total_sales, bucket.invoice_count)),
+            average_invoice_value=float(average_of(bucket.gross_sales, bucket.invoice_count)),
         )
         for year, month, bucket in data.rows
     ]
@@ -168,7 +168,7 @@ def _monthly_report(
         taxable_value=float(data.totals.taxable_value),
         gst_collected=float(data.totals.gst_collected),
         discount_given=float(data.totals.discount_given),
-        average_invoice_value=float(average_of(data.totals.total_sales, data.totals.invoice_count)),
+        average_invoice_value=float(average_of(data.totals.gross_sales, data.totals.invoice_count)),
     )
 
     return MonthlySalesReport(

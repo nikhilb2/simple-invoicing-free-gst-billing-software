@@ -25,7 +25,7 @@ A new company sees a **Get started** checklist here: add a customer, add a produ
 | **Catalog** | How many products you have. | Products & Stock |
 | **Stock value** | Quantity × purchase price, across stock-tracked products. | Products & Stock |
 | **Low stock** | Products at or below their reorder level, and how many are out of stock. | Low stock list |
-| **Avg invoice** | Total sales ÷ number of sales invoices. | |
+| **Avg invoice** | Total of sales invoices ÷ number of sales invoices (credit notes don't change it). | |
 
 Large amounts are shortened, such as ₹66.2L. Hover over a figure for the full amount.
 
