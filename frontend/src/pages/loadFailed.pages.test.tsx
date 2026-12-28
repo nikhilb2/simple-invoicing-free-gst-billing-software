@@ -87,7 +87,7 @@ const pages: PageCase[] = [
     Page: DashboardPage,
     what: LOAD_FAILED_WHAT.dashboard,
     title: 'Operations dashboard',
-    gone: ['active sales invoice', 'awaiting payment', 'received this month', 'Backend synced', 'No invoices yet', 'Create Invoice', 'No inventory rows yet'],
+    gone: ['0 sales invoices', 'awaiting payment', 'received this month', 'Backend synced', 'No invoices yet', 'Create Invoice', 'No inventory rows yet'],
     filters: [],
   },
   {

@@ -1,6 +1,6 @@
 import type { FinancialYear } from '../api/financialYears';
 
-function fyName(label: string): string {
+export function fyName(label: string): string {
   return label.trim().toUpperCase().startsWith('FY') ? label : `FY ${label}`;
 }
 

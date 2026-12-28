@@ -18,7 +18,7 @@ A new company sees a **Get started** checklist here: add a customer, add a produ
 
 | Card | What it shows | Click to open |
 |---|---|---|
-| **Net sales** | Total of all active sales invoices, including GST. Credit notes are not subtracted. | |
+| **Net sales** | Total of all active sales invoices, including GST, less credit notes. | |
 | **Outstanding** | What customers still owe on sales invoices. | Invoice Dues |
 | **Overdue** | The part of that past its due date. Turns red when above zero. | Invoice Dues |
 | **This month** | Sales invoiced since the 1st, and receipts this month. | |

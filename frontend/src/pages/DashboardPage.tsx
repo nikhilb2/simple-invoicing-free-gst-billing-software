@@ -11,7 +11,9 @@ import FYYearEndNotice from '../components/FYYearEndNotice';
 import GetStartedChecklist from '../components/GetStartedChecklist';
 import InvoicePreview from '../components/InvoicePreview';
 import { MonthlyTrendChart, PaymentStatusDonut, TopProductsBars } from '../components/DashboardCharts';
+import { useFY } from '../context/FYContext';
 import type { DashboardMetrics, InventoryRow, Invoice, PaginatedInventoryOut } from '../types/api';
+import { allDatesCopy, netSalesCopy } from '../utils/dashboardCopy';
 import formatCurrency, { formatCompactCurrency, plural } from '../utils/formatting';
 import { formatInvoiceDateLabel } from '../utils/invoiceDueDate.ts';
 import { lowStockCard, needsStockAttention } from '../utils/stockAttention';
@@ -35,6 +37,7 @@ const PAYMENT_STATUS_LABEL: Record<Invoice['payment_status'], string> = {
 };
 
 export default function DashboardPage() {
+  const { activeFY } = useFY();
   const [metrics, setMetrics] = useState<DashboardMetrics | null>(null);
   const [lowStock, setLowStock] = useState<InventoryRow[]>([]);
   const [recentInvoices, setRecentInvoices] = useState<Invoice[]>([]);
@@ -116,7 +119,7 @@ export default function DashboardPage() {
       eyebrow: 'Net sales',
       ...(metrics ? money(metrics.sales.total_sales) : { value: null }),
       width: '120px',
-      copy: `${metrics?.sales.sales_invoice_count ?? 0} active sales ${(metrics?.sales.sales_invoice_count ?? 0) === 1 ? 'invoice' : 'invoices'}.`,
+      copy: netSalesCopy(metrics?.sales.sales_invoice_count ?? 0),
     },
     {
       eyebrow: 'Outstanding',
@@ -180,7 +183,7 @@ export default function DashboardPage() {
       <div>
         <p className="eyebrow">Overview</p>
         <h1 className="page-title">Operations dashboard</h1>
-        <p className="section-copy">A live snapshot of revenue, receivables, and stock position.</p>
+        <p className="section-copy">{allDatesCopy(activeFY?.label)} <Link to="/analytics">Analytics</Link>.</p>
       </div>
       {failed ? null : <div className="status-chip">Backend synced</div>}
     </section>
