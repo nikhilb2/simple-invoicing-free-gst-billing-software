@@ -1125,6 +1125,11 @@ export type TaxLedgerTotals = {
   debit_gross: number;
   credit_gross: number;
   net_gross: number;
+  /** Sales and purchases apart, each net of its own notes. */
+  sales_taxable: number;
+  sales_tax: number;
+  purchase_taxable: number;
+  purchase_tax: number;
 };
 
 export type TaxLiabilityBucket = {

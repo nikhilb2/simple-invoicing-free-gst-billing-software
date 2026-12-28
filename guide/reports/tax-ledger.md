@@ -28,7 +28,7 @@ A credit note dated after the [GST deadline for its sale](../sales/credit-notes#
 
 ## Period totals and GST payable
 
-**Period totals** adds up taxable value and GST, and shows the balance for each of CGST, SGST and IGST.
+**Period totals** shows **Sales** and **Purchases** apart: the taxable value of each, its GST, and the total with GST. Credit and debit notes are already taken off the side they belong to. If you filter to sales only or purchases only, it shows taxable value, GST and gross value for that side, and the balance for each of CGST, SGST and IGST.
 
 ![The GST payable and set-off panel](/screens/tax-payable.webp)
 

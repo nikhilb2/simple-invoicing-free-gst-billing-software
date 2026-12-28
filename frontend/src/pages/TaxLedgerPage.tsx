@@ -23,6 +23,7 @@ import useDebouncedValue from '../hooks/useDebouncedValue';
 import type {
   CompanyProfile,
   TaxLedger,
+  TaxLedgerTotals,
   TaxLiability,
   TaxLiabilityBucket,
   PdfPaper,
@@ -514,78 +515,12 @@ function TaxLedgerFilters({
       </ScopeBar>
 
       {failed ? null : (
-      <article className="panel stack">
-        <div className="panel__header">
-          <div>
-            <p className="eyebrow">Summary</p>
-            <h2 className="nav-panel__title">Period totals</h2>
-          </div>
-          <span className="status-chip">
-            {voucherType === 'all' ? 'Sales \u0026 purchase' : voucherType === 'sales' ? 'Sales only' : 'Purchase only'}
-          </span>
-        </div>
-
-        {/* Taxable value + GST = gross value. Laying the three out as the
-            equation they are saves the reader adding two cards together to
-            find the figure that has to tie back to the books. */}
-        <div className="tax-total-flow">
-          <TaxTotalTile
-            label="Taxable value"
-            value={totals?.net_taxable ?? 0}
-            debit={totals?.debit_taxable ?? 0}
-            credit={totals?.credit_taxable ?? 0}
-            currency={activeCurrencyCode}
-          />
-          <span className="tax-total-flow__op" aria-hidden="true">+</span>
-          <TaxTotalTile
-            label="GST"
-            value={totals?.net_total_tax ?? 0}
-            debit={totals?.debit_total_tax ?? 0}
-            credit={totals?.credit_total_tax ?? 0}
-            currency={activeCurrencyCode}
-          />
-          <span className="tax-total-flow__op" aria-hidden="true">=</span>
-          <TaxTotalTile
-            label="Gross value"
-            hint="Taxable + GST"
-            value={totals?.net_gross ?? 0}
-            debit={totals?.debit_gross ?? 0}
-            credit={totals?.credit_gross ?? 0}
-            currency={activeCurrencyCode}
-            headline
-          />
-        </div>
-
-        <div className="tax-bucket-group">
-          <p className="eyebrow">GST bucket balances</p>
-          <div className="tax-bucket-grid">
-            <TaxTotalTile
-              label="CGST"
-              value={totals?.net_cgst ?? 0}
-              debit={totals?.debit_cgst ?? 0}
-              credit={totals?.credit_cgst ?? 0}
-              currency={activeCurrencyCode}
-              compact
-            />
-            <TaxTotalTile
-              label="SGST"
-              value={totals?.net_sgst ?? 0}
-              debit={totals?.debit_sgst ?? 0}
-              credit={totals?.credit_sgst ?? 0}
-              currency={activeCurrencyCode}
-              compact
-            />
-            <TaxTotalTile
-              label="IGST"
-              value={totals?.net_igst ?? 0}
-              debit={totals?.debit_igst ?? 0}
-              credit={totals?.credit_igst ?? 0}
-              currency={activeCurrencyCode}
-              compact
-            />
-          </div>
-        </div>
-      </article>
+      <PeriodTotalsPanel
+        totals={totals}
+        voucherType={voucherType}
+        currency={activeCurrencyCode}
+        gstPayableShown={taxLedger?.itc_eligible !== false}
+      />
       )}
 
       {failed ? null : taxLedger?.itc_eligible === false ? (
@@ -599,6 +534,137 @@ function TaxLedgerFilters({
       />
       )}
     </>
+  );
+}
+
+/* Sales minus purchases is not a figure a shop can use, so with both in view
+   each side gets its own tile. One side alone keeps the equation. */
+export function PeriodTotalsPanel({
+  totals,
+  voucherType,
+  currency,
+  gstPayableShown,
+}: {
+  totals: TaxLedgerTotals | null | undefined;
+  voucherType: 'all' | 'sales' | 'purchase';
+  currency: string;
+  /** False for a composition company, which has no GST payable panel to point to. */
+  gstPayableShown: boolean;
+}) {
+  const salesTaxable = totals?.sales_taxable ?? 0;
+  const salesTax = totals?.sales_tax ?? 0;
+  const purchaseTaxable = totals?.purchase_taxable ?? 0;
+  const purchaseTax = totals?.purchase_tax ?? 0;
+
+  return (
+    <article className="panel stack">
+      <div className="panel__header">
+        <div>
+          <p className="eyebrow">Summary</p>
+          <h2 className="nav-panel__title">Period totals</h2>
+        </div>
+        <span className="status-chip">
+          {voucherType === 'all' ? 'Sales \u0026 purchase' : voucherType === 'sales' ? 'Sales only' : 'Purchase only'}
+        </span>
+      </div>
+
+      {voucherType === 'all' ? (
+        <>
+          <div className="tax-total-flow tax-total-flow--sides">
+            <TaxTotalTile
+              label="Sales"
+              hint="after notes"
+              value={salesTaxable}
+              debitLabel="GST"
+              debit={salesTax}
+              creditLabel="With GST"
+              credit={salesTaxable + salesTax}
+              currency={currency}
+            />
+            <TaxTotalTile
+              label="Purchases"
+              hint="after notes"
+              value={purchaseTaxable}
+              debitLabel="GST"
+              debit={purchaseTax}
+              creditLabel="With GST"
+              credit={purchaseTaxable + purchaseTax}
+              currency={currency}
+            />
+          </div>
+
+          <div className="tax-bucket-group">
+            <p className="section-copy">
+              Taxable value is before GST. Credit and debit notes are taken off the bills they belong to.
+              {gstPayableShown ? <> What you owe for each tax is under <strong>GST payable</strong>.</> : null}
+            </p>
+          </div>
+        </>
+      ) : (
+        <>
+          {/* Taxable value + GST = gross value. Laying the three out as the
+              equation they are saves the reader adding two cards together to
+              find the figure that has to tie back to the books. */}
+          <div className="tax-total-flow">
+            <TaxTotalTile
+              label="Taxable value"
+              value={totals?.net_taxable ?? 0}
+              debit={totals?.debit_taxable ?? 0}
+              credit={totals?.credit_taxable ?? 0}
+              currency={currency}
+            />
+            <span className="tax-total-flow__op" aria-hidden="true">+</span>
+            <TaxTotalTile
+              label="GST"
+              value={totals?.net_total_tax ?? 0}
+              debit={totals?.debit_total_tax ?? 0}
+              credit={totals?.credit_total_tax ?? 0}
+              currency={currency}
+            />
+            <span className="tax-total-flow__op" aria-hidden="true">=</span>
+            <TaxTotalTile
+              label="Gross value"
+              hint="Taxable + GST"
+              value={totals?.net_gross ?? 0}
+              debit={totals?.debit_gross ?? 0}
+              credit={totals?.credit_gross ?? 0}
+              currency={currency}
+              headline
+            />
+          </div>
+
+          <div className="tax-bucket-group">
+            <p className="eyebrow">GST bucket balances</p>
+            <div className="tax-bucket-grid">
+              <TaxTotalTile
+                label="CGST"
+                value={totals?.net_cgst ?? 0}
+                debit={totals?.debit_cgst ?? 0}
+                credit={totals?.credit_cgst ?? 0}
+                currency={currency}
+                compact
+              />
+              <TaxTotalTile
+                label="SGST"
+                value={totals?.net_sgst ?? 0}
+                debit={totals?.debit_sgst ?? 0}
+                credit={totals?.credit_sgst ?? 0}
+                currency={currency}
+                compact
+              />
+              <TaxTotalTile
+                label="IGST"
+                value={totals?.net_igst ?? 0}
+                debit={totals?.debit_igst ?? 0}
+                credit={totals?.credit_igst ?? 0}
+                currency={currency}
+                compact
+              />
+            </div>
+          </div>
+        </>
+      )}
+    </article>
   );
 }
 

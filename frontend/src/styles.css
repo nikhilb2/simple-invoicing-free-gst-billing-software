@@ -4764,6 +4764,11 @@ a.invoice-row {
   gap: 14px;
 }
 
+/* Sales and purchases side by side: two separate figures, so no operators. */
+.tax-total-flow--sides {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 .tax-total-flow__op {
   align-self: center;
   font-size: 1.25rem;
