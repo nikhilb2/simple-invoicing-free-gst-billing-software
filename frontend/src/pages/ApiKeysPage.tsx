@@ -5,6 +5,7 @@ import api, { getApiErrorMessage } from '../api/client';
 import type { ApiKey, ApiKeyCreate, ApiKeyCreateResponse } from '../types/api';
 import StatusToasts from '../components/StatusToasts';
 import ConfirmDialog from '../components/ConfirmDialog';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import { useEscapeClose } from '../hooks/useEscapeClose';
 import ModalCloseButton from '../components/ModalCloseButton';
 import { formatDate } from '../utils/formatting';
@@ -43,10 +44,10 @@ function CreateModal({ onClose, onCreated }: CreateModalProps) {
   const [expiresAt, setExpiresAt] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const nameRef = useRef<HTMLInputElement>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
 
+  useDialogFocus(panelRef);
   useEscapeClose(onClose);
-  useEffect(() => { nameRef.current?.focus(); }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -75,7 +76,7 @@ function CreateModal({ onClose, onCreated }: CreateModalProps) {
       aria-labelledby="create-api-key-title"
       onClick={onClose}
     >
-      <div className="modal-panel" style={{ maxWidth: '440px' }} onClick={(e) => e.stopPropagation()}>
+      <div ref={panelRef} tabIndex={-1} className="modal-panel" style={{ maxWidth: '440px', outline: 'none' }} onClick={(e) => e.stopPropagation()}>
         <div className="panel__header">
           <div>
             <p className="eyebrow">New API key</p>
@@ -90,7 +91,6 @@ function CreateModal({ onClose, onCreated }: CreateModalProps) {
             <input
               className="input"
               id="key-name"
-              ref={nameRef}
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
@@ -143,6 +143,8 @@ type RevealModalProps = {
 
 function RevealModal({ rawKey, name, onClose }: RevealModalProps) {
   const [copied, setCopied] = useState(false);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  useDialogFocus(panelRef);
   useEscapeClose(onClose);
 
   async function copyKey() {
@@ -160,7 +162,7 @@ function RevealModal({ rawKey, name, onClose }: RevealModalProps) {
       aria-labelledby="reveal-key-title"
       onClick={(e) => e.stopPropagation()}
     >
-      <div className="modal-panel" style={{ maxWidth: '520px' }}>
+      <div ref={panelRef} tabIndex={-1} className="modal-panel" style={{ maxWidth: '520px', outline: 'none' }}>
         <div className="panel__header">
           <div>
             <p className="eyebrow">API key created</p>

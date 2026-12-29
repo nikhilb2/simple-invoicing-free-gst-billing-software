@@ -5,6 +5,7 @@ import type { SmtpConfig, SmtpConfigCreate, SmtpConfigUpdate } from '../types/ap
 import StatusToasts from '../components/StatusToasts';
 import PasswordInput from '../components/PasswordInput';
 import ConfirmDialog from '../components/ConfirmDialog';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import { useEscapeClose } from '../hooks/useEscapeClose';
 import ModalCloseButton from '../components/ModalCloseButton';
 
@@ -21,6 +22,8 @@ function TestEmailModal({ config, onClose }: TestEmailModalProps) {
   const [to, setTo] = useState('');
   const [sending, setSending] = useState(false);
   const [result, setResult] = useState<{ kind: 'success' | 'error'; message: string } | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  useDialogFocus(panelRef);
   useEscapeClose(onClose);
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -45,7 +48,7 @@ function TestEmailModal({ config, onClose }: TestEmailModalProps) {
       aria-labelledby="test-email-title"
       onClick={onClose}
     >
-      <div className="modal-panel" style={{ maxWidth: '420px' }} onClick={(e) => e.stopPropagation()}>
+      <div ref={panelRef} tabIndex={-1} className="modal-panel" style={{ maxWidth: '420px', outline: 'none' }} onClick={(e) => e.stopPropagation()}>
         <div className="panel__header">
           <div>
             <p className="eyebrow">Test connection</p>
@@ -67,7 +70,6 @@ function TestEmailModal({ config, onClose }: TestEmailModalProps) {
               onChange={(e) => setTo(e.target.value)}
               placeholder="you@example.com"
               required
-              autoFocus
             />
           </div>
           {result && (
@@ -130,12 +132,9 @@ function SmtpFormModal({ editing, onClose, onSaved, onError }: SmtpFormModalProp
       : EMPTY_FORM
   );
   const [submitting, setSubmitting] = useState(false);
-  const firstFieldRef = useRef<HTMLInputElement>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  useDialogFocus(panelRef);
   useEscapeClose(onClose);
-
-  useEffect(() => {
-    firstFieldRef.current?.focus();
-  }, []);
 
   function set(field: keyof SmtpConfigCreate, value: string | number | boolean) {
     setForm((prev) => ({ ...prev, [field]: value }));
@@ -183,8 +182,10 @@ function SmtpFormModal({ editing, onClose, onSaved, onError }: SmtpFormModalProp
       onClick={onClose}
     >
       <div
+        ref={panelRef}
+        tabIndex={-1}
         className="modal-panel"
-        style={{ maxWidth: '560px', width: '100%' }}
+        style={{ maxWidth: '560px', width: '100%', outline: 'none' }}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="panel__header">
@@ -200,7 +201,6 @@ function SmtpFormModal({ editing, onClose, onSaved, onError }: SmtpFormModalProp
             <div className="field">
               <label htmlFor="smtp-name">Name</label>
               <input
-                ref={firstFieldRef}
                 id="smtp-name"
                 className="input"
                 value={form.name}

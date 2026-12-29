@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import api, { getApiErrorMessage } from '../api/client';
 import StatusToasts from '../components/StatusToasts';
 import { formatDateTime } from '../utils/formatting';
@@ -323,6 +324,8 @@ export default function BackupsPage() {
   }, [confirmText, preflight]);
 
   const showRestoreDialog = restoring || restoreDone;
+  const restorePanelRef = useRef<HTMLDivElement | null>(null);
+  useDialogFocus(restorePanelRef, { active: showRestoreDialog });
 
   return (
     <div className="page-grid">
@@ -354,7 +357,7 @@ export default function BackupsPage() {
           aria-labelledby="restore-dialog-title"
           aria-live="assertive"
         >
-          <div className="modal-panel restore-progress-panel" onClick={(e) => e.stopPropagation()}>
+          <div ref={restorePanelRef} tabIndex={-1} className="modal-panel restore-progress-panel" onClick={(e) => e.stopPropagation()} style={{ outline: 'none' }}>
             {restoring ? (
               <>
                 <div className="restore-progress-spinner" aria-hidden="true" />

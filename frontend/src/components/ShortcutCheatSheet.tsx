@@ -1,6 +1,7 @@
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { useShortcuts } from '../context/ShortcutsContext';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import { useEscapeClose } from '../hooks/useEscapeClose';
 import { formatCombo } from '../utils/keyboard';
 import { ACTION_KEYS, ACTION_LABELS } from '../utils/shortcutDefaults';
@@ -17,15 +18,8 @@ type ShortcutCheatSheetProps = {
 export default function ShortcutCheatSheet({ onClose }: ShortcutCheatSheetProps) {
   const { shortcutFor } = useShortcuts();
   const panelRef = useRef<HTMLDivElement>(null);
+  useDialogFocus(panelRef);
   useEscapeClose(onClose);
-
-  // Opened from the keyboard, so put focus inside the dialog and hand it back
-  // to whatever had it once the sheet goes away.
-  useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null;
-    panelRef.current?.focus();
-    return () => previous?.focus?.();
-  }, []);
 
   return (
     <div
@@ -39,6 +33,7 @@ export default function ShortcutCheatSheet({ onClose }: ShortcutCheatSheetProps)
         ref={panelRef}
         className="modal-panel shortcut-cheat-sheet"
         tabIndex={-1}
+        style={{ outline: 'none' }}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="panel__header">
