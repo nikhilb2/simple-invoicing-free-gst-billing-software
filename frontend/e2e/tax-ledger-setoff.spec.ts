@@ -1,4 +1,4 @@
-import { test, expect, expectSuccess, uniqueSku, uniqueGstin, selectComboboxOption, clickNavLink, createProduct, adjustInventory, chooseVoucherType } from './fixtures';
+import { test, expect, expectSuccess, ensureFY, uniqueSku, uniqueGstin, selectComboboxOption, clickNavLink, createProduct, adjustInventory, chooseVoucherType } from './fixtures';
 
 /**
  * GST set-off on the Tax Ledger page (s.49A/49B, r.88A).
@@ -17,10 +17,12 @@ import { test, expect, expectSuccess, uniqueSku, uniqueGstin, selectComboboxOpti
  * no GSTIN has no interstate supply, so there the test is skipped.
  */
 test.describe('Tax ledger set-off', () => {
-  // A day of its own, years before any seeded data, so the period holds nothing
-  // but this test's vouchers and a rerun against the same database does not
-  // add to an earlier run's totals.
-  const DAY = new Date(Date.UTC(2000, 0, 1) + (Date.now() % 7000) * 86_400_000).toISOString().slice(0, 10);
+  // A day of its own, before any seeded data, so the period holds nothing but
+  // this test's vouchers and a rerun against the same database does not add to
+  // an earlier run's totals. It falls in April 2020 to March 2025: since #1975 a
+  // financial year can only be added next to the existing ones, so ensureFY
+  // fills the years down to DAY's, and a short window keeps that to 5 at most.
+  const DAY = new Date(Date.UTC(2020, 3, 1) + (Date.now() % 1826) * 86_400_000).toISOString().slice(0, 10);
 
   test('IGST credit pays what CGST and SGST credit cannot, leaving no cash due', async ({ authedPage: page }) => {
     // The active company's state decides which ledger is intrastate.
@@ -35,29 +37,11 @@ test.describe('Tax ledger set-off', () => {
     const homeState = companyGst.slice(0, 2);
 
     // Since #1150 a document dated in no financial year is refused, so make sure
-    // DAY's year exists (409 = it already does). Creating a year doesn't make it
-    // active; the invoice form only warns that DAY is outside the active year.
-    const fyStatus = await page.evaluate(async (day) => {
-      const headers: Record<string, string> = {
-        Authorization: `Bearer ${localStorage.getItem('token')}`,
-        'Content-Type': 'application/json',
-      };
-      const companyId = localStorage.getItem('active_company_id');
-      if (companyId) headers['X-Company-Id'] = companyId;
-      const [y, m] = day.split('-').map(Number);
-      const start = m >= 4 ? y : y - 1;
-      const res = await fetch('/api/financial-years/', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          label: `${start}-${String((start + 1) % 100).padStart(2, '0')}`,
-          start_date: `${start}-04-01`,
-          end_date: `${start + 1}-03-31`,
-        }),
-      });
-      return res.status;
-    }, DAY);
-    expect([201, 409]).toContain(fyStatus);
+    // DAY's year exists. Creating a year doesn't make it active; the invoice
+    // form only warns that DAY is outside the active year.
+    const [dayYear, dayMonth] = DAY.split('-').map(Number);
+    const fyStart = dayMonth >= 4 ? dayYear : dayYear - 1;
+    await ensureFY(page, fyStart, `${fyStart}-${String((fyStart + 1) % 100).padStart(2, '0')}`);
     const otherState = homeState === '27' ? '29' : '27';
 
     const sku = uniqueSku();

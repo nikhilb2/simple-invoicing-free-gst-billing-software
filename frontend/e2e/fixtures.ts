@@ -349,29 +349,56 @@ export async function financialYearLabels(page: Page): Promise<string[]> {
  * right next to the existing ones (#1689), and the years these tests set up
  * are far in the future on purpose. Returns true when it created the year.
  * Callers that show the FY switcher must reload after a create.
+ *
+ * Since #1975 the API also only takes a year that starts the day after the
+ * company's last year or ends the day before its first, so the April-March
+ * years in between are created first, labelled like "2029-30".
  */
 export async function ensureFY(page: Page, startYear: number, label: string): Promise<boolean> {
-  if ((await financialYearLabels(page)).includes(label)) return false;
-  await page.evaluate(
-    async ({ startYear: year, label: yearLabel }) => {
+  return page.evaluate(
+    async ({ startYear: target, label: targetLabel }) => {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       const token = localStorage.getItem('token');
-      const response = await fetch('/api/financial-years/', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({
-          label: yearLabel,
-          start_date: `${year}-04-01`,
-          end_date: `${year + 1}-03-31`,
-        }),
-      });
-      if (!response.ok) throw new Error(`/financial-years/ -> ${response.status}`);
+      if (token) headers.Authorization = `Bearer ${token}`;
+      const companyId = localStorage.getItem('active_company_id');
+      if (companyId) headers['X-Company-Id'] = companyId;
+
+      const listResponse = await fetch('/api/financial-years/', { headers });
+      if (!listResponse.ok) throw new Error(`/financial-years/ -> ${listResponse.status}`);
+      const years = (await listResponse.json()) as Array<{ label: string; start_date: string; end_date: string }>;
+      if (years.some((year) => year.label === targetLabel)) return false;
+
+      const create = async (year: number, yearLabel: string) => {
+        const response = await fetch('/api/financial-years/', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ label: yearLabel, start_date: `${year}-04-01`, end_date: `${year + 1}-03-31` }),
+        });
+        if (!response.ok) {
+          throw new Error(`/financial-years/ ${yearLabel} -> ${response.status} ${await response.text()}`);
+        }
+      };
+      const fyLabel = (year: number) => `${year}-${String((year + 1) % 100).padStart(2, '0')}`;
+
+      if (years.length > 0) {
+        const ends = years.map((year) => year.end_date).sort();
+        const lastEnd = ends[ends.length - 1];
+        const firstStart = years.map((year) => year.start_date).sort()[0];
+        // A last year ending 31 March Y is followed by the year starting April Y.
+        const nextStart = Number(lastEnd.slice(0, 4));
+        // A first year starting 1 April Y follows the year starting April Y-1.
+        const previousStart = Number(firstStart.slice(0, 4)) - 1;
+        if (`${target}-04-01` > lastEnd) {
+          for (let year = nextStart; year < target; year += 1) await create(year, fyLabel(year));
+        } else if (`${target + 1}-03-31` < firstStart) {
+          for (let year = previousStart; year > target; year -= 1) await create(year, fyLabel(year));
+        }
+      }
+      await create(target, targetLabel);
+      return true;
     },
     { startYear, label },
   );
-  return true;
 }
 
 /**
