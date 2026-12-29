@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, ExternalLink, Printer, Share2 } from 'lucide-react';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import { useEscapeClose } from '../hooks/useEscapeClose';
 import { useOverlayClose } from '../hooks/useOverlayClose';
 import api, { getApiErrorMessage } from '../api/client';
@@ -37,6 +38,8 @@ export default function PaymentReceiptPreview({
   const [pdfError, setPdfError] = useState('');
   const [previewFailed, setPreviewFailed] = useState(false);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  useDialogFocus(panelRef);
 
   // The share modal stacked on top closes itself on Escape; without this guard
   // the same keypress tears down the preview behind it as well.
@@ -122,7 +125,7 @@ export default function PaymentReceiptPreview({
 
   return (
     <div className="modal-overlay" {...overlayClose} role="dialog" aria-modal="true" aria-labelledby="receipt-preview-title">
-      <div className="modal-panel modal-panel--invoice-preview">
+      <div ref={panelRef} tabIndex={-1} className="modal-panel modal-panel--invoice-preview" style={{ outline: 'none' }}>
         <PreviewToolbar
           menuExtra={<PaperSizePicker value={paper} onChange={setPaper} viewOf="receipt" />}
           eyebrow="Receipt preview"

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Download, ExternalLink, Printer } from 'lucide-react';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import { useEscapeClose } from '../hooks/useEscapeClose';
 import { useOverlayClose } from '../hooks/useOverlayClose';
 import { fetchDeliveryChallanPdf } from '../features/deliveryChallans/api';
@@ -38,6 +39,8 @@ export default function DeliveryChallanPreview({ challan, menuActions = [], meta
   const [pdfError, setPdfError] = useState('');
   const [previewFailed, setPreviewFailed] = useState(false);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  useDialogFocus(panelRef);
   const viewerRef = useRef<HTMLDivElement | null>(null);
   const retryingRef = useRef(false);
   // Set when "Try again" is pressed: if the PDF then loads, focus moves to Download (the
@@ -140,7 +143,7 @@ export default function DeliveryChallanPreview({ challan, menuActions = [], meta
 
   return (
     <div className="modal-overlay" {...overlayClose} role="dialog" aria-modal="true" aria-labelledby="challan-preview-title">
-      <div className="modal-panel modal-panel--invoice-preview">
+      <div ref={panelRef} tabIndex={-1} className="modal-panel modal-panel--invoice-preview" style={{ outline: 'none' }}>
         <PreviewToolbar
           eyebrow="Delivery challan preview"
           titleId="challan-preview-title"

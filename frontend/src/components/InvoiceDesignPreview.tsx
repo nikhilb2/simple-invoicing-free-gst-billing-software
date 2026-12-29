@@ -1,9 +1,10 @@
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 import { Download, Printer } from 'lucide-react';
 import api from '../api/client';
 import type { InvoiceDesignChoice } from '../types/api';
 import { INVOICE_DESIGN_PREVIEW_PATH, invoiceDesignPreviewParams } from '../utils/invoiceDesign';
 import { PDF_BUSY_LABEL, PDF_BUSY_TITLE, PDF_REQUEST_TIMEOUT_MS } from '../utils/pdfDownload';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import { useEscapeClose } from '../hooks/useEscapeClose';
 import { useOverlayClose } from '../hooks/useOverlayClose';
 import { usePdfDownload } from '../hooks/usePdfDownload';
@@ -22,6 +23,8 @@ type InvoiceDesignPreviewProps = {
 export default function InvoiceDesignPreview({ choice, onClose, onSuccess, onError }: InvoiceDesignPreviewProps) {
   const params = invoiceDesignPreviewParams(choice);
 
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  useDialogFocus(panelRef);
   useEscapeClose(useCallback(() => onClose(), [onClose]));
 
   const preview = usePdfPreview({
@@ -49,7 +52,7 @@ export default function InvoiceDesignPreview({ choice, onClose, onSuccess, onErr
 
   return (
     <div className="modal-overlay" {...overlayClose} role="dialog" aria-modal="true" aria-labelledby="invoice-design-preview-title">
-      <div className="modal-panel modal-panel--invoice-preview">
+      <div ref={panelRef} tabIndex={-1} className="modal-panel modal-panel--invoice-preview" style={{ outline: 'none' }}>
         <PreviewToolbar
           eyebrow="Invoice design"
           titleId="invoice-design-preview-title"

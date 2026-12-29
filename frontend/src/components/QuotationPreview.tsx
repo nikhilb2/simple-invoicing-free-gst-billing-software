@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Download, ExternalLink, Printer, Share2 } from 'lucide-react';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import { useEscapeClose } from '../hooks/useEscapeClose';
 import { useOverlayClose } from '../hooks/useOverlayClose';
 import { fetchQuotationPdf } from '../api/quotationPdf';
@@ -38,6 +39,8 @@ export default function QuotationPreview({ quotation, menuActions = [], meta, on
   const [pdfError, setPdfError] = useState('');
   const [previewFailed, setPreviewFailed] = useState(false);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  useDialogFocus(panelRef);
   const viewerRef = useRef<HTMLDivElement | null>(null);
   const retryingRef = useRef(false);
   // Set when "Try again" is pressed: if the PDF then loads, focus moves to Download (the
@@ -143,7 +146,7 @@ export default function QuotationPreview({ quotation, menuActions = [], meta, on
 
   return (
     <div className="modal-overlay" {...overlayClose} role="dialog" aria-modal="true" aria-labelledby="quotation-preview-title">
-      <div className="modal-panel modal-panel--invoice-preview">
+      <div ref={panelRef} tabIndex={-1} className="modal-panel modal-panel--invoice-preview" style={{ outline: 'none' }}>
         <PreviewToolbar
           menuExtra={<PaperSizePicker value={paper} onChange={(nextPaper) => { focusDownloadRef.current = false; setPaper(nextPaper); }} viewOf="quotation" />}
           eyebrow={`${label} preview`}

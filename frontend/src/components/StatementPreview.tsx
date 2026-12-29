@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Download, ExternalLink, FileSpreadsheet, Mail, Printer, Share2 } from 'lucide-react';
 import api, { getApiErrorMessage, getBlobErrorMessage } from '../api/client';
 import { parseContentDispositionFilename } from '../utils/contentDisposition';
@@ -11,6 +11,7 @@ import PreviewToolbar from './PreviewToolbar';
 import PdfPreview, { usePdfPreview } from './PdfPreview';
 import PaperSizePicker from './PaperSizePicker';
 import { usePaperChoice } from '../hooks/usePaperChoice';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import { useEscapeClose } from '../hooks/useEscapeClose';
 import { useOverlayClose } from '../hooks/useOverlayClose';
 
@@ -34,6 +35,8 @@ export default function StatementPreview({ ledger, statement, company, currencyC
 
   // The email and share modals stacked on top close themselves on Escape;
   // without this guard the same keypress tears down the preview behind them.
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  useDialogFocus(panelRef);
   useEscapeClose(useCallback(() => {
     // Escape closes the open menu first, then the preview -- otherwise opening
     // the menu and hitting Escape would dismiss the whole dialog underneath it.
@@ -101,7 +104,7 @@ export default function StatementPreview({ ledger, statement, company, currencyC
 
   return (
     <div className="modal-overlay" {...overlayClose} role="dialog" aria-modal="true" aria-labelledby="statement-preview-title">
-      <div className="modal-panel modal-panel--invoice-preview">
+      <div ref={panelRef} tabIndex={-1} className="modal-panel modal-panel--invoice-preview" style={{ outline: 'none' }}>
         <PreviewToolbar
           menuExtra={<PaperSizePicker value={paper} onChange={setPaper} reportOnly />}
           eyebrow="Statement preview"
