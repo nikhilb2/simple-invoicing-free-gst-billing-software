@@ -6,6 +6,7 @@ invoices they convert to. Skipped when DATABASE_URL is not Postgres.
 """
 
 import sys
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -14,6 +15,7 @@ from sqlalchemy import text
 
 from app_main import app
 from src.core.config import settings
+from src.models.financial_year import FinancialYear
 # Fixtures, imported by name so pytest finds them here too.
 from test_quotation_convert_postgres import _create_quote, _seed_company, app_db, deployment, signed_in  # noqa: F401
 
@@ -96,7 +98,7 @@ def test_infinity_and_nan_are_still_refused(tenant):
             assert response.status_code == 422, response.text[:300]
 
 
-def test_the_largest_values_that_fit_are_stored(tenant):
+def test_the_largest_values_that_fit_are_stored(tenant, app_db):  # noqa: F811
     client = tenant["client"]
     price = iso._ok(client.post("/api/quotations/", json=_body(tenant, {"unit_price": 99_999_999.99}, product="untaxed")))
     assert price["total_amount"] == 99_999_999.99
@@ -117,7 +119,13 @@ def test_the_largest_values_that_fit_are_stored(tenant):
     assert too_much.status_code == 400, too_much.text
     assert too_much.json()["detail"] == "The discount (₹9,99,99,999.99) is more than the subtotal (₹100.00)."
 
-    # A date needs a financial year that covers it (#1132).
+    # A date needs a financial year that covers it (#1132), and the API only adds a year
+    # next to an existing one (#1972), so the year before 2099-00 goes in directly.
+    with app_db.OwnerSession() as owner:
+        owner.add(FinancialYear(
+            company_id=tenant["company"], label="2098-99", start_date=date(2098, 4, 1), end_date=date(2099, 3, 31),
+        ))
+        owner.commit()
     iso._ok(client.post("/api/financial-years/", json={
         "label": "2099-00", "start_date": "2099-04-01", "end_date": "2100-03-31",
     }), 201)

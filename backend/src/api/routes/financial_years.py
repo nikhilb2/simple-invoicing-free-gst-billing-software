@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -80,6 +81,32 @@ def _seed_series_for_fy(db: Session, new_fy_id: int, company_id: int | None = No
         ))
 
 
+def _require_adjacent_year(db: Session, payload: FinancialYearCreate, company_id: int) -> None:
+    """Refuse a year that would leave a gap next to the company's other years.
+
+    A year cannot be renamed or deleted, so like the New Financial Year box the API
+    only takes the year right after the last one or right before the first one.
+    A company's first year can start anywhere.
+    """
+    first_start, last_end = (
+        db.query(func.min(FinancialYear.start_date), func.max(FinancialYear.end_date))
+        .filter(FinancialYear.company_id == company_id)
+        .one()
+    )
+    if first_start is None:
+        return
+    follows_last = (payload.start_date - last_end).days == 1
+    precedes_first = (first_start - payload.end_date).days == 1
+    if not (follows_last or precedes_first):
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"Financial year '{payload.label}' would leave a gap. It must start the day after "
+                f"{last_end}, or end the day before {first_start}."
+            ),
+        )
+
+
 @router.get("", response_model=list[FinancialYearOut], include_in_schema=False)
 @router.get("/", response_model=list[FinancialYearOut])
 def list_financial_years(
@@ -122,6 +149,7 @@ def create_financial_year(
                 f"({overlapping.start_date} to {overlapping.end_date})."
             ),
         )
+    _require_adjacent_year(db, payload, active_company.id)
 
     fy = FinancialYear(
         company_id=active_company.id,

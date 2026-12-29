@@ -2,6 +2,8 @@
 
 from datetime import date
 
+from src.db.session import get_db
+from src.models.financial_year import FinancialYear
 from src.services.gst_tax_service import india_today
 
 GST_MH = "27AADCB2230M1ZT"
@@ -14,13 +16,24 @@ def ok(response, status: int = 200):
 
 
 def seed_financial_year(client) -> dict:
-    """A year wide enough for the back-dated documents these tests write, with its series."""
+    """A year wide enough for the back-dated documents these tests write, with its series.
+
+    The API only takes a 12-month year (#1972), so it is widened in the database afterwards.
+    """
     today = date.today()
     fy = ok(client.post("/api/financial-years/", json={
         "label": "TEST-FY",
-        "start_date": date(today.year - 1, 1, 1).isoformat(),
-        "end_date": date(today.year + 1, 12, 31).isoformat(),
+        "start_date": date(today.year, 1, 1).isoformat(),
+        "end_date": date(today.year, 12, 31).isoformat(),
     }), 201)
+    sessions = client.app.dependency_overrides[get_db]()
+    db = next(sessions)
+    db.query(FinancialYear).filter(FinancialYear.id == fy["id"]).update({
+        FinancialYear.start_date: date(today.year - 1, 1, 1),
+        FinancialYear.end_date: date(today.year + 1, 12, 31),
+    })
+    db.commit()
+    sessions.close()
     return ok(client.put(f"/api/financial-years/{fy['id']}/activate"))
 
 

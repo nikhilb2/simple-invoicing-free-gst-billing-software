@@ -16,6 +16,7 @@ from types import SimpleNamespace
 import pytest
 from quotation_helpers import GST_MH, create_ledger, create_product, ok, quotation_payload
 
+from src.models.financial_year import FinancialYear
 from src.models.invoice_series import InvoiceSeries
 from src.services.gst_tax_service import india_today
 
@@ -193,12 +194,22 @@ def test_a_date_before_the_first_year_still_offers_a_date_in_the_working_year(tw
     assert response.json()["detail"].endswith(f"Or pick a date in FY {_label(s.current)}.")
 
 
-def test_a_date_in_a_gap_between_years_keeps_the_old_text(client):
-    """Only the year after the last one is "not started yet"; a missing year in between is not."""
+def test_a_date_in_a_gap_between_years_keeps_the_old_text(client, db_session):
+    """Only the year after the last one is "not started yet"; a missing year in between is not.
+
+    The API no longer leaves a gap (#1972), but older data can have one.
+    """
     _company(client)
     current = _fy_start(india_today())
-    _add_year(client, date(current.year - 2, 4, 1))
-    ok(client.put(f"/api/financial-years/{_add_year(client, current)['id']}/activate"))
+    year = ok(client.put(f"/api/financial-years/{_add_year(client, current)['id']}/activate"))
+    older = date(current.year - 2, 4, 1)
+    db_session.add(FinancialYear(
+        company_id=db_session.get(FinancialYear, year["id"]).company_id,
+        label=_label(older),
+        start_date=older,
+        end_date=date(older.year + 1, 3, 31),
+    ))
+    db_session.commit()
     s = SimpleNamespace(client=client, ledger=create_ledger(client)["id"], product=create_product(client)["id"])
     gap_day = date(current.year - 1, 6, 1)
 

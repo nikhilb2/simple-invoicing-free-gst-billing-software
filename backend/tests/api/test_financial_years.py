@@ -1,8 +1,8 @@
 """Tests for /api/financial-years/ routes (issue #484).
 
 Covers create (201), duplicate label (409), list, activate/deactivate,
-unknown-id 404, company isolation, role behavior, and unauthenticated
-access, using the shared TestClient + db_session fixtures from
+unknown-id 404, company isolation, role behavior, unauthenticated access,
+and the year length, label and no-gap rules (#1972), using the shared TestClient + db_session fixtures from
 tests/conftest.py.
 
 Roles (issue #493): creating and activating a financial year is admin-only,
@@ -407,3 +407,111 @@ def test_overlapping_year_in_another_company_is_allowed(client, db_session):
         headers={"X-Company-Id": "2"},
     )
     assert second.status_code == 201, second.text
+
+
+# ---------------------------------------------------------------------------
+# #1972: only a 12-month year with a plain label, next to the existing years
+# ---------------------------------------------------------------------------
+
+def _post_year(client, label, start, end):
+    return client.post(
+        "/api/financial-years/",
+        json={"label": label, "start_date": start, "end_date": end},
+    )
+
+
+@pytest.mark.parametrize("start,end", [
+    pytest.param("2027-04-01", "2027-04-02", id="two_days"),
+    pytest.param("2030-04-01", "2035-03-31", id="five_years"),
+    pytest.param("2026-04-01", "2027-03-29", id="363_days"),
+    pytest.param("2026-04-01", "2027-04-02", id="367_days"),
+])
+def test_year_that_is_not_about_12_months_returns_422(client, db_session, start, end):
+    _seed_company(db_session, 1, "Company A")
+
+    response = _post_year(client, "2026-27", start, end)
+
+    assert response.status_code == 422, response.text
+    assert "about 12 months" in response.text
+    assert db_session.query(FinancialYear).count() == 0
+
+
+@pytest.mark.parametrize("start,end", [
+    pytest.param("2026-04-01", "2027-03-30", id="364_days"),
+    pytest.param("2026-04-01", "2027-03-31", id="365_days"),
+    pytest.param("2027-04-01", "2028-03-31", id="366_days_with_29_february"),
+    pytest.param("2026-01-01", "2026-12-31", id="january_to_december"),
+])
+def test_year_of_about_12_months_is_accepted(client, db_session, start, end):
+    _seed_company(db_session, 1, "Company A")
+
+    response = _post_year(client, "My year", start, end)
+
+    assert response.status_code == 201, response.text
+
+
+@pytest.mark.parametrize("label", [
+    "<script>x</script>",
+    "2026-27<br>",
+    "2026-27 & more",
+    "2026\n27",
+    "-2026",
+    "2" * 31,
+])
+def test_label_that_is_not_plain_text_returns_422(client, db_session, label):
+    _seed_company(db_session, 1, "Company A")
+
+    response = client.post("/api/financial-years/", json=_create_payload(label=label))
+
+    assert response.status_code == 422, response.text
+    assert db_session.query(FinancialYear).count() == 0
+
+
+@pytest.mark.parametrize("label", ["2026-27", "FY 2026-27", "2026/27", "2026"])
+def test_plain_text_label_is_accepted(client, db_session, label):
+    _seed_company(db_session, 1, "Company A")
+
+    response = client.post("/api/financial-years/", json=_create_payload(label=label))
+
+    assert response.status_code == 201, response.text
+    assert response.json()["label"] == label
+
+
+@pytest.mark.parametrize("label,start,end", [
+    pytest.param("2028-29", "2028-04-01", "2029-03-31", id="skips_a_year_after"),
+    pytest.param("2024-25", "2024-04-01", "2025-03-31", id="skips_a_year_before"),
+    pytest.param("2027-28", "2027-04-02", "2028-03-31", id="one_day_late"),
+])
+def test_year_that_leaves_a_gap_returns_422(client, db_session, label, start, end):
+    _seed_company(db_session, 1, "Company A")
+    _seed_fy(db_session, 1, 1, "2026-27", date(2026, 4, 1), date(2027, 3, 31))
+
+    response = _post_year(client, label, start, end)
+
+    assert response.status_code == 422, response.text
+    assert "gap" in response.json()["detail"]
+    assert db_session.query(FinancialYear).count() == 1
+
+
+@pytest.mark.parametrize("label,start,end", [
+    pytest.param("2027-28", "2027-04-01", "2028-03-31", id="right_after_the_last"),
+    pytest.param("2024-25", "2024-04-01", "2025-03-31", id="right_before_the_first"),
+])
+def test_year_next_to_the_existing_ones_is_accepted(client, db_session, label, start, end):
+    _seed_company(db_session, 1, "Company A")
+    _seed_fy(db_session, 1, 1, "2025-26", date(2025, 4, 1), date(2026, 3, 31))
+    _seed_fy(db_session, 2, 1, "2026-27", date(2026, 4, 1), date(2027, 3, 31))
+
+    response = _post_year(client, label, start, end)
+
+    assert response.status_code == 201, response.text
+
+
+def test_another_companys_years_do_not_count_as_a_gap(client, db_session):
+    _seed_company(db_session, 1, "Company A")
+    _seed_company(db_session, 2, "Company B")
+    _seed_fy(db_session, 1, 2, "2020-21", date(2020, 4, 1), date(2021, 3, 31))
+
+    response = client.post("/api/financial-years/", json=_create_payload())
+
+    assert response.status_code == 201, response.text
