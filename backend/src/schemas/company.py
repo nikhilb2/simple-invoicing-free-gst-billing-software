@@ -1,10 +1,13 @@
+import re
 from datetime import date
 
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
 from src.core.validation import normalize_gstin, normalize_pan, normalize_tan, pan_from_gstin
+from src.schemas.sales_person import SalesPersonEmail
 from src.services import gst_tax_service
 from src.services.pdf_paper import Paper
 from src.services.pdf_templates.invoice_design import (
@@ -125,7 +128,46 @@ class CompanyProfileBase(BaseModel):
     enable_sales_persons: bool | None = None
 
 
+COMPANY_NAME_MAX_LENGTH = 200
+_PHONE = re.compile(r"\+?[0-9 ()\-]+")
+
+
 class CompanyProfileUpdate(CompanyProfileBase):
+    # Checked here and not on CompanyProfileBase, so a value saved earlier can
+    # still be read. These print on bills and share pages (#1970).
+    email: SalesPersonEmail = None
+
+    @field_validator("name")
+    @classmethod
+    def validate_name_length(cls, value: str) -> str:
+        if len(value.strip()) > COMPANY_NAME_MAX_LENGTH:
+            raise ValueError(f"Company name must be at most {COMPANY_NAME_MAX_LENGTH} characters")
+        return value
+
+    @field_validator("phone_number")
+    @classmethod
+    def validate_phone_number(cls, value: str) -> str:
+        value = value.strip()
+        # 7 to 15 digits: companies outside India have shorter numbers.
+        if value and not (_PHONE.fullmatch(value) and 7 <= sum(ch.isdigit() for ch in value) <= 15):
+            raise ValueError("Enter a phone number like +91 98765 43210.")
+        return value
+
+    @field_validator("website")
+    @classmethod
+    def validate_website(cls, value: str | None) -> str | None:
+        value = (value or "").strip()
+        if not value:
+            return None
+        try:
+            parts = urlsplit(value)
+            valid = parts.scheme in ("http", "https") and bool(parts.hostname) and not re.search(r"\s", value)
+        except ValueError:
+            valid = False
+        if not valid:
+            raise ValueError("Enter a website like https://example.com.")
+        return value
+
     @field_validator("gst")
     @classmethod
     def validate_gst(cls, value: str) -> str:
