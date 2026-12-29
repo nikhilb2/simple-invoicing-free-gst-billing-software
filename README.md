@@ -53,6 +53,8 @@ These show a made-up demo business.
   </tr>
 </table>
 
+<p align="center"><a href="https://app.gstbill.in/register?utm_source=github&utm_medium=readme&utm_campaign=readme-screenshots"><img src="https://img.shields.io/badge/Make_your_first_GST_bill-free-2ea44f?style=for-the-badge" alt="Make your first GST bill, free"></a></p>
+
 ## Why free?
 
 - **The code is open source (MIT).** Every line is in this repository. You can read it, change it and run it yourself.
@@ -134,13 +136,16 @@ Simple Invoicing has a built-in [MCP](https://modelcontextprotocol.io/) server, 
 - "What was my profit last quarter?"
 - "Show me the GSTR-1 summary for October."
 - "How much stock do I have left of this product?"
+- "Create an invoice for Apex Retail for 5 keyboards."
+
+**Make your first invoice with your assistant:** [watch the 1.5-minute video](https://guide.gstbill.in/integrations/ai-assistants#video-connect-chatgpt) (Hinglish, with subtitles). It connects ChatGPT, asks about unpaid invoices and stock, then creates an invoice. No account yet? [Sign up free](https://app.gstbill.in/register?utm_source=github&utm_medium=readme&utm_campaign=readme-mcp) first.
 
 **To connect:**
 
 1. Add a custom connector in your AI assistant, using one of these URLs:
    - Hosted: `https://app.gstbill.in/mcp`
    - Your own copy: `https://<your-host>/mcp`
-2. Sign in to Simple Invoicing and approve the access you want to give.
+2. Sign in to Simple Invoicing and approve the access you want to give. To create invoices, the assistant needs **write** access; check what it plans to create before you confirm.
 3. To review or revoke that access later, go to **Settings → Connected Apps**.
 
 **If you run your own copy:**
