@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import CompanySelector from './CompanySelector';
 import NewFinancialYearDialog from './NewFinancialYearDialog';
 import { useAuth } from '../context/AuthContext';
@@ -31,6 +31,14 @@ export default function SidebarFYSwitcher({ onCompanyDialogOpen, onCompanyDialog
 
   const closeNewFY = useCallback(() => setNewFYModalOpen(false), []);
   const fyDropdownRef = useRef<HTMLDivElement>(null);
+  const fyListRef = useRef<HTMLDivElement>(null);
+
+  /* Match CompanySelector: cap height against the viewport and scroll the
+     sidebar just enough to keep the open list and "+ New FY" in view. */
+  useLayoutEffect(() => {
+    if (!fyDropdownOpen) return;
+    fyListRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [fyDropdownOpen]);
 
   useEffect(() => {
     if (!fyDropdownOpen) return;
@@ -74,6 +82,7 @@ export default function SidebarFYSwitcher({ onCompanyDialogOpen, onCompanyDialog
             </button>
             {fyDropdownOpen && (
               <div
+                ref={fyListRef}
                 role="listbox"
                 style={{
                   position: 'absolute',
@@ -85,7 +94,8 @@ export default function SidebarFYSwitcher({ onCompanyDialogOpen, onCompanyDialog
                   borderRadius: '0.5rem',
                   boxShadow: '0 4px 24px rgb(var(--rgb-shadow) / 0.45)',
                   zIndex: 100,
-                  overflow: 'hidden',
+                  overflowY: 'auto',
+                  maxHeight: 'min(320px, calc(100vh - 32px))',
                   color: 'var(--text)',
                 }}
               >
