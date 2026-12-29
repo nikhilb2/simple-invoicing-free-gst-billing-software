@@ -1,8 +1,9 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api, { getApiErrorMessage } from '../api/client';
 import StatusToasts from './StatusToasts';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import { useEscapeClose } from '../hooks/useEscapeClose';
 import ListingFormModal, {
   type ListingFormValues,
@@ -131,6 +132,9 @@ export function usePublishToMarketplace({
     : `Publish ${productName} to the marketplace`;
 
   const resolvedProduct = product ?? productQuery.data;
+  // The box shown while the product loads; the form that replaces it has its own.
+  const loadingPanelRef = useRef<HTMLDivElement | null>(null);
+  useDialogFocus(loadingPanelRef, { active: open && !resolvedProduct });
 
   const dialogs = connected ? (
     <>
@@ -155,7 +159,7 @@ export function usePublishToMarketplace({
             aria-label={`Publish ${productName}`}
             onClick={() => setOpen(false)}
           >
-            <div className="modal-panel" onClick={(event) => event.stopPropagation()}>
+            <div ref={loadingPanelRef} tabIndex={-1} className="modal-panel" onClick={(event) => event.stopPropagation()} style={{ outline: 'none' }}>
               <p className="empty-state">
                 {productQuery.isError
                   ? `Could not load ${productName}. Publish it from My listings instead.`

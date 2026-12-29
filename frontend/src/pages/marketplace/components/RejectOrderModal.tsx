@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import ModalCloseButton from '../../../components/ModalCloseButton';
+import { useDialogFocus } from '../../../hooks/useDialogFocus';
 import { useEscapeClose } from '../../../hooks/useEscapeClose';
 import type { MarketplaceOrder, RejectOrderPayload } from '../../../features/marketplace/types';
 
@@ -25,9 +26,10 @@ export default function RejectOrderModal({ order, submitting, error, onClose, on
   const [reason, setReason] = useState<RejectOrderPayload['reason']>('insufficient_stock');
   const [note, setNote] = useState('');
   const selectRef = useRef<HTMLSelectElement>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
 
+  useDialogFocus(panelRef, { initialFocus: selectRef });
   useEscapeClose(onClose);
-  useEffect(() => { selectRef.current?.focus(); }, []);
 
   return (
     <div
@@ -37,7 +39,7 @@ export default function RejectOrderModal({ order, submitting, error, onClose, on
       aria-labelledby="marketplace-reject-title"
       onClick={onClose}
     >
-      <div className="modal-panel" style={{ maxWidth: '440px' }} onClick={(event) => event.stopPropagation()}>
+      <div ref={panelRef} tabIndex={-1} className="modal-panel" style={{ maxWidth: '440px', outline: 'none' }} onClick={(event) => event.stopPropagation()}>
         <div className="panel__header">
           <div>
             <p className="eyebrow">Reject order</p>

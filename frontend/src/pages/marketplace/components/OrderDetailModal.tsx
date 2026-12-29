@@ -1,5 +1,7 @@
+import { useRef } from 'react';
 import { Link } from 'react-router-dom';
 import ModalCloseButton from '../../../components/ModalCloseButton';
+import { useDialogFocus } from '../../../hooks/useDialogFocus';
 import { useEscapeClose } from '../../../hooks/useEscapeClose';
 import { formatMoney, formatQuantity } from '../../../features/marketplace/decimal';
 import type { MarketplaceOrder } from '../../../features/marketplace/types';
@@ -15,6 +17,8 @@ export default function OrderDetailModal({
   order: MarketplaceOrder;
   onClose: () => void;
 }) {
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  useDialogFocus(panelRef);
   useEscapeClose(onClose);
 
   return (
@@ -25,7 +29,7 @@ export default function OrderDetailModal({
       aria-labelledby="marketplace-order-title"
       onClick={onClose}
     >
-      <div className="modal-panel modal-panel--marketplace-order" onClick={(event) => event.stopPropagation()}>
+      <div ref={panelRef} tabIndex={-1} className="modal-panel modal-panel--marketplace-order" onClick={(event) => event.stopPropagation()} style={{ outline: 'none' }}>
         <div className="panel__header">
           <div>
             <p className="eyebrow">{order.side === 'sell' ? 'Selling' : 'Buying'}</p>

@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import ModalCloseButton from '../../../components/ModalCloseButton';
+import { useDialogFocus } from '../../../hooks/useDialogFocus';
 import { useEscapeClose } from '../../../hooks/useEscapeClose';
 import {
   computeOrderTotals,
@@ -32,9 +33,10 @@ export default function BuyNowModal({
 }: BuyNowModalProps) {
   const [quantity, setQuantity] = useState(listing.min_order_quantity ?? '1');
   const quantityRef = useRef<HTMLInputElement>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
 
+  useDialogFocus(panelRef, { initialFocus: quantityRef });
   useEscapeClose(onClose);
-  useEffect(() => { quantityRef.current?.focus(); }, []);
 
   const totals = useMemo(
     () => computeOrderTotals(listing.asking_price, quantity, listing.gst_rate),
@@ -51,7 +53,7 @@ export default function BuyNowModal({
       aria-labelledby="marketplace-buy-title"
       onClick={onClose}
     >
-      <div className="modal-panel" onClick={(event) => event.stopPropagation()}>
+      <div ref={panelRef} tabIndex={-1} className="modal-panel" onClick={(event) => event.stopPropagation()} style={{ outline: 'none' }}>
         <div className="panel__header">
           <div>
             <p className="eyebrow">Buy now</p>

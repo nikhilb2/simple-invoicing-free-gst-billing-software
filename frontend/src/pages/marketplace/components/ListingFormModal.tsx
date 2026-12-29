@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import ProductCombobox from '../../../components/ProductCombobox';
 import ModalCloseButton from '../../../components/ModalCloseButton';
+import { useDialogFocus } from '../../../hooks/useDialogFocus';
 import { useEscapeClose } from '../../../hooks/useEscapeClose';
 import {
   canonicalAskingPrice,
@@ -95,9 +96,10 @@ export default function ListingFormModal({
     lockedProduct && !listing ? lockedProduct.id : null,
   );
   const priceRef = useRef<HTMLInputElement>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
 
+  useDialogFocus(panelRef, { initialFocus: priceRef });
   useEscapeClose(onClose);
-  useEffect(() => { priceRef.current?.focus(); }, []);
 
   const patch = (next: Partial<typeof fields>) => setFields((prev) => ({ ...prev, ...next }));
 
@@ -177,7 +179,7 @@ export default function ListingFormModal({
       aria-labelledby="marketplace-listing-title"
       onClick={onClose}
     >
-      <div className="modal-panel" onClick={(event) => event.stopPropagation()}>
+      <div ref={panelRef} tabIndex={-1} className="modal-panel" onClick={(event) => event.stopPropagation()} style={{ outline: 'none' }}>
         <div className="panel__header">
           <div>
             <p className="eyebrow">{listing ? 'Edit listing' : 'Publish a product'}</p>
