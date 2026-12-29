@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, field_validator
 from src.models.user import UserRole
 from src.schemas.auth import NewPassword
 
@@ -10,6 +10,16 @@ class UserCreate(BaseModel):
     full_name: str
     password: NewPassword
     role: UserRole = UserRole.staff
+
+    @field_validator("full_name", mode="before")
+    @classmethod
+    def strip_and_validate_full_name(cls, value):
+        if not isinstance(value, str):
+            return value
+        value = value.strip()
+        if not value:
+            raise ValueError("full_name must not be blank")
+        return value
 
 
 class UserOut(BaseModel):

@@ -184,6 +184,14 @@ def test_missing_full_name_returns_422(client):
     assert response.status_code == 422, response.text
 
 
+def test_blank_full_name_returns_422(client, db_session):
+    for full_name in ("", "   "):
+        response = _create_user(client, full_name=full_name)
+        assert response.status_code == 422, response.text
+
+    assert db_session.query(User).count() == 0
+
+
 def test_short_password_is_rejected_by_the_schema(client, db_session):
     response = _create_user(client, password="x")
     assert response.status_code == 422, response.text
