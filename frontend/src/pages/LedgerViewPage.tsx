@@ -26,6 +26,7 @@ import { useFY } from '../context/FYContext';
 import { useAuth } from '../context/AuthContext';
 import { paymentChangePermission } from '../utils/authRole';
 import FYDateWarning from '../components/FYDateWarning';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import { useEscapeClose } from '../hooks/useEscapeClose';
 import { fetchOutstandingInvoices, fetchLedgerAddresses, createLedgerAddress, updateLedgerAddress, deleteLedgerAddress } from '../features/invoices/api';
 import { dueBadgeLabel, formatInvoiceDateLabel } from '../utils/invoiceDueDate.ts';
@@ -156,6 +157,10 @@ export default function LedgerViewPage() {
   const actionsDropdownRef = useRef<HTMLDivElement>(null);
   const [editingPayment, setEditingPayment] = useState<Payment | null>(null);
 
+  const paymentPanelRef = useRef<HTMLDivElement | null>(null);
+  const editPaymentPanelRef = useRef<HTMLDivElement | null>(null);
+  useDialogFocus(paymentPanelRef, { active: showPaymentForm });
+  useDialogFocus(editPaymentPanelRef, { active: editingPayment !== null });
   // Both payment dialogs are long enough to scroll; Escape is the way out that
   // does not depend on where the user has scrolled to.
   useEscapeClose(useCallback(() => {
@@ -1243,7 +1248,7 @@ export default function LedgerViewPage() {
 
       {showPaymentForm ? (
         <div className="modal-overlay" role="dialog" aria-modal="true" onClick={() => setShowPaymentForm(false)}>
-          <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
+          <div ref={paymentPanelRef} tabIndex={-1} className="modal-panel" onClick={(e) => e.stopPropagation()} style={{ outline: 'none' }}>
             <div className="panel stack">
               <div className="panel__header">
                 <h2 className="nav-panel__title">Record Receipt / Payment</h2>
@@ -1421,7 +1426,7 @@ export default function LedgerViewPage() {
 
       {editingPayment ? (
         <div className="modal-overlay" role="dialog" aria-modal="true" onClick={() => setEditingPayment(null)}>
-          <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
+          <div ref={editPaymentPanelRef} tabIndex={-1} className="modal-panel" onClick={(e) => e.stopPropagation()} style={{ outline: 'none' }}>
             <div className="panel stack">
               <div className="panel__header">
                 <h2 className="nav-panel__title">Edit payment{editingPayment.payment_number ? ` ${editingPayment.payment_number}` : ''}</h2>

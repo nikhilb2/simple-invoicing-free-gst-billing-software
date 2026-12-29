@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Copy, Trash2 } from 'lucide-react';
 import ModalCloseButton from './ModalCloseButton';
 import ConfirmDialog from './ConfirmDialog';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import { useEscapeClose } from '../hooks/useEscapeClose';
 import { getApiErrorMessage } from '../api/client';
 import { listShareLinks, revokeShareLink } from '../features/share/api';
@@ -41,6 +42,8 @@ export default function PublicLinksDialog({
   const [copiedId, setCopiedId] = useState<number | null>(null);
   const [copyError, setCopyError] = useState('');
 
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  useDialogFocus(panelRef);
   useEscapeClose(useCallback(() => {
     if (!confirmingRevoke) onClose();
   }, [confirmingRevoke, onClose]));
@@ -92,7 +95,7 @@ export default function PublicLinksDialog({
 
   return (
     <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="public-links-title">
-      <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
+      <div ref={panelRef} tabIndex={-1} className="modal-panel" onClick={(e) => e.stopPropagation()} style={{ outline: 'none' }}>
         <div className="panel__header">
           <div>
             <p className="eyebrow">Public links</p>

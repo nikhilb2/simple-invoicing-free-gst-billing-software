@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import { useEscapeClose } from '../hooks/useEscapeClose';
 import type { LedgerDeletePreview } from '../types/api';
 import { FILED_GSTR1_WARNING, ledgerDeletionWarnings, ledgerNameConfirmed } from '../utils/ledgerDeletion';
@@ -34,6 +35,10 @@ export default function LedgerDeleteDialog({
   onCancel,
 }: LedgerDeleteDialogProps) {
   const [typedName, setTypedName] = useState('');
+  const panelRef = useRef<HTMLFormElement | null>(null);
+  // Start on the safe button: this dialog deletes.
+  const keepRef = useRef<HTMLButtonElement | null>(null);
+  useDialogFocus(panelRef, { initialFocus: keepRef });
   useEscapeClose(busy ? noop : onCancel);
 
   const confirmed = ledgerNameConfirmed(typedName, ledgerName);
@@ -54,7 +59,10 @@ export default function LedgerDeleteDialog({
       onClick={busy ? undefined : onCancel}
     >
       <form
+        ref={panelRef}
+        tabIndex={-1}
         className="modal-panel modal-panel--ledger-delete"
+        style={{ outline: 'none' }}
         onClick={(e) => e.stopPropagation()}
         onSubmit={handleSubmit}
         noValidate
@@ -100,7 +108,7 @@ export default function LedgerDeleteDialog({
         ) : null}
 
         <div className="form-action-bar ledger-delete__actions">
-          <button type="button" className="button button--ghost" onClick={onCancel} disabled={busy}>
+          <button ref={keepRef} type="button" className="button button--ghost" onClick={onCancel} disabled={busy}>
             Keep ledger
           </button>
           {canDelete ? (

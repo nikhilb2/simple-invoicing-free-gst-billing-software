@@ -20,6 +20,7 @@ import { buildCashBankEditPayload, groupCashBankAccounts, inRegisterPeriod, open
 import { useAuth } from '../context/AuthContext';
 import { paymentChangePermission } from '../utils/authRole';
 import { useFY } from '../context/FYContext';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import { useEscapeClose } from '../hooks/useEscapeClose';
 import { deepLinkClass, numericParam, useDeepLinkScroll } from '../utils/deepLink';
 import { defaultPaymentDateInput, firstProblemField, paymentAmountProblem, paymentFieldProblems, type PaymentFieldProblems } from '../utils/paymentDate';
@@ -74,6 +75,8 @@ export default function CashBankPage() {
 
   const [showEntryModal, setShowEntryModal] = useState(false);
 
+  const entryPanelRef = useRef<HTMLDivElement | null>(null);
+  useDialogFocus(entryPanelRef, { active: showEntryModal });
   useEscapeClose(useCallback(() => setShowEntryModal(false), []));
   const [entrySubmitting, setEntrySubmitting] = useState(false);
   const [editingEntry, setEditingEntry] = useState<null | {
@@ -609,7 +612,7 @@ export default function CashBankPage() {
 
       {showEntryModal ? (
         <div className="modal-overlay" role="dialog" aria-modal="true" onClick={() => setShowEntryModal(false)}>
-          <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
+          <div ref={entryPanelRef} tabIndex={-1} className="modal-panel" onClick={(e) => e.stopPropagation()} style={{ outline: 'none' }}>
             <div className="panel stack">
               <div className="panel__header">
                 <h2 className="nav-panel__title">{editingEntry ? 'Edit entry' : 'Add debit / credit entry'}</h2>

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Ban, Check, Copy, FileText, Pencil, Plus, RotateCcw, X } from 'lucide-react';
@@ -17,6 +17,7 @@ import {
   fetchQuotations,
   setQuotationStatus,
 } from '../features/quotations/api';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import { useCompanyHasInvoice } from '../features/firstInvoiceTour/useCompanyHasInvoice';
 import { QuotationsFirstRunNote } from '../components/ComposerFirstRun';
 import { EmptyOrFirstBill } from '../components/FirstBillEmptyState';
@@ -69,6 +70,8 @@ export default function QuotationsPage() {
 
   const [previewing, setPreviewing] = useState<Quotation | null>(null);
   const [statusAction, setStatusAction] = useState<StatusAction | null>(null);
+  const statusPanelRef = useRef<HTMLDivElement | null>(null);
+  useDialogFocus(statusPanelRef, { active: statusAction !== null });
   const [statusNote, setStatusNote] = useState('');
   const [cancelling, setCancelling] = useState<Quotation | null>(null);
   const [error, setError] = useState('');
@@ -330,7 +333,7 @@ export default function QuotationsPage() {
 
       {statusAction ? (
         <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="quotation-status-title">
-          <div className="modal-panel stack">
+          <div ref={statusPanelRef} tabIndex={-1} className="modal-panel stack" style={{ outline: 'none' }}>
             <div className="panel__header">
               <h2 id="quotation-status-title" className="nav-panel__title">
                 {STATUS_ACTION_TITLES[statusAction.status]}: {statusAction.quotation.quotation_number}

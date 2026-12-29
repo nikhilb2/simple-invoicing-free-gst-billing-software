@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Download } from 'lucide-react';
 import ModalCloseButton from './ModalCloseButton';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import { useEscapeClose } from '../hooks/useEscapeClose';
 import { fetchInvoiceCount, type InvoiceExportFilters } from '../features/invoices/api';
 import { runExport } from '../features/invoices/exportRun';
@@ -52,13 +53,15 @@ export type ExportBillsFormProps = {
 export function ExportBillsForm({
   choice, period, count, busy, error, hint, fyAvailable = true, onChoice, onPeriod, onDates, onDownload, onClose,
 }: ExportBillsFormProps) {
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  useDialogFocus(panelRef);
   const custom = period.key === 'custom';
   const rangeInvalid = Boolean(period.from && period.to && period.from > period.to);
   const empty = count === 0;
 
   return (
     <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="export-bills-title">
-      <div className="modal-panel modal-panel--export" onClick={(e) => e.stopPropagation()}>
+      <div ref={panelRef} tabIndex={-1} className="modal-panel modal-panel--export" onClick={(e) => e.stopPropagation()} style={{ outline: 'none' }}>
         <div className="panel__header">
           <div>
             <p className="eyebrow">Invoices</p>
