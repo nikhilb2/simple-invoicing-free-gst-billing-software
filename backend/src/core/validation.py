@@ -203,3 +203,10 @@ def pan_from_gstin(gstin: str | None) -> str | None:
     if not GSTIN_REGEX.fullmatch(normalized):
         return None
     return normalized[2:12]
+
+
+def check_pan_matches_gstin(pan: str | None, gstin: str | None) -> None:
+    """Characters 3 to 12 of a GSTIN are the PAN, so the two must agree. Either may be blank."""
+    expected = pan_from_gstin(gstin)
+    if pan and expected and pan != expected:
+        raise ValueError(f"PAN does not match the GSTIN (it should be {expected})")

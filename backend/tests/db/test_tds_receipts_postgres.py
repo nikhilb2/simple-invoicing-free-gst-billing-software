@@ -46,7 +46,7 @@ def books(tenant, sections):  # noqa: F811
     client = tenant["client"]
     profile = _ok(client.get("/api/company/"))
     _ok(client.put("/api/company/", json={
-        **profile, "pan": "AAACM1234M", "tan": "MUMA12345B", "enable_purchase_tds": True,
+        **profile, "pan": "ABCDE1234F", "tan": "MUMA12345B", "enable_purchase_tds": True,
     }))
     customer = _ok(client.get(f"/api/ledgers/{tenant['ledger']}"))
     _ok(client.put(f"/api/ledgers/{tenant['ledger']}", json={**customer, "pan": "AAACA1234A", "party_type": "company"}))

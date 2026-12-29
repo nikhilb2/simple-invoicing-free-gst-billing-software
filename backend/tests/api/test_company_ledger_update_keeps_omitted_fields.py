@@ -144,7 +144,8 @@ def test_company_update_changes_a_field_that_is_sent_and_keeps_the_rest(client, 
 
 
 def test_company_update_without_pan_or_gst_keeps_the_saved_pan(client, company_headers):
-    client.put("/api/company/", headers=company_headers, json=_settings_form_payload(pan="ZZZZZ9999Z"))
+    # No GSTIN, so the PAN can only have come from the user.
+    client.put("/api/company/", headers=company_headers, json=_settings_form_payload(gst="", pan="ZZZZZ9999Z"))
     assert _stored_company(client, company_headers)["pan"] == "ZZZZZ9999Z"
 
     updated = client.put("/api/company/", headers=company_headers, json={"name": "Keep shop", "phone_number": "6666666666"})
@@ -160,13 +161,48 @@ def test_company_update_with_a_gstin_and_no_pan_derives_the_pan(client, company_
     assert _stored_company(client, company_headers)["pan"] == "AAAAA1111A"
 
 
-def test_company_update_respects_an_explicit_pan(client, company_headers):
+PAN_MISMATCH = "PAN does not match the GSTIN (it should be ABCDE1234F)"
+
+
+def test_company_update_accepts_a_pan_that_matches_the_gstin(client, company_headers):
+    updated = client.put(
+        "/api/company/", headers=company_headers, json={"name": "Keep shop", "gst": "27ABCDE1234F1Z0", "pan": " abcde1234f "}
+    )
+
+    assert updated.status_code == 200, updated.text
+    assert _stored_company(client, company_headers)["pan"] == "ABCDE1234F"
+
+
+def test_company_update_rejects_a_pan_that_differs_from_the_gstin(client, company_headers):
     updated = client.put(
         "/api/company/", headers=company_headers, json={"name": "Keep shop", "gst": "27ABCDE1234F1Z0", "pan": "ZZZZZ9999Z"}
     )
 
-    assert updated.status_code == 200, updated.text
-    assert _stored_company(client, company_headers)["pan"] == "ZZZZZ9999Z"
+    assert updated.status_code == 422, updated.text
+    # On the pan field, so the Settings form shows it under the PAN input.
+    [error] = updated.json()["detail"]
+    assert error["loc"] == ["body", "pan"]
+    assert PAN_MISMATCH in error["msg"]
+    assert _stored_company(client, company_headers)["pan"] == "ABCDE1234F"
+
+
+def test_company_update_with_only_a_pan_is_checked_against_the_saved_gstin(client, company_headers):
+    updated = client.put("/api/company/", headers=company_headers, json={"name": "Renamed", "pan": "ZZZZZ9999Z"})
+
+    assert updated.status_code == 422, updated.text
+    assert PAN_MISMATCH in updated.text
+    stored = _stored_company(client, company_headers)
+    assert stored["name"] == "Keep shop"
+    assert stored["pan"] == "ABCDE1234F"
+
+
+def test_company_create_rejects_a_pan_that_differs_from_the_gstin(client, company_headers):
+    created = client.post(
+        "/api/company/companies", json={"name": "Second shop", "gst": "27ABCDE1234F1Z0", "pan": "ZZZZZ9999Z"}
+    )
+
+    assert created.status_code == 422, created.text
+    assert PAN_MISMATCH in created.text
 
 
 # ---------------------------------------------------------------------------

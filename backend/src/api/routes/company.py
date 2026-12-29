@@ -20,6 +20,7 @@ from src.api.deps import (
 from src.api.routes.financial_years import _seed_series_for_fy
 from src.core.analytics import distinct_id_for, set_person_properties, track
 from src.core.config import settings
+from src.core.validation import check_pan_matches_gstin
 from src.db.session import get_db
 from src.models.company import CompanyProfile
 from src.models.company_term import CompanyTerm
@@ -479,6 +480,13 @@ def upsert_company_profile(
     # or AI assistant often sends only what it changes. An explicit null or ""
     # still clears it.
     sent = payload.model_fields_set
+    if "pan" in sent and "gst" not in sent:
+        # The schema compares a PAN with the GSTIN sent beside it. Sent alone, it
+        # has to agree with the saved one.
+        try:
+            check_pan_matches_gstin(payload.pan, profile.gst)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     if "gst" in sent:
         profile.gst = payload.gst.strip().upper()
     if "pan" in sent or "gst" in sent:

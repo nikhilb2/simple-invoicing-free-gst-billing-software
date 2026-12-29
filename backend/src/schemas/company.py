@@ -4,9 +4,15 @@ from datetime import date
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationInfo, field_validator, model_validator
 
-from src.core.validation import normalize_gstin, normalize_pan, normalize_tan, pan_from_gstin
+from src.core.validation import (
+    check_pan_matches_gstin,
+    normalize_gstin,
+    normalize_pan,
+    normalize_tan,
+    pan_from_gstin,
+)
 from src.schemas.sales_person import SalesPersonEmail
 from src.services import gst_tax_service
 from src.services.pdf_paper import Paper
@@ -175,8 +181,12 @@ class CompanyProfileUpdate(CompanyProfileBase):
 
     @field_validator("pan")
     @classmethod
-    def validate_pan(cls, value: str | None) -> str | None:
-        return normalize_pan(value)
+    def validate_pan(cls, value: str | None, info: ValidationInfo) -> str | None:
+        pan = normalize_pan(value)
+        # `gst` is declared first, so it is validated by now; it is missing here
+        # only when it was refused, which is reported on its own.
+        check_pan_matches_gstin(pan, info.data.get("gst"))
+        return pan
 
     @field_validator("tan")
     @classmethod
