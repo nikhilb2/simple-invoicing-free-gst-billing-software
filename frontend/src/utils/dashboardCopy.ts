@@ -11,3 +11,9 @@ export function allDatesCopy(fyLabel?: string): string {
 export function netSalesCopy(salesInvoiceCount: number): string {
   return `${plural(salesInvoiceCount, 'sales invoice')}, all dates, less credit notes.`;
 }
+
+/** The line under the dashboard's Avg invoice figure, which is worked out before credit notes. */
+export function averageInvoiceCopy(salesInvoiceCount: number): string {
+  if (salesInvoiceCount === 0) return 'No sales invoices yet.';
+  return `Average of ${plural(salesInvoiceCount, 'sales invoice')}, before credit notes.`;
+}

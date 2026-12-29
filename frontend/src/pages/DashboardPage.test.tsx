@@ -3,7 +3,7 @@ import { StaticRouter } from 'react-router-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import DashboardPage from './DashboardPage';
-import { allDatesCopy, netSalesCopy } from '../utils/dashboardCopy';
+import { allDatesCopy, averageInvoiceCopy, netSalesCopy } from '../utils/dashboardCopy';
 
 vi.hoisted(() => {
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
@@ -57,5 +57,13 @@ describe('Dashboard period', () => {
     expect(netSalesCopy(0)).toBe('0 sales invoices, all dates, less credit notes.');
     expect(netSalesCopy(1)).toBe('1 sales invoice, all dates, less credit notes.');
     expect(netSalesCopy(3)).toBe('3 sales invoices, all dates, less credit notes.');
+  });
+
+  it('says what the Avg invoice card averages', () => {
+    expect(render()).toContain(averageInvoiceCopy(0));
+    expect(render()).not.toContain('received all-time');
+    expect(averageInvoiceCopy(0)).toBe('No sales invoices yet.');
+    expect(averageInvoiceCopy(1)).toBe('Average of 1 sales invoice, before credit notes.');
+    expect(averageInvoiceCopy(3)).toBe('Average of 3 sales invoices, before credit notes.');
   });
 });

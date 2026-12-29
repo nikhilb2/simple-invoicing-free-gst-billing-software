@@ -13,7 +13,7 @@ import InvoicePreview from '../components/InvoicePreview';
 import { MonthlyTrendChart, PaymentStatusDonut, TopProductsBars } from '../components/DashboardCharts';
 import { useFY } from '../context/FYContext';
 import type { DashboardMetrics, InventoryRow, Invoice, PaginatedInventoryOut } from '../types/api';
-import { allDatesCopy, netSalesCopy } from '../utils/dashboardCopy';
+import { allDatesCopy, averageInvoiceCopy, netSalesCopy } from '../utils/dashboardCopy';
 import formatCurrency, { formatCompactCurrency, plural } from '../utils/formatting';
 import { formatInvoiceDateLabel } from '../utils/invoiceDueDate.ts';
 import { lowStockCard, needsStockAttention } from '../utils/stockAttention';
@@ -174,7 +174,7 @@ export default function DashboardPage() {
       eyebrow: 'Avg invoice',
       ...(metrics ? money(metrics.sales.average_invoice_value) : { value: null }),
       width: '110px',
-      copy: `${formatCompactCurrency(metrics?.payments.received_total ?? 0, currencyCode)} received all-time.`,
+      copy: averageInvoiceCopy(metrics?.sales.sales_invoice_count ?? 0),
     },
   ];
 
