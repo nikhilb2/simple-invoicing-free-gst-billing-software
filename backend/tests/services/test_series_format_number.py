@@ -8,7 +8,7 @@ from types import SimpleNamespace
 if "weasyprint" not in sys.modules:
     sys.modules["weasyprint"] = types.ModuleType("weasyprint")
 
-from src.services.series import _format_number
+from src.services.series import _format_number, gstr1_number_problem
 from src.services.gst_tax_service import india_today
 
 
@@ -153,3 +153,29 @@ def test_format_number_year_format_other_fallback_today():
 
     result = _format_number(series, seq=1, fy=None, invoice_date=None)
     assert result == f"INV-{today_year}-0001"
+
+
+def test_gstr1_number_problem_empty_prefix():
+    """Empty prefix starting with the separator gives an actionable message."""
+    fy = SimpleNamespace(label="2026-27", start_date=date(2026, 4, 1))
+    dash = SimpleNamespace(
+        prefix="",
+        separator="-",
+        pad_digits=3,
+        suffix="",
+        include_year=True,
+        year_format="YYYY",
+        next_sequence=1,
+    )
+    assert gstr1_number_problem(dash, fy) == (
+        'Enter a prefix, such as INV. Without one, bill numbers start with "-", which GSTR-1 refuses.'
+    )
+
+    slash = SimpleNamespace(**{**dash.__dict__, "separator": "/"})
+    assert gstr1_number_problem(slash, fy) == (
+        'Enter a prefix, such as INV. Without one, bill numbers start with "/", which GSTR-1 refuses.'
+    )
+
+    bad_prefix = SimpleNamespace(**{**dash.__dict__, "prefix": "-INV"})
+    msg = gstr1_number_problem(bad_prefix, fy)
+    assert msg is not None and msg.startswith("This format gives numbers like ")

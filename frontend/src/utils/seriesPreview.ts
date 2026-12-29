@@ -49,6 +49,8 @@ export function parseNextSequenceInput(raw: string): number | null {
   return value >= 1 && value <= MAX_NEXT_SEQUENCE ? value : null;
 }
 
+export const EMPTY_PREFIX_ERROR = 'Enter a prefix, such as INV.';
+
 /** Mirror the API's format-change check; counter-only edits remain allowed. */
 export function gstr1SeriesFormatError(
   draft: InvoiceSeriesUpdate,
@@ -72,7 +74,9 @@ export function gstr1SeriesFormatError(
   const longest = buildSeriesPreview(draft, Math.max(draft.next_sequence ?? 1, 9999), fyLabel, now, fyStartYear);
   if (longest.length > 16) return 'GSTR-1 numbers must be at most 16 characters.';
   if (!/^[A-Za-z0-9/-]+$/.test(longest)) return 'GSTR-1 numbers may only contain letters, digits, "-" and "/".';
-  if (!/^[A-Za-z0-9]/.test(longest)) return 'GSTR-1 numbers must start with a letter or digit.';
+  if (!/^[A-Za-z0-9]/.test(longest)) {
+    return draft.prefix.trim() ? 'GSTR-1 numbers must start with a letter or digit.' : EMPTY_PREFIX_ERROR;
+  }
   return null;
 }
 

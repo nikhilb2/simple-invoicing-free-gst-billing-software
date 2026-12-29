@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import type { InvoiceSeries, InvoiceSeriesUpdate } from '../types/api';
-import { buildSeriesPreview, clampNextSequenceInput, effectiveNextSequence, gstr1SeriesFormatError, parseNextSequenceInput, seriesNumberFormatChanged, seriesSavePayload, untouchedNextSequence } from './seriesPreview';
+import { buildSeriesPreview, clampNextSequenceInput, effectiveNextSequence, EMPTY_PREFIX_ERROR, gstr1SeriesFormatError, parseNextSequenceInput, seriesNumberFormatChanged, seriesSavePayload, untouchedNextSequence } from './seriesPreview';
 
 const format: Required<InvoiceSeriesUpdate> = {
   prefix: 'INV', suffix: '', include_year: true, year_format: 'YYYY',
@@ -78,8 +78,15 @@ describe('GSTR-1 format validation', () => {
     expect(errorFor({ prefix, include_year: false })).toContain('only contain');
   });
 
-  test.each(['-', '/', ''])('rejects a non-alphanumeric first character with prefix %j', prefix => {
+  test.each(['-', '/'])('rejects a non-alphanumeric first character with prefix %j', prefix => {
     expect(errorFor({ prefix, include_year: false })).toContain('start with');
+  });
+
+  test('asks for a prefix when an empty prefix makes the number start with the separator or counter', () => {
+    expect(errorFor({ prefix: '', include_year: false })).toBe(EMPTY_PREFIX_ERROR);
+    expect(errorFor({ prefix: '   ', include_year: true, year_format: 'YYYY' })).toBe(EMPTY_PREFIX_ERROR);
+    expect(errorFor({ prefix: '', include_year: true, year_format: 'MM-YYYY' })).toBe(EMPTY_PREFIX_ERROR);
+    expect(errorFor({ prefix: '', include_year: false, separator: '' })).toBeNull();
   });
 
   test('validates suffixes and separators too', () => {

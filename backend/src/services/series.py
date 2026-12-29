@@ -65,9 +65,15 @@ def gstr1_number_problem(
     """
     # Numbers cannot be edited once issued, so leave room for the counter to
     # grow: a format that only just fits today breaks at the next digit.
-    sample = _format_number(format_series or series, max(series.next_sequence or 1, 9999), fy)
+    effective = format_series or series
+    sample = _format_number(effective, max(series.next_sequence or 1, 9999), fy)
     if is_gstr1_document_number(sample):
         return None
+    if not (effective.prefix or "").strip() and effective.separator and sample.startswith(effective.separator):
+        return (
+            f'Enter a prefix, such as INV. Without one, bill numbers start with '
+            f'"{effective.separator}", which GSTR-1 refuses.'
+        )
     return f"This format gives numbers like {sample}. GSTR-1 needs {GSTR1_DOCUMENT_NUMBER_RULE}."
 
 

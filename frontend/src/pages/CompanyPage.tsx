@@ -19,7 +19,7 @@ import { clearSetupDraft, companyFocusField, companyFormCurrency, isCompanyConfi
 import { createSubmitGuard, isConnectionOrServerError, SAVE_FAILED_MESSAGE } from '../utils/saveFeedback';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { isCurrencyChange } from '../utils/currencyChange';
-import { buildSeriesPreview, clampNextSequenceInput, effectiveNextSequence, gstr1SeriesFormatError, MAX_NEXT_SEQUENCE, parseNextSequenceInput, seriesSavePayload, untouchedNextSequence } from '../utils/seriesPreview';
+import { buildSeriesPreview, clampNextSequenceInput, effectiveNextSequence, EMPTY_PREFIX_ERROR, gstr1SeriesFormatError, MAX_NEXT_SEQUENCE, parseNextSequenceInput, seriesSavePayload, untouchedNextSequence } from '../utils/seriesPreview';
 import { purchaseTdsSetting } from '../utils/tds';
 import { companyIdentityErrors, firstIdentityErrorField, type CompanyIdentityErrors } from '../utils/companyFieldErrors';
 import { GSTIN_LENGTH, gstinError, normalizeGstinInput } from '../utils/gstin';
@@ -573,6 +573,7 @@ function InvoiceSeriesCard({ sectionRef, savedGstin }: { sectionRef?: React.RefO
           const preview = buildSeriesPreview(draft, nextSequence, activeFY?.label, undefined, fyStartYear);
           const longest = buildSeriesPreview(draft, Math.max(nextSequence, 9999), activeFY?.label, undefined, fyStartYear);
           const formatError = gstr1SeriesFormatError({ ...draft, next_sequence: nextSequence }, s, savedGstin, activeFY?.label, undefined, fyStartYear);
+          const emptyPrefixError = formatError === EMPTY_PREFIX_ERROR;
           const nextSequenceInvalid = parseNextSequenceInput(shownNextSequenceText) === null;
           return (
             <div key={s.id} className="panel" style={{ padding: '16px' }}>
@@ -588,9 +589,16 @@ function InvoiceSeriesCard({ sectionRef, savedGstin }: { sectionRef?: React.RefO
                     className="input"
                     value={draft.prefix}
                     onChange={(e) => patchDraft(s.id, { prefix: e.target.value.toUpperCase() })}
-                    placeholder="INV"
+                    placeholder={emptyPrefixError ? '' : 'INV'}
+                    aria-invalid={emptyPrefixError ? true : undefined}
+                    aria-describedby={emptyPrefixError ? `series-prefix-error-${s.id}` : undefined}
                     style={{ textTransform: 'uppercase' }}
                   />
+                  {emptyPrefixError && (
+                    <p className="field-error" id={`series-prefix-error-${s.id}`} role="alert">
+                      {EMPTY_PREFIX_ERROR}
+                    </p>
+                  )}
                 </div>
 
                 <div className="field">
@@ -702,7 +710,7 @@ function InvoiceSeriesCard({ sectionRef, savedGstin }: { sectionRef?: React.RefO
                 {rowSuccess[s.id] && <span style={{ color: 'var(--color-success)', fontSize: '0.875rem' }}>{rowSuccess[s.id]}</span>}
                 {rowError[s.id] && <span style={{ color: 'var(--color-danger)', fontSize: '0.875rem' }}>{rowError[s.id]}</span>}
               </div>
-              {formatError && <p className="field-error" role="alert">{formatError}</p>}
+              {formatError && !emptyPrefixError && <p className="field-error" role="alert">{formatError}</p>}
               {s.gstr1_warning ? <p className="field-warning" role="alert">{s.gstr1_warning}</p> : null}
             </div>
           );
