@@ -166,3 +166,61 @@ describe('LedgerViewPage Period view Preview / PDF button (issue 1466)', () => {
     expect(html).not.toContain('#42');
   });
 });
+
+describe('LedgerViewPage paid status on bills (issue 1943)', () => {
+  const purchase: LedgerStatementEntry = {
+    ...sampleEntry,
+    voucher_type: 'Purchase',
+    reference_number: 'PINV-2026-002',
+    supplier_invoice_number: 'SGT/256',
+    particulars: 'Purchase bill',
+    payment_status: 'partial',
+    remaining_amount: 2720,
+  };
+
+  it("titles a bill with the supplier's number, then our number and what is left", () => {
+    const html = renderLedgerView(makeStatement({ entries: [purchase] }));
+    expect(html).toContain('<strong>SGT/256</strong>');
+    expect(html).toContain('Purchase bill · <span class="statement-bill__our-number">our no. PINV-2026-002</span>');
+    expect(html).toContain('Part paid · ₹2,720.00 left');
+  });
+
+  it('shows only our number when the bill has no supplier number', () => {
+    const html = renderLedgerView(makeStatement({
+      entries: [{ ...purchase, supplier_invoice_number: null, payment_status: 'unpaid' }],
+    }));
+    expect(html).toContain('<strong>PINV-2026-002</strong>');
+    expect(html).not.toContain('our no.');
+    expect(html).toContain('status-chip--error statement-bill__status">Unpaid</span>');
+  });
+
+  it("names the supplier's bills on a payment, in the same words", () => {
+    const html = renderLedgerView(makeStatement({
+      entries: [{
+        ...sampleEntry,
+        entry_type: 'payment',
+        voucher_type: 'Payment',
+        reference_number: 'PAY-2026-002',
+        invoice_allocations: [{
+          invoice_id: 2,
+          invoice_number: 'PINV-2026-002',
+          supplier_invoice_number: 'SGT/256',
+          payment_status: 'partial',
+          allocated_amount: 4000,
+        }],
+      }],
+    }));
+    expect(html).toContain('Against bills (1)');
+    expect(html).toContain('receipt-allocation-chip__invoice">SGT/256</span>');
+    expect(html).toContain('receipt-allocation-chip__status--partial">Part paid</span>');
+    expect(html).not.toContain('statement-bill__status');
+  });
+
+  it('starts on the All filter', () => {
+    const html = renderLedgerView(makeStatement({ entries: [purchase] }));
+    expect(html).toContain('role="group" aria-label="Show"');
+    expect(html).toContain('class="scope-preset scope-preset--on" aria-pressed="true">All</button>');
+    expect(html).toContain('aria-pressed="false">Unpaid</button>');
+    expect(html).toContain('aria-pressed="false">Paid</button>');
+  });
+});

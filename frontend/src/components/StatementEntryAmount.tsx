@@ -6,7 +6,8 @@ import { formatBalanceDrCr } from '../utils/statementBalance';
  * prefix (the size of this one entry), and under it the running balance
  * after the entry, labelled "Balance" so the two do not read as the same
  * figure. On a phone the cell becomes one flex row, amount left and balance
- * right, wrapping under when both do not fit.
+ * right, wrapping under when both do not fit. Without `balance` (a filtered
+ * list, which skips rows) only the amount shows.
  */
 export default function StatementEntryAmount({
   debit,
@@ -16,7 +17,7 @@ export default function StatementEntryAmount({
 }: {
   debit: number;
   credit: number;
-  balance: number;
+  balance?: number;
   currencyCode: string;
 }) {
   return (
@@ -26,9 +27,11 @@ export default function StatementEntryAmount({
           ? `Dr ${formatCurrency(debit, currencyCode)}`
           : `Cr ${formatCurrency(credit, currencyCode)}`}
       </span>
-      <span className="invoice-row__balance table-subtext">
-        {`Balance ${formatBalanceDrCr(balance, currencyCode)}`}
-      </span>
+      {balance !== undefined ? (
+        <span className="invoice-row__balance table-subtext">
+          {`Balance ${formatBalanceDrCr(balance, currencyCode)}`}
+        </span>
+      ) : null}
     </span>
   );
 }

@@ -3485,6 +3485,16 @@ a.invoice-row {
   overflow-wrap: anywhere;
 }
 
+/* A bill row on the ledger statement (#1943). The meta column is a grid, so the
+   chip would stretch across it; our number must not break at its hyphens. */
+.statement-bill__status {
+  width: fit-content;
+}
+
+.statement-bill__our-number {
+  white-space: nowrap;
+}
+
 .receipt-allocation-strip {
   margin-top: 8px;
   padding: 10px 12px;
@@ -3562,15 +3572,18 @@ a.invoice-row {
   overflow-y: auto;
 }
 
+/* Bill number, status and amount together are wider than the strip on a phone
+   and beside the buttons on a desktop. The strip scrolls on its own axis, so an
+   overflow is cut off: let the chip take two lines instead. */
 .receipt-allocation-chip {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  border-radius: 999px;
+  border-radius: 14px;
   padding: 4px 10px;
   border: 1px solid rgb(var(--rgb-info) / 0.24);
   background: rgb(var(--rgb-info) / 0.1);
-  white-space: nowrap;
 }
 
 .receipt-allocation-chip__invoice {
@@ -3580,6 +3593,7 @@ a.invoice-row {
 }
 
 .receipt-allocation-chip__status {
+  white-space: nowrap;
   border-radius: 999px;
   padding: 1px 6px;
   font-size: 0.68rem;
@@ -5468,15 +5482,6 @@ a.invoice-row {
      them inside the group but leaves the group itself content-sized. */
   .invoice-row__actions-group {
     flex: 1 1 auto;
-  }
-
-  /* A whole chip — invoice number, status pill and amount — is wider than a
-     phone-width row, and the strip scrolls on its own axis rather than letting
-     it spill, so the amount is simply cut off. Let the chip take two lines. */
-  .receipt-allocation-chip {
-    flex-wrap: wrap;
-    white-space: normal;
-    border-radius: 14px;
   }
 
   /* One sentence's worth of figures no longer fits on a phone: run as prose it

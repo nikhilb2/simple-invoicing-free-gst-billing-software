@@ -10,6 +10,16 @@ import PaymentReceiptPreview from '../components/PaymentReceiptPreview';
 import StatementPreview from '../components/StatementPreview';
 import StatementEntryAmount from '../components/StatementEntryAmount';
 import { closingBalanceWords, formatBalanceDrCr, ledgerKindFromEntries } from '../utils/statementBalance';
+import { paymentStatusChip } from '../utils/paymentStatus';
+import {
+  STATEMENT_FILTER_OPTIONS,
+  billNumber,
+  billStatusChip,
+  filterStatementEntries,
+  ourNumberBeside,
+  statementFilterSummary,
+  type StatementFilter,
+} from '../utils/statementBills';
 import ShareModal from '../components/ShareModal';
 import PublicLinksDialog from '../components/PublicLinksDialog';
 import StatusToasts from '../components/StatusToasts';
@@ -142,6 +152,8 @@ export default function LedgerViewPage() {
     fromDate: activeFY?.start_date ?? defaultDateRange().fromDate,
     toDate: activeFY?.end_date ?? defaultDateRange().toDate,
   }));
+  // Screen only: the PDF, CSV, email and share link always cover every row.
+  const [statementFilter, setStatementFilter] = useState<StatementFilter>('all');
   const [refreshKey, setRefreshKey] = useState(0);
   const [showPaymentForm, setShowPaymentForm] = useState(false);
   const [paymentForm, setPaymentForm] = useState<PaymentCreate>(() => createDefaultPaymentForm(ledgerId));
@@ -394,6 +406,8 @@ export default function LedgerViewPage() {
   }, [editPaymentForm.amount, editPaymentForm.voucher_type, editingPayment, ledgerId]);
 
   const activeCurrencyCode = company?.currency_code || 'INR';
+  const shownEntries = filterStatementEntries(statement?.entries ?? [], statementFilter);
+  const filterSummary = statementFilterSummary(shownEntries, statementFilter, activeCurrencyCode);
 
   function renderAllocationSection(input: {
     allocations: PaymentInvoiceAllocation[] | undefined;
@@ -1036,11 +1050,27 @@ export default function LedgerViewPage() {
             </dl>
           </div>
 
+          <div className="scope-presets" role="group" aria-label="Show">
+            {STATEMENT_FILTER_OPTIONS.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                className={`scope-preset${statementFilter === option.value ? ' scope-preset--on' : ''}`}
+                aria-pressed={statementFilter === option.value}
+                onClick={() => setStatementFilter(option.value)}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+
+          {!loadingStatement && filterSummary ? <p className="muted-text">{filterSummary}</p> : null}
+
           <div className="invoice-list">
             {loadingStatement ? (
               <EmptyState message="Loading statement..." />
             ) : null}
-            {!loadingStatement && statement && Math.round(statement.opening_balance * 100) !== 0 ? (
+            {!loadingStatement && statement && statementFilter === 'all' && Math.round(statement.opening_balance * 100) !== 0 ? (
               <div className="invoice-row">
                 <div className="invoice-row__meta">
                   <strong>Balance brought forward</strong>
@@ -1054,15 +1084,28 @@ export default function LedgerViewPage() {
                 <div className="invoice-row__actions" />
               </div>
             ) : null}
-            {!loadingStatement && statement && statement.entries.length === 0 ? (
-              <EmptyState message="No voucher entries in the selected period." />
+            {!loadingStatement && statement && shownEntries.length === 0 ? (
+              <EmptyState
+                message={statementFilter === 'all'
+                  ? 'No voucher entries in the selected period.'
+                  : `No ${statementFilter} bills in this period.`}
+              />
             ) : null}
             {!loadingStatement && statement
-              ? statement.entries.map((entry, idx) => (
+              ? shownEntries.map((entry, idx) => {
+                const ourNumber = ourNumberBeside(entry);
+                const statusChip = billStatusChip(entry, activeCurrencyCode, statementFilter !== 'all');
+                return (
                   <div key={`${entry.entry_type}-${entry.entry_id}-${idx}`} className="invoice-row">
                     <div className="invoice-row__meta">
-                      <strong>{entry.reference_number || entry.voucher_type}</strong>
-                      <span className="table-subtext">{formatDate(entry.date)} · {entry.particulars}</span>
+                      <strong>{billNumber(entry, entry.reference_number) || entry.voucher_type}</strong>
+                      <span className="table-subtext">
+                        {formatDate(entry.date)} · {entry.particulars}
+                        {ourNumber ? <> · <span className="statement-bill__our-number">our no. {ourNumber}</span></> : null}
+                      </span>
+                      {statusChip ? (
+                        <span className={`${statusChip.className} statement-bill__status`}>{statusChip.label}</span>
+                      ) : null}
                       {entry.entry_type === 'payment' ? (
                         <>
                           <span className="table-subtext">
@@ -1082,7 +1125,7 @@ export default function LedgerViewPage() {
                             <div className="receipt-allocation-strip">
                               <div className="receipt-allocation-strip__header">
                                 <span className="receipt-allocation-strip__title">
-                                  Allocated invoices ({entry.invoice_allocations.length})
+                                  Against bills ({entry.invoice_allocations.length})
                                 </span>
                                 <span className="receipt-allocation-strip__total">
                                   {formatCurrency(sumAllocatedAmount(entry.invoice_allocations as PaymentInvoiceAllocation[]), activeCurrencyCode)}
@@ -1095,7 +1138,7 @@ export default function LedgerViewPage() {
                                     className="receipt-allocation-chip"
                                   >
                                     <span className="receipt-allocation-chip__invoice">
-                                      {allocation.invoice_number || 'Invoice number unavailable'}
+                                      {billNumber(allocation, allocation.invoice_number) || 'Invoice number unavailable'}
                                     </span>
                                     <span
                                       className={`receipt-allocation-chip__status receipt-allocation-chip__status--${
@@ -1106,11 +1149,7 @@ export default function LedgerViewPage() {
                                             : 'unpaid'
                                       }`}
                                     >
-                                      {allocation.payment_status === 'paid'
-                                        ? 'Full'
-                                        : allocation.payment_status === 'partial'
-                                          ? 'Partial'
-                                          : 'Unpaid'}
+                                      {paymentStatusChip(allocation.payment_status ?? 'unpaid').label}
                                     </span>
                                     <span className="receipt-allocation-chip__amount">
                                       {formatCurrency(allocation.allocated_amount || 0, activeCurrencyCode)}
@@ -1129,7 +1168,7 @@ export default function LedgerViewPage() {
                     <StatementEntryAmount
                       debit={entry.debit}
                       credit={entry.credit}
-                      balance={entry.balance}
+                      balance={statementFilter === 'all' ? entry.balance : undefined}
                       currencyCode={activeCurrencyCode}
                     />
                     <div className="invoice-row__actions">
@@ -1206,7 +1245,8 @@ export default function LedgerViewPage() {
                     )}
                     </div>
                   </div>
-                ))
+                );
+              })
               : null}
           </div>
         </article>

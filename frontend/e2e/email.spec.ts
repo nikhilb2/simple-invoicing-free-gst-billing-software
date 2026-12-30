@@ -277,7 +277,7 @@ test.describe('Send Email Modal', () => {
       // Ensure the selected period definitely includes today and wait for rows.
       await page.locator('#statement-from').fill(localStartOfMonth());
       await page.locator('#statement-to').fill(localToday());
-      await expect(page.locator('.invoice-row').filter({ hasText: ledgerName }).first()).toBeVisible({ timeout: Number((globalThis as any).process?.env?.E2E_EXPECT_TIMEOUT_MS || '5000') });
+      await expect(page.locator('.invoice-row').filter({ hasText: 'Sales invoice' }).first()).toBeVisible({ timeout: Number((globalThis as any).process?.env?.E2E_EXPECT_TIMEOUT_MS || '5000') });
 
       // Open statement preview — button only shows when entries exist
       await page.click('button:has-text("Preview / PDF")');

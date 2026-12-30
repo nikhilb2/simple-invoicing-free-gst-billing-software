@@ -98,13 +98,11 @@ test.describe('Ledger Statement', () => {
     await page.waitForTimeout(1_000);
 
     // 6. Verify entry shows in the statement, then click View
-    const entryRow = page.locator('.invoice-row').filter({ hasText: ledgerName });
+    const entryRow = page.locator('.invoice-row').filter({ hasText: 'Sales invoice' });
     await expect(entryRow.first()).toBeVisible({ timeout: 10_000 });
     await entryRow.first().locator('button:has-text("View")').click();
 
-    // 7. The row carries no "Sales" label, so the preview title ("Invoice N", not
-    // "Purchase invoice N") is what proves this is the sales invoice.
-    // Verify the invoice preview modal opens with the current PDF preview UI
+    // 7. Verify the invoice preview modal opens with the current PDF preview UI
     const previewModal = page.locator('.modal-panel--invoice-preview');
     await expect(previewModal).toBeVisible({ timeout: 5_000 });
 

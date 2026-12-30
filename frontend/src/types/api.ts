@@ -1030,9 +1030,14 @@ export type LedgerStatementEntry = {
   notes?: string | null;
   /** Signed running balance after this entry, from the server. */
   balance: number;
+  // Bill rows only (#1943).
+  supplier_invoice_number?: string | null;
+  payment_status?: string | null;
+  remaining_amount?: number | null;
   invoice_allocations?: Array<{
     invoice_id: number;
     invoice_number?: string | null;
+    supplier_invoice_number?: string | null;
     invoice_date?: string | null;
     due_date?: string | null;
     payment_status?: string | null;
