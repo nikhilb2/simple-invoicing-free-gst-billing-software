@@ -426,6 +426,13 @@ def _build_day_book_data(
     )
 
 
+def _supplier_bill_number(invoice: Invoice | None) -> str | None:
+    """The number the supplier printed on a purchase bill, if it was entered."""
+    if invoice is None or invoice.voucher_type != "purchase":
+        return None
+    return (invoice.supplier_invoice_number or "").strip() or None
+
+
 def _build_ledger_statement_data(
     db: Session,
     ledger: Ledger,
@@ -505,16 +512,15 @@ def _build_ledger_statement_data(
         .all()
     )
 
-    payment_allocation_invoices_by_id: dict[int, Invoice] = {}
+    # The period's own bills, and the bills its payments were made against, which
+    # can be from another period.
+    invoices_by_id: dict[int, Invoice] = {invoice.id: invoice for invoice in period_invoices}
     for payment in period_payments:
       for allocation in payment.invoice_allocations:
         if allocation.invoice is not None:
-          payment_allocation_invoices_by_id[allocation.invoice.id] = allocation.invoice
+          invoices_by_id[allocation.invoice.id] = allocation.invoice
 
-    payment_invoice_summaries = build_invoice_payment_summaries(
-      db,
-      list(payment_allocation_invoices_by_id.values()),
-    )
+    invoice_summaries = build_invoice_payment_summaries(db, list(invoices_by_id.values()))
 
     period_credit_note_summary = get_credit_note_ledger_summary(
         db,
@@ -526,25 +532,31 @@ def _build_ledger_statement_data(
 
     entries: list[LedgerStatementEntry] = []
     for invoice in period_invoices:
+        summary = invoice_summaries[invoice.id]
         entries.append(LedgerStatementEntry(
             entry_id=invoice.id,
             entry_type="invoice",
             date=invoice.invoice_date,
             voucher_type=invoice.voucher_type.title(),
             reference_number=invoice.invoice_number,
-            particulars=invoice.ledger_name or ledger.name,
+            # Not the party's name: the statement is already headed with it.
+            particulars="Purchase bill" if invoice.voucher_type == "purchase" else "Sales invoice",
             debit=float(invoice.total_amount) if invoice.voucher_type == "sales" else 0.0,
             credit=float(invoice.total_amount) if invoice.voucher_type == "purchase" else 0.0,
+            supplier_invoice_number=_supplier_bill_number(invoice),
+            payment_status=summary.payment_status,
+            remaining_amount=summary.remaining_amount,
         ))
     for payment in period_payments:
         debit, credit = _payment_debit_credit(payment)
         entry_allocations = []
         for allocation in payment.invoice_allocations:
-          summary = payment_invoice_summaries.get(allocation.invoice_id)
+          summary = invoice_summaries.get(allocation.invoice_id)
           entry_allocations.append(
             LedgerStatementInvoiceAllocation(
               invoice_id=allocation.invoice_id,
               invoice_number=allocation.invoice.invoice_number if allocation.invoice else None,
+              supplier_invoice_number=_supplier_bill_number(allocation.invoice),
               invoice_date=allocation.invoice.invoice_date if allocation.invoice else None,
               due_date=allocation.invoice.due_date if allocation.invoice else None,
               payment_status=summary.payment_status if summary else None,

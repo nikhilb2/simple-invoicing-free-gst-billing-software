@@ -161,6 +161,7 @@ class LedgerDeleteWithEntriesOut(BaseModel):
 class LedgerStatementInvoiceAllocation(BaseModel):
     invoice_id: int
     invoice_number: str | None = None
+    supplier_invoice_number: str | None = None
     invoice_date: datetime | None = None
     due_date: datetime | None = None
     payment_status: str | None = None
@@ -190,6 +191,11 @@ class LedgerStatementEntry(BaseModel):
     # Free-text note the user typed on the voucher; surfaced on the statement so
     # it does not stay buried in the receipt.
     notes: str | None = None
+    # Bill lines only (#1943). How the bill stands today, not at the end of the
+    # period: "paid", "partial" or "unpaid", and what is still left on it.
+    supplier_invoice_number: str | None = None
+    payment_status: str | None = None
+    remaining_amount: float | None = None
     invoice_allocations: list[LedgerStatementInvoiceAllocation] = Field(default_factory=list)
 
 

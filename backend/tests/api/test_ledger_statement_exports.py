@@ -110,9 +110,9 @@ def test_statement_csv_has_opening_running_balance_and_totals(client, db_session
     assert _rows(response) == [
         ["Date", "Voucher Type", "Reference", "Particulars", "Debit", "Credit", "Balance", "Dr/Cr"],
         ["2026-04-01", "", "", "Opening Balance", "", "", "500.00", "Dr"],
-        ["2026-04-03", "Sales", "S-001", "Acme Stores", "1000.10", "", "1500.10", "Dr"],
+        ["2026-04-03", "Sales", "S-001", "Sales invoice", "1000.10", "", "1500.10", "Dr"],
         ["2026-04-04", "Receipt", "RCPT-001", "Receipt (bank)", "", "400.20", "1099.90", "Dr"],
-        ["2026-04-05", "Purchase", "P-001", "Acme Stores", "", "2000.30", "900.40", "Cr"],
+        ["2026-04-05", "Purchase", "P-001", "Purchase bill", "", "2000.30", "900.40", "Cr"],
         [],
         ["", "", "", "Totals", "1000.10", "2400.50", "900.40", "Cr"],
     ]
@@ -215,7 +215,6 @@ def test_statement_csv_keeps_a_non_ascii_ledger_name_out_of_the_header(client, d
     assert response.headers["content-disposition"] == (
         'attachment; filename="statement_Gupta_Traders_2026-04-01_2026-04-30.csv"'
     )
-    assert _rows(response)[2][3] == 'श्री "Gupta" Traders'
 
 
 def test_statement_csv_rejects_an_inverted_range(client, db_session):
@@ -311,7 +310,7 @@ def test_statement_csv_has_a_single_opening_row_first(client, db_session):
     assert _rows(response) == [
         ["Date", "Voucher Type", "Reference", "Particulars", "Debit", "Credit", "Balance", "Dr/Cr"],
         ["2026-04-01", "", "", "Opening Balance", "", "", "1000.10", "Dr"],
-        ["2026-04-01", "Sales", "S-001", "Acme Stores", "250.00", "", "1250.10", "Dr"],
+        ["2026-04-01", "Sales", "S-001", "Sales invoice", "250.00", "", "1250.10", "Dr"],
         ["2026-04-01", "Receipt", "RCPT-001", "Receipt", "", "100.00", "1150.10", "Dr"],
         [],
         ["", "", "", "Totals", "250.00", "100.00", "1150.10", "Dr"],
