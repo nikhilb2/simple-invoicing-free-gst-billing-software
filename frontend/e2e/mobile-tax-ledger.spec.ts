@@ -13,7 +13,8 @@ test('tax ledger dates and references stay on one line as phone rows are recycle
     ledger_name: 'Example Company Local Supplies', gst_excluded: false,
   }));
   // Exercise the real routed ledger and virtualizer without creating any bills.
-  await page.route('**/api/**', async (route) => {
+  // By pathname: a '**/api/**' glob also catches the dev server's /src/api/client.ts module.
+  await page.route((url) => url.pathname.startsWith('/api/'), async (route) => {
     const data: Record<string, unknown> = {
       '/api/auth/me': { id: 1, active_company_id: 1, role: 'admin', company_role: 'admin', first_invoice_tour_status: 'completed' },
       '/api/company/': { id: 1, name: 'Example Company', currency_code: 'INR' },
