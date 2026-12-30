@@ -1,7 +1,8 @@
 """A ledger statement says which bills are paid and what each payment was for (#1943)."""
 
+import csv
 from datetime import datetime
-from io import BytesIO
+from io import BytesIO, StringIO
 
 import pytest
 from pypdf import PdfReader
@@ -137,6 +138,35 @@ def test_a_sales_invoice_gets_the_same_marks_and_no_supplier_number(client, db_s
 
     assert entry["particulars"] == "Sales invoice"
     assert (entry["supplier_invoice_number"], entry["payment_status"], entry["remaining_amount"]) == (None, "partial", 600.0)
+
+
+def test_csv_adds_the_new_columns_at_the_end(client, supplier):
+    response = client.get("/api/ledgers/1/statement/csv", params=PERIOD)
+    rows = list(csv.reader(StringIO(response.content.decode("utf-8-sig"))))
+
+    assert rows[0][8:] == ["Supplier bill no.", "Status", "Amount left", "Against bills"]
+    assert {row[2]: (row[3], *row[8:]) for row in rows[2:-2]} == {
+        "PINV-2026-001": ("Purchase bill · Paid", "SGT/241", "Paid", "0.00", ""),
+        "PINV-2026-002": ("Purchase bill · Part paid, ₹2,720.00 left", "SGT/256", "Part paid", "2720.00", ""),
+        "PINV-2026-003": ("Purchase bill · Unpaid", "", "Unpaid", "3360.00", ""),
+        "PAY-2026-001": (
+            "Payment (upi) · for SGT/241 ₹8,400.00, SGT/256 ₹4,000.00", "", "", "", "SGT/241; SGT/256",
+        ),
+    }
+
+
+def test_csv_escapes_a_supplier_number_that_looks_like_a_formula(client, db_session, supplier):
+    bill = _bill("PINV-2026-004", 100, datetime(2026, 12, 22), supplier_number="=1+1")
+    db_session.add(bill)
+    db_session.flush()
+    db_session.add(_payment("PAY-2026-002", datetime(2026, 12, 23), {bill: 100}))
+    db_session.commit()
+
+    response = client.get("/api/ledgers/1/statement/csv", params=PERIOD)
+    by_number = {row[2]: row for row in csv.reader(StringIO(response.content.decode("utf-8-sig"))) if row}
+
+    assert by_number["PINV-2026-004"][8] == "'=1+1"
+    assert by_number["PAY-2026-002"][11] == "'=1+1"
 
 
 def test_pdf_prints_the_marks_the_bills_and_the_note(client, supplier):

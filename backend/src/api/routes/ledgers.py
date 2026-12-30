@@ -51,6 +51,7 @@ from src.services.invoice_payments import auto_allocate_outstanding_invoices, bu
 # from here; the statement PDF itself is now rendered by src.services.share_documents.
 from src.services.pdf_templates import _build_day_book_html, _build_statement_html  # noqa: F401
 from src.services.pdf_templates.builders import _e, _fmt_rate
+from src.services.statement_lines import against_bill_numbers, bill_status_label, statement_line
 from src.services.share_documents import get_ledger as get_shared_ledger, render_statement_pdf
 from src.services.gst_tax_service import b2cl_limit, gstr1_section, india_now, invoice_filing_pos, is_b2cl_invoice, is_interstate_pos, needs_place_of_supply
 from src.services.uqc import hsn_uqc
@@ -1472,20 +1473,32 @@ def download_ledger_statement_csv(
 
     csv_buffer = StringIO(newline="")
     writer = csv.writer(csv_buffer)
-    writer.writerow(["Date", "Voucher Type", "Reference", "Particulars", "Debit", "Credit", "Balance", "Dr/Cr"])
+    # New columns go at the end, so a sheet or import built on the first eight still works.
+    writer.writerow([
+        "Date", "Voucher Type", "Reference", "Particulars", "Debit", "Credit", "Balance", "Dr/Cr",
+        "Supplier bill no.", "Status", "Amount left", "Against bills",
+    ])
+    currency = active_company.currency_code or "INR"
 
     opening_balance = Decimal(str(statement_data.opening_balance))
-    writer.writerow([from_date.isoformat(), "", "", "Opening Balance", "", "", *_statement_balance_cells(opening_balance)])
+    writer.writerow([
+        from_date.isoformat(), "", "", "Opening Balance", "", "",
+        *_statement_balance_cells(opening_balance), "", "", "", "",
+    ])
 
     for entry in statement_data.entries:
         writer.writerow([
             entry.date.date().isoformat(),
             csv_text(entry.voucher_type),
             csv_text(entry.reference_number),
-            csv_text(entry.particulars),
+            csv_text(str(statement_line(entry, currency))),
             f"{entry.debit:.2f}" if entry.debit > 0 else "",
             f"{entry.credit:.2f}" if entry.credit > 0 else "",
             *_statement_balance_cells(Decimal(str(entry.balance))),
+            csv_text(entry.supplier_invoice_number),
+            bill_status_label(entry),
+            f"{entry.remaining_amount:.2f}" if entry.remaining_amount is not None else "",
+            csv_text("; ".join(against_bill_numbers(entry))),
         ])
 
     writer.writerow([])
@@ -1497,6 +1510,7 @@ def download_ledger_statement_csv(
         f"{statement_data.period_debit:.2f}",
         f"{statement_data.period_credit:.2f}",
         *_statement_balance_cells(Decimal(f"{statement_data.closing_balance:.2f}")),
+        "", "", "", "",
     ])
 
     csv_bytes = csv_buffer.getvalue().encode("utf-8-sig")

@@ -9,6 +9,11 @@ from src.models.payment import Payment
 from src.models.user import User, UserRole
 
 PERIOD = {"from_date": "2026-04-01", "to_date": "2026-04-30"}
+CSV_HEADER = [
+    "Date", "Voucher Type", "Reference", "Particulars", "Debit", "Credit", "Balance", "Dr/Cr",
+    "Supplier bill no.", "Status", "Amount left", "Against bills",
+]
+NO_BILL = ["", "", "", ""]
 
 
 def _company(company_id: int, name: str) -> CompanyProfile:
@@ -108,13 +113,13 @@ def test_statement_csv_has_opening_running_balance_and_totals(client, db_session
     )
     assert response.content.startswith("﻿".encode("utf-8"))
     assert _rows(response) == [
-        ["Date", "Voucher Type", "Reference", "Particulars", "Debit", "Credit", "Balance", "Dr/Cr"],
-        ["2026-04-01", "", "", "Opening Balance", "", "", "500.00", "Dr"],
-        ["2026-04-03", "Sales", "S-001", "Sales invoice", "1000.10", "", "1500.10", "Dr"],
-        ["2026-04-04", "Receipt", "RCPT-001", "Receipt (bank)", "", "400.20", "1099.90", "Dr"],
-        ["2026-04-05", "Purchase", "P-001", "Purchase bill", "", "2000.30", "900.40", "Cr"],
+        CSV_HEADER,
+        ["2026-04-01", "", "", "Opening Balance", "", "", "500.00", "Dr", *NO_BILL],
+        ["2026-04-03", "Sales", "S-001", "Sales invoice · Unpaid", "1000.10", "", "1500.10", "Dr", "", "Unpaid", "1000.10", ""],
+        ["2026-04-04", "Receipt", "RCPT-001", "Receipt (bank)", "", "400.20", "1099.90", "Dr", *NO_BILL],
+        ["2026-04-05", "Purchase", "P-001", "Purchase bill · Unpaid", "", "2000.30", "900.40", "Cr", "", "Unpaid", "2000.30", ""],
         [],
-        ["", "", "", "Totals", "1000.10", "2400.50", "900.40", "Cr"],
+        ["", "", "", "Totals", "1000.10", "2400.50", "900.40", "Cr", *NO_BILL],
     ]
 
 
@@ -134,7 +139,7 @@ def test_statement_csv_totals_match_the_json_statement(client, db_session):
     assert float(totals[5]) == round(statement["period_credit"], 2)
     assert signed(totals) == round(statement["closing_balance"], 2)
     # The last running balance is the closing balance.
-    assert entries[-1][6:] == totals[6:]
+    assert entries[-1][6:8] == totals[6:8]
 
 
 def test_statement_csv_for_an_empty_period_still_has_opening_and_totals(client, db_session):
@@ -142,9 +147,9 @@ def test_statement_csv_for_an_empty_period_still_has_opening_and_totals(client, 
 
     rows = _rows(client.get("/api/ledgers/1/statement/csv", params={"from_date": "2026-06-01", "to_date": "2026-06-30"}))
 
-    assert rows[1] == ["2026-06-01", "", "", "Opening Balance", "", "", "801.40", "Cr"]
+    assert rows[1] == ["2026-06-01", "", "", "Opening Balance", "", "", "801.40", "Cr", *NO_BILL]
     assert rows[2] == []
-    assert rows[3] == ["", "", "", "Totals", "0.00", "0.00", "801.40", "Cr"]
+    assert rows[3] == ["", "", "", "Totals", "0.00", "0.00", "801.40", "Cr", *NO_BILL]
 
 
 def test_statement_csv_shows_a_settled_balance_as_zero_without_a_side(client, db_session):
@@ -162,8 +167,8 @@ def test_statement_csv_shows_a_settled_balance_as_zero_without_a_side(client, db
     rows = _rows(client.get("/api/ledgers/1/statement/csv", params=PERIOD))
 
     # 0.10 + 0.20 - 0.30 is not 0 in floats.
-    assert rows[-3][6:] == ["0.00", ""]
-    assert rows[-1] == ["", "", "", "Totals", "0.30", "0.30", "0.00", ""]
+    assert rows[-3][6:8] == ["0.00", ""]
+    assert rows[-1] == ["", "", "", "Totals", "0.30", "0.30", "0.00", "", *NO_BILL]
 
 
 def test_statement_json_shows_a_settled_balance_as_a_clean_zero(client, db_session):
@@ -308,12 +313,12 @@ def test_statement_csv_has_a_single_opening_row_first(client, db_session):
     response = client.get("/api/ledgers/1/statement/csv", params=FY)
 
     assert _rows(response) == [
-        ["Date", "Voucher Type", "Reference", "Particulars", "Debit", "Credit", "Balance", "Dr/Cr"],
-        ["2026-04-01", "", "", "Opening Balance", "", "", "1000.10", "Dr"],
-        ["2026-04-01", "Sales", "S-001", "Sales invoice", "250.00", "", "1250.10", "Dr"],
-        ["2026-04-01", "Receipt", "RCPT-001", "Receipt", "", "100.00", "1150.10", "Dr"],
+        CSV_HEADER,
+        ["2026-04-01", "", "", "Opening Balance", "", "", "1000.10", "Dr", *NO_BILL],
+        ["2026-04-01", "Sales", "S-001", "Sales invoice · Unpaid", "250.00", "", "1250.10", "Dr", "", "Unpaid", "250.00", ""],
+        ["2026-04-01", "Receipt", "RCPT-001", "Receipt", "", "100.00", "1150.10", "Dr", *NO_BILL],
         [],
-        ["", "", "", "Totals", "250.00", "100.00", "1150.10", "Dr"],
+        ["", "", "", "Totals", "250.00", "100.00", "1150.10", "Dr", *NO_BILL],
     ]
 
 
