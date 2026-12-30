@@ -13,7 +13,8 @@ from datetime import date, datetime
 
 from src.models.buyer import Buyer as Ledger
 from src.models.company import CompanyProfile
-from src.schemas.ledger import LedgerStatementEntry
+from src.schemas.ledger import LedgerStatementEntry, LedgerStatementInvoiceAllocation
+from src.services.pdf_templates import ledger_template
 from src.services.pdf_templates.ledger_template import _build_statement_html
 
 
@@ -220,3 +221,81 @@ class TestRunningBalance:
 
     def test_a_period_with_entries_does_not_say_it_is_empty(self):
         assert "No entries in this period" not in self.render_balance()
+
+
+class TestPaidStatus:
+    """What a bill is called and whether it is paid (#1943)."""
+
+    def bill(self, **overrides) -> LedgerStatementEntry:
+        defaults = dict(
+            voucher_type="Purchase",
+            reference_number="PINV-2026-002",
+            supplier_invoice_number="SGT/256",
+            particulars="Purchase bill",
+            debit=0.0,
+            credit=6720.0,
+            payment_status="partial",
+            remaining_amount=2720.0,
+        )
+        defaults.update(overrides)
+        return make_entry(**defaults)
+
+    def payment(self, *allocations: LedgerStatementInvoiceAllocation) -> LedgerStatementEntry:
+        return make_entry(
+            entry_type="payment",
+            voucher_type="Payment",
+            reference_number="PAY-2026-002",
+            particulars="Payment (upi)",
+            invoice_allocations=list(allocations),
+        )
+
+    def test_supplier_number_leads_with_ours_under_it(self):
+        html = render(entries=[self.bill()])
+        assert '<td>SGT/256<span class="our-number">PINV-2026-002</span></td>' in html
+
+    def test_our_number_alone_without_a_supplier_number(self):
+        html = render(entries=[self.bill(supplier_invoice_number=None)])
+        assert "<td>PINV-2026-002</td>" in html
+        assert 'class="our-number"' not in html
+
+    def test_each_status_in_words(self):
+        html = render(entries=[
+            self.bill(payment_status="paid", remaining_amount=0.0),
+            self.bill(),
+            self.bill(payment_status="unpaid", remaining_amount=6720.0),
+        ])
+        assert 'Purchase bill · <strong class="bill-status bill-status--paid">Paid</strong></td>' in html
+        assert 'Purchase bill · <strong class="bill-status bill-status--partial">Part paid</strong>, ₹2,720.00 left</td>' in html
+        assert 'Purchase bill · <strong class="bill-status bill-status--unpaid">Unpaid</strong></td>' in html
+
+    def test_payment_names_its_one_bill_without_an_amount(self):
+        html = render(entries=[self.payment(
+            LedgerStatementInvoiceAllocation(
+                invoice_id=2, invoice_number="PINV-2026-002", supplier_invoice_number="SGT/256", allocated_amount=4000,
+            ),
+        )])
+        assert "Payment (upi) · for SGT/256</td>" in html
+
+    def test_payment_over_two_bills_gives_each_amount(self):
+        html = render(entries=[self.payment(
+            LedgerStatementInvoiceAllocation(invoice_id=1, supplier_invoice_number="SGT/241", allocated_amount=5000),
+            LedgerStatementInvoiceAllocation(invoice_id=2, invoice_number="PINV-2026-002", allocated_amount=3400),
+        )])
+        assert "Payment (upi) · for SGT/241 ₹5,000.00, PINV-2026-002 ₹3,400.00</td>" in html
+
+    def test_payment_without_bills_keeps_its_text(self):
+        assert "<td>Payment (upi)</td>" in render(entries=[self.payment()])
+
+    def test_says_what_day_the_marks_are_for(self, monkeypatch):
+        monkeypatch.setattr(ledger_template, "india_today", lambda: date(2026, 12, 27))
+        assert "Paid / Unpaid as on 27 Dec 2026." in render(entries=[self.bill()])
+        # Nothing is marked, so there is nothing to date.
+        assert "Paid / Unpaid as on" not in render(entries=[self.payment()])
+
+    def test_escapes_the_supplier_number(self):
+        html = render(entries=[
+            self.bill(supplier_invoice_number="<b>1</b>"),
+            self.payment(LedgerStatementInvoiceAllocation(invoice_id=1, supplier_invoice_number="<b>1</b>", allocated_amount=1)),
+        ])
+        assert "<b>1</b>" not in html
+        assert html.count("&lt;b&gt;1&lt;/b&gt;") == 2

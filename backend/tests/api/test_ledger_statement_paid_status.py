@@ -1,8 +1,10 @@
 """A ledger statement says which bills are paid and what each payment was for (#1943)."""
 
 from datetime import datetime
+from io import BytesIO
 
 import pytest
+from pypdf import PdfReader
 
 from src.models.buyer import Buyer
 from src.models.company import CompanyProfile
@@ -135,3 +137,17 @@ def test_a_sales_invoice_gets_the_same_marks_and_no_supplier_number(client, db_s
 
     assert entry["particulars"] == "Sales invoice"
     assert (entry["supplier_invoice_number"], entry["payment_status"], entry["remaining_amount"]) == (None, "partial", 600.0)
+
+
+def test_pdf_prints_the_marks_the_bills_and_the_note(client, supplier):
+    response = client.get("/api/ledgers/1/statement/pdf", params=PERIOD)
+
+    assert response.status_code == 200, response.text
+    text = " ".join(" ".join(page.extract_text() for page in PdfReader(BytesIO(response.content)).pages).split())
+    assert "Purchase bill · Paid" in text
+    assert "Part paid, ₹2,720.00 left" in text
+    assert "Purchase bill · Unpaid" in text
+    assert "for SGT/241 ₹8,400.00, SGT/256 ₹4,000.00" in text
+    assert "Paid / Unpaid as on" in text
+    # Only in the two headings, not on every line.
+    assert text.count("Shree Ganesh Traders") == 3

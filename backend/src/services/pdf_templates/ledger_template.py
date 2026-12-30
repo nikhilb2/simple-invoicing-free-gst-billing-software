@@ -11,7 +11,9 @@ from src.schemas.ledger import DayBookEntry, LedgerStatementEntry
 # Re-exported from builders.py (the shared home for currency formatting, see
 # issue #819) so existing imports of `_fmt_inr` from this module keep working.
 from .builders import _fmt_currency, _fmt_inr
+from src.services.gst_tax_service import india_today
 from src.services.pdf_paper import ReportPaper, page_css
+from src.services.statement_lines import statement_line
 
 __all__ = ["_fmt_inr"]
 
@@ -287,6 +289,24 @@ def _build_day_book_html(
 
 
 
+def _statement_voucher_cell(entry: LedgerStatementEntry) -> str:
+    """The supplier's bill number with ours small under it, or just our number."""
+    ours = _e(entry.reference_number) if entry.reference_number else _e(entry.voucher_type)
+    if not entry.supplier_invoice_number:
+        return ours
+    return f'{_e(entry.supplier_invoice_number)}<span class=\"our-number\">{ours}</span>'
+
+
+def _statement_particulars_cell(entry: LedgerStatementEntry, currency: str) -> str:
+    line = statement_line(entry, currency)
+    if not line.status:
+        return _e(str(line))
+    return (
+        f'{_e(line.before)}<strong class=\"bill-status bill-status--{_e(entry.payment_status)}\">'
+        f"{_e(line.status)}</strong>{_e(line.after)}"
+    )
+
+
 def _build_statement_html(
     ledger: Ledger,
     company: CompanyProfile | None,
@@ -318,18 +338,13 @@ def _build_statement_html(
         entry_date = entry.date.strftime("%d %b %Y") if entry.date else "N/A"
         dr = _fmt_currency(entry.debit, currency) if entry.debit > 0 else ""
         cr = _fmt_currency(entry.credit, currency) if entry.credit > 0 else ""
-        ref_number = (
-            _e(entry.reference_number)
-            if entry.reference_number
-            else _e(entry.voucher_type)
-        )
         note = f'<span class=\"entry-note\">{_e(entry.notes)}</span>' if entry.notes else ""
         ref = f' &middot; Ref: {_e(entry.payment_reference)}' if entry.payment_reference else ""
         entry_rows += f"""
         <tr>
           <td>{_e(entry_date)}</td>
-          <td>{ref_number}</td>
-          <td>{_e(entry.particulars)}{ref}{note}</td>
+          <td>{_statement_voucher_cell(entry)}</td>
+          <td>{_statement_particulars_cell(entry, currency)}{ref}{note}</td>
           <td class=\"right\">{dr}</td>
           <td class=\"right\">{cr}</td>
           <td class=\"right balance-cell\">{format_balance_dr_cr(entry.balance, currency)}</td>
@@ -338,6 +353,11 @@ def _build_statement_html(
         # Also under a brought-forward row, as on screen: the party owed
         # something before, and nothing moved in this period.
         entry_rows += '<tr><td colspan="6" style="text-align:center;color:#9ca3af;">No entries in this period</td></tr>'
+
+    # The marks show how a bill stands today, not at the end of the period.
+    status_note = ""
+    if any(entry.payment_status for entry in entries):
+        status_note = f" Paid / Unpaid as on {india_today().strftime('%d %b %Y')}."
 
     company_name = _e(company.name) if company else "Company"
     company_address = _e(company.address) if company else ""
@@ -497,6 +517,14 @@ def _build_statement_html(
     margin-top: -8px;
     margin-bottom: 16px;
   }}
+  .our-number {{
+    display: block;
+    font-size: 0.8em;
+    color: #6b7280;
+  }}
+  .bill-status--paid {{ color: #166534; }}
+  .bill-status--partial {{ color: #92400e; }}
+  .bill-status--unpaid {{ color: #991b1b; }}
   .entry-note {{
     display: block;
     margin-top: 2px;
@@ -603,7 +631,7 @@ def _build_statement_html(
         {entry_rows}
       </tbody>
     </table>
-    <p class=\"muted balance-legend\">Dr = amount due to {company_name}. Cr = amount due to {_e(ledger.name)}.</p>
+    <p class=\"muted balance-legend\">Dr = amount due to {company_name}. Cr = amount due to {_e(ledger.name)}.{status_note}</p>
   </section>
 
   <section class=\"footer\">
