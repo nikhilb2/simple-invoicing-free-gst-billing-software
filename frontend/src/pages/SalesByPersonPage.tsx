@@ -18,6 +18,7 @@ import StatusToasts from '../components/StatusToasts';
 import useMediaQuery, { NARROW_QUERY } from '../hooks/useMediaQuery';
 import formatCurrency, { formatDate, plural } from '../utils/formatting';
 import type { DateRange } from '../utils/dateRanges';
+import { paymentStatusChip } from '../utils/paymentStatus';
 import {
   BILL_STATUS_OPTIONS,
   BILLS_PAGE_SIZE,
@@ -37,7 +38,6 @@ import {
   noBillsMessage,
   orderSummaryRows,
   parseSalesReportFilters,
-  paymentStatusChip,
   personLabel,
   reportEmailAttachmentHint,
   reportEmailCanSendTo,

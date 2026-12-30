@@ -18,7 +18,6 @@ import {
   personLabel,
   orderSummaryRows,
   parseSalesReportFilters,
-  paymentStatusChip,
   rangeLabel,
   reportShareIntro,
   reportShareLabel,
@@ -118,12 +117,6 @@ describe('filters in the URL', () => {
 });
 
 describe('words', () => {
-  it('uses the Dashboard words and chips for payment status', () => {
-    expect(paymentStatusChip('paid')).toEqual({ label: 'Paid', className: 'status-chip status-chip--success' });
-    expect(paymentStatusChip('partial')).toEqual({ label: 'Part paid', className: 'status-chip status-chip--pending' });
-    expect(paymentStatusChip('unpaid')).toEqual({ label: 'Unpaid', className: 'status-chip status-chip--error' });
-  });
-
   it('labels the range', () => {
     expect(rangeLabel({ fromDate: '2026-04-01', toDate: '2027-03-31' })).toBe('1 Apr 2026 – 31 Mar 2027');
     expect(betweenLabel({ fromDate: '2026-11-01', toDate: '2026-11-30' })).toBe('1 Nov and 30 Nov');

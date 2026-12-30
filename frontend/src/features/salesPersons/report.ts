@@ -283,13 +283,6 @@ export function orderSummaryRows(rows: SalesSummaryRow[]): SalesSummaryRow[] {
   return [...rows].sort((a, b) => rank(a) - rank(b));
 }
 
-/** The Dashboard's words and chips for a bill's payment status. */
-export function paymentStatusChip(status: string): { label: string; className: string } {
-  if (status === 'paid') return { label: 'Paid', className: 'status-chip status-chip--success' };
-  if (status === 'partial') return { label: 'Part paid', className: 'status-chip status-chip--pending' };
-  return { label: 'Unpaid', className: 'status-chip status-chip--error' };
-}
-
 /** `Payment received` shows on Unpaid and Part paid bills, to people who can record payments. */
 export function showPaymentReceived(bill: Pick<PersonBill, 'payment_status' | 'balance' | 'ledger_id'>, canRecord: boolean): boolean {
   return canRecord && bill.payment_status !== 'paid' && bill.balance > 0 && Boolean(bill.ledger_id);
