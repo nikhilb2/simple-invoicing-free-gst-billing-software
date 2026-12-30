@@ -5,20 +5,14 @@ const ADMIN_EMAIL = (globalThis as any).process?.env?.E2E_ADMIN_EMAIL || 'admin@
 const ADMIN_PASSWORD = (globalThis as any).process?.env?.E2E_ADMIN_PASSWORD || 'Admin@123';
 
 /**
- * The financial year that was active before the running test first switched
- * years with ensureAndActivateFY: its id, null when none was active, undefined
- * when the test has not switched. Tests run one at a time (workers: 1).
- */
-let activeFYBeforeTest: number | null | undefined;
-
-/**
  * Custom fixture that provides an already-authenticated page.
  * Logs in once and stores the auth token in localStorage so every
  * test starts on an authenticated session.
  *
- * A test that switched the active financial year gets the year it found put
- * back when it ends, so later specs (gstr1, payment vouchers) don't run in a
- * far-future year the FY specs left active.
+ * A test that leaves another financial year active (through
+ * ensureAndActivateFY or the sidebar switcher) gets the year it started with
+ * put back when it ends, so later specs (gstr1, payment vouchers) don't run in
+ * whatever year an FY spec left active.
  */
 export const test = base.extend<{ authedPage: Page }>({
   authedPage: async ({ page }, use) => {
@@ -27,16 +21,20 @@ export const test = base.extend<{ authedPage: Page }>({
     await page.fill('#password', ADMIN_PASSWORD);
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     await expect(page).toHaveURL('/', { timeout: Number((globalThis as any).process?.env?.E2E_EXPECT_TIMEOUT_MS || '5000') });
-    activeFYBeforeTest = undefined;
+    const atStart = await activeFY(page);
     await use(page);
-    const restoreId = activeFYBeforeTest;
-    activeFYBeforeTest = undefined;
-    if (typeof restoreId === 'number') await activateFYById(page, restoreId);
+    if (atStart.id === null) return; // No year to put back: there is no "deactivate".
+    // A test that logged out or left the app can't have changed the year, and
+    // one that switched company changed another company's: leave both alone.
+    const atEnd = await activeFY(page).catch(() => atStart);
+    if (atEnd.companyId === atStart.companyId && atEnd.id !== atStart.id) {
+      await activateFYById(page, atStart.id);
+    }
   },
 });
 
-/** The id of the company's active financial year, or null when none is. */
-async function activeFYId(page: Page): Promise<number | null> {
+/** The active company and the id of its active financial year (null when none is). */
+async function activeFY(page: Page): Promise<{ companyId: string | null; id: number | null }> {
   return page.evaluate(async () => {
     const headers: Record<string, string> = {};
     const token = localStorage.getItem('token');
@@ -46,7 +44,7 @@ async function activeFYId(page: Page): Promise<number | null> {
     const response = await fetch('/api/financial-years/', { headers });
     if (!response.ok) throw new Error(`/financial-years/ -> ${response.status}`);
     const years = (await response.json()) as Array<{ id: number; is_active: boolean }>;
-    return years.find((year) => year.is_active)?.id ?? null;
+    return { companyId, id: years.find((year) => year.is_active)?.id ?? null };
   });
 }
 
@@ -458,8 +456,6 @@ export async function ensureFY(page: Page, startYear: number, label: string): Pr
  * year then stayed inactive and the next page showed the old year's data.
  */
 export async function ensureAndActivateFY(page: Page, startYear: number, label: string) {
-  // Remember the year to put back when the test ends (authedPage does it).
-  if (activeFYBeforeTest === undefined) activeFYBeforeTest = await activeFYId(page);
   const created = await ensureFY(page, startYear, label);
   const fyButton = page.getByTestId('fy-switcher');
   const listbox = page.locator('[role="listbox"]');
