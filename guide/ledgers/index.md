@@ -67,7 +67,15 @@ Click a ledger to open its statement.
 
 Cancelled invoices and payments are left out.
 
-Receipts and payments show which invoices they settled, marked **Full**, **Partial** or **Unpaid**. From an entry you can view the invoice, open the receipt PDF, or edit or cancel the payment.
+Each invoice is marked **Paid**, **Part paid** (with the amount left) or **Unpaid**. The mark shows how the invoice stands today, not at the end of the period. A purchase bill is titled with the supplier's bill number when it has one, with your own number beside it.
+
+Receipts and payments show which bills they were made against, with the same marks. From an entry you can view the invoice, open the receipt PDF, or edit or cancel the payment.
+
+### See only unpaid or paid bills
+
+Use **All**, **Unpaid** and **Paid** above the entries. **Unpaid** includes part-paid bills and shows the total left to pay or collect. **Unpaid** and **Paid** list bills only, so payments and the running balance are hidden.
+
+This changes the screen only. The PDF, CSV, email and shared link always have every entry.
 
 ## Actions on a ledger
 
@@ -80,7 +88,7 @@ Its arrow opens **Send Reminder**, **Create Invoice**, **New credit note**, **Sh
 Click **Preview / PDF**, which appears when the period has entries. You can then:
 
 - **Download** the PDF or **Print** it
-- **Export CSV**, with date, type, reference, debit, credit and running balance
+- **Export CSV**, with date, type, reference, debit, credit, running balance, supplier bill number, paid status, amount left and the bills each payment was made against
 - **Email** the PDF for the period shown
 - **Share** a public link limited to that period, and send it on WhatsApp. You can revoke the link later
 
