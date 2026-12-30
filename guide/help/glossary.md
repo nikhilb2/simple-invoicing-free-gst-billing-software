@@ -1,6 +1,6 @@
 ---
-title: "GST terms: B2B, B2CL, B2CS and B2BA"
-description: "What B2B, B2CL, B2CS and B2BA mean in GSTR-1 and GSTR-2B, with the ₹1 lakh limit, plus HSN, SAC, ITC, place of supply and other GST terms."
+title: "B2B, B2CL, B2CS and B2BA meaning in GST"
+description: "B2CL is a sale over ₹1 lakh to an unregistered buyer in another state; B2CS, other unregistered sales; B2BA, an amended B2B bill (also in GSTR-2B)."
 ---
 
 # GST terms and glossary

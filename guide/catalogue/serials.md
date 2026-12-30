@@ -1,6 +1,6 @@
 ---
-title: "Serial numbers and IMEIs on GST invoices"
-description: "Must a GST invoice show a product's serial number or IMEI? What Rule 46 asks for, and how to track, scan and print serials from purchase to sale."
+title: "Serial number in invoice: what GST asks"
+description: "In a GST invoice the serial number is the bill's own number (Rule 46(b)), not the product's. When to print serials or IMEIs, and how to track them."
 ---
 
 # Serial numbers and IMEIs

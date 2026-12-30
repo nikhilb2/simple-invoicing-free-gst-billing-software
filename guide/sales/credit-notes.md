@@ -1,6 +1,6 @@
 ---
-title: "Credit note in GST: meaning and format"
-description: "What a credit note is in GST, when to issue one, what it must contain under Rule 53, the 30 November deadline, and how to make one free."
+title: "Credit note in GST: when and how to issue"
+description: "A credit note cuts a GST bill you already issued: goods returned, overcharged or short. When to issue it, what Rule 53 asks, and the 30 November deadline."
 ---
 
 # Credit note in GST
