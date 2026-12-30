@@ -6,6 +6,7 @@ import {
   expectSuccess,
   uniqueSku,
   uniqueGstin,
+  fillCompanyGstin,
   selectComboboxOption,
   clickNavLink,
   openNewCreditNote,
@@ -52,7 +53,7 @@ test.describe('GSTR-1 filing', () => {
     await expect(page.locator('#company-name')).toBeVisible({ timeout });
     await page.fill('#company-name', 'E2E Test Company Pvt Ltd');
     await page.fill('#company-address', '42 Playwright Avenue, Bangalore');
-    await page.fill('#company-gst', uniqueGstin(HOME_STATE));
+    await fillCompanyGstin(page, uniqueGstin(HOME_STATE));
     await page.fill('#company-phone', '+91 8080808080');
     await page.selectOption('#company-currency', 'INR');
     await page.click('button:has-text("Save company details")');

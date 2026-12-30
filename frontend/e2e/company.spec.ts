@@ -1,4 +1,4 @@
-import { test, expect, expectSuccess, uniqueGstin } from './fixtures';
+import { test, expect, expectSuccess, fillCompanyGstin, uniqueGstin } from './fixtures';
 
 test.describe('Company Profile', () => {
   // Company left the main rail in the sidebar redesign — the only way to it in
@@ -70,7 +70,7 @@ test.describe('Company Profile', () => {
 
     await page.fill('#company-name', 'E2E Test Company Pvt Ltd');
     await page.fill('#company-address', '42 Playwright Avenue, Bangalore');
-    await page.fill('#company-gst', uniqueGstin('29'));
+    await fillCompanyGstin(page, uniqueGstin('29'));
     await page.fill('#company-phone', '+91 8080808080');
     await page.selectOption('#company-currency', 'INR');
     await page.fill('#company-email', 'e2e@testcompany.com');
@@ -96,7 +96,7 @@ test.describe('Company Profile', () => {
 
     await page.fill('#company-name', 'Bank Details Corp');
     await page.fill('#company-address', '100 Finance Rd, Mumbai');
-    await page.fill('#company-gst', uniqueGstin());
+    await fillCompanyGstin(page, uniqueGstin());
     await page.fill('#company-phone', '+91 7070707070');
     await page.click('button:has-text("Save company details")');
     await expectSuccess(page, 'Company profile saved');
@@ -161,7 +161,7 @@ test.describe('Company Profile', () => {
 
     await page.fill('#company-name', 'Pay QR Corp');
     await page.fill('#company-address', '5 QR Street, Pune');
-    await page.fill('#company-gst', uniqueGstin());
+    await fillCompanyGstin(page, uniqueGstin());
 
     const saveAndReload = async (enabled: boolean) => {
       await page.locator('#company-show-pay-qr').setChecked(enabled);
@@ -192,7 +192,7 @@ test.describe('Company Profile', () => {
 
     await page.fill('#company-name', 'UPI Button Corp');
     await page.fill('#company-address', '6 UPI Street, Pune');
-    await page.fill('#company-gst', uniqueGstin());
+    await fillCompanyGstin(page, uniqueGstin());
 
     const saveAndReload = async (enabled: boolean) => {
       await page.locator(toggle).setChecked(enabled);
@@ -221,7 +221,7 @@ test.describe('Company Profile', () => {
     const companyName = `Persist Co ${Date.now().toString(36)}`;
     await page.fill('#company-name', companyName);
     await page.fill('#company-address', 'Persist Street');
-    await page.fill('#company-gst', uniqueGstin());
+    await fillCompanyGstin(page, uniqueGstin());
     await page.fill('#company-phone', '+91 6060606060');
     await page.click('button:has-text("Save company details")');
     await expectSuccess(page, 'Company profile saved');

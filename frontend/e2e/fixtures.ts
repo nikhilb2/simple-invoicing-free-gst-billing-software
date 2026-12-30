@@ -262,6 +262,16 @@ export function uniqueGstin(stateCode = '27') {
 }
 
 /**
+ * Types a GSTIN into the company form with the PAN it contains (characters 3
+ * to 12). The API refuses a PAN that doesn't match the GSTIN (#1971), and the
+ * form keeps the PAN saved with the previous GSTIN.
+ */
+export async function fillCompanyGstin(page: Page, gstin: string) {
+  await page.fill('#company-gst', gstin);
+  await page.fill('#company-pan', gstin.slice(2, 12));
+}
+
+/**
  * Which rail section owns each primary nav link.
  *
  * Mirrors PRIMARY_NAV in src/config/navigation.ts. It is duplicated rather
