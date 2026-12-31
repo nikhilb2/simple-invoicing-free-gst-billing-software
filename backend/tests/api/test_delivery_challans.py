@@ -479,7 +479,7 @@ def test_edit_to_a_number_in_use_is_refused(setup):
 
 def test_edit_to_a_date_in_another_financial_year_is_refused(setup):
     s = setup
-    today = date.today()
+    today = india_today()
     later = ok(s.client.post("/api/financial-years/", json={
         "label": "LATER-FY",
         "start_date": date(today.year + 2, 1, 1).isoformat(),

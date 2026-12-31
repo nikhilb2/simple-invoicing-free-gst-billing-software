@@ -246,9 +246,8 @@ def test_voucher_type_cannot_be_flipped_under_a_credit_note(client, db_session, 
 # counter too.
 
 def _this_year() -> int:
-    from datetime import datetime
-
-    return datetime.now().year
+    # India's year, as the API dates the invoice by it (not the server's UTC clock).
+    return india_today().year
 
 
 @contextmanager
@@ -280,6 +279,11 @@ def as_persistent_admin(db_session):
         yield user
     finally:
         app.dependency_overrides[get_current_user] = previous
+
+
+def _seeded_fy_start_year(client, headers) -> int:
+    financial_year, = client.get("/api/financial-years/", headers=headers).json()
+    return int(financial_year["start_date"][:4])
 
 
 def _bootstrap_company(client, name: str) -> tuple[int, dict]:
@@ -367,13 +371,17 @@ def test_a_second_company_numbers_its_notes_independently(client, db_session):
         _, alpha_headers, alpha_buyer, alpha_invoice = _bootstrap_company(client, "Alpha Corp")
         _, beta_headers, beta_buyer, beta_invoice = _bootstrap_company(client, "Beta Corp")
 
+        # CN-YYYY prints the year the financial year starts in (2026 for a note on 1 Jan 2027),
+        # so read it from the year each company was seeded with, not from the calendar.
+        fy_year = _seeded_fy_start_year(client, alpha_headers)
+
         alpha_status, alpha_number = _issue_credit_note(client, alpha_headers, alpha_buyer, alpha_invoice)
         assert alpha_status == 201, alpha_number
-        assert alpha_number == f"CN-{_this_year()}-001"
+        assert alpha_number == f"CN-{fy_year}-001"
 
         beta_status, beta_number = _issue_credit_note(client, beta_headers, beta_buyer, beta_invoice)
         assert beta_status == 201, beta_number
-        assert beta_number == f"CN-{_this_year()}-001"
+        assert beta_number == f"CN-{_seeded_fy_start_year(client, beta_headers)}-001"
 
 
 def test_a_number_already_in_the_registry_is_skipped(client, db_session):

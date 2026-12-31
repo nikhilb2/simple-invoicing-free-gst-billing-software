@@ -280,7 +280,7 @@ def test_edit_replaces_lines_and_keeps_the_number(setup):
 
 def test_a_date_in_another_financial_year_is_refused_on_edit(setup):
     client, ledger, product = setup
-    today = date.today()
+    today = india_today()
     later = ok(client.post("/api/financial-years/", json={
         "label": "LATER-FY",
         "start_date": date(today.year + 2, 1, 1).isoformat(),
@@ -498,7 +498,8 @@ def test_a_blank_validity_never_expires(setup):
     client, ledger, product = setup
     quote = create_quotation(
         client, ledger["id"], product["id"],
-        quotation_date=(date.today() - timedelta(days=400)).isoformat(),
+        # The first day of the seeded year: a year or more ago, and inside that year even in January.
+        quotation_date=date(india_today().year - 1, 1, 1).isoformat(),
         valid_until=None,
     )
     assert quote["is_expired"] is False

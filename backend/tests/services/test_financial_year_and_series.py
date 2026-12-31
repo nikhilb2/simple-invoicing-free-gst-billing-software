@@ -11,6 +11,7 @@ import pytest
 
 from src.api.routes.financial_years import _seed_series_for_fy
 from src.services.financial_year import get_fy_for_date
+from src.services.gst_tax_service import india_today
 from src.services.series import _format_number, generate_next_number
 from src.models.financial_year import FinancialYear
 from src.models.invoice_series import InvoiceSeries
@@ -180,7 +181,7 @@ class TestFormatNumber:
 
     def test_yyyy_falls_back_to_today_when_no_date(self):
         s = make_series(1, year_format="YYYY")
-        today_year = str(date.today().year)
+        today_year = str(india_today().year)
         result = _format_number(s, 1, None, invoice_date=None)
         assert today_year in result
 

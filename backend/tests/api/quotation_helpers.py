@@ -20,7 +20,8 @@ def seed_financial_year(client) -> dict:
 
     The API only takes a 12-month year (#1972), so it is widened in the database afterwards.
     """
-    today = date.today()
+    # India's date, as the API dates documents by it (CI runs on UTC; 31 Dec 19:00 UTC is already 1 Jan in India).
+    today = india_today()
     fy = ok(client.post("/api/financial-years/", json={
         "label": "TEST-FY",
         "start_date": date(today.year, 1, 1).isoformat(),
