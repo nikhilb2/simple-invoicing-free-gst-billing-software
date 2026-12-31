@@ -1183,6 +1183,9 @@ def _import_csv_from_content(
     has_stock_column = not headers.isdisjoint(stock_headers)
 
     row_num = 1  # header is row 0
+    # Item Code -> row that saved it. A later row with the same code in the
+    # same file is skipped instead of overwriting the earlier one (#1999).
+    saved_codes: dict[str, int] = {}
     for row in reader:
         row_num += 1
         # csv.DictReader puts any cells beyond the header in a list under the
@@ -1232,6 +1235,16 @@ def _import_csv_from_content(
             continue
 
         sku = item_code.strip().upper()
+
+        if sku in saved_codes:
+            errors.append(
+                {
+                    "row": row_num,
+                    "message": f"{item_name}: Item Code {sku} is already used on row {saved_codes[sku]}.",
+                    "code": "repeated_item_code",
+                }
+            )
+            continue
 
         try:
             selling_price = _csv_number(values.get("selling_price") or 0)
@@ -1368,6 +1381,7 @@ def _import_csv_from_content(
                     db.flush()
 
             updated += 1
+            saved_codes[sku] = row_num
         else:
             # New products from the import always default to a whole-number
             # product (allow_decimal is False), so any fractional stock here
@@ -1400,6 +1414,7 @@ def _import_csv_from_content(
                 db.flush()
 
             created += 1
+            saved_codes[sku] = row_num
 
     db.commit()
     return {"created": created, "updated": updated, "errors": errors}, changed_ids

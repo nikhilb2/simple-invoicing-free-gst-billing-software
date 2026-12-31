@@ -113,6 +113,8 @@ Rows are matched on Item Code:
 - **New code:** a product is created with stock maintained. Missing columns use defaults, including Pieces for a missing or blank Unit.
 - **Existing code:** a column omitted from the file leaves the existing value alone.
 
+Each row needs its own Item Code. If a later row in the file uses a code that an earlier row already saved (`plb` and `PLB` count as the same code), that later row is skipped and the result screen says which row used the code first. Give those rows their own codes, for example PLB-001, PLB-002, and import the file again.
+
 ::: warning Blank cells overwrite values
 For an existing product, a blank cell in a supplied Selling Price, Purchase Price, Tax or Reorder Level column is saved as **0**. A supplied Current Stock column also overwrites the stock figure, with a blank cell meaning **0**, unless the product is serial-tracked. Blank Description, HSN Code and Unit cells leave those values alone.
 :::

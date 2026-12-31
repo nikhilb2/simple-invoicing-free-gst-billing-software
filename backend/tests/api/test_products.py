@@ -804,36 +804,111 @@ def production_session_flushing(monkeypatch):
     monkeypatch.setitem(sessions.kw, "autoflush", False)
 
 
-def test_csv_import_with_a_new_code_on_two_adjacent_rows_applies_the_later_row(client, production_session_flushing):
-    csv_content = (
+def _import(client, csv_content):
+    res = client.post("/api/products/import-csv", files={"file": ("p.csv", csv_content.encode(), "text/csv")})
+    assert res.status_code == 200, res.text
+    return res.json()
+
+
+def test_csv_import_skips_a_new_code_repeated_on_an_adjacent_row(client, production_session_flushing):
+    data = _import(
+        client,
         "Item Name,Item Code,Selling Price,Current Stock\n"
         "Steel Tiffin,TIFR-1,250,10\n"
         "Kadai 2L,KADR-2,650,4\n"
         "Kadai 2L,KADR-2,650,3\n"
-        "Tawa,TAWR-1,400,8\n"
+        "Tawa,TAWR-1,400,8\n",
     )
 
-    res = client.post("/api/products/import-csv", files={"file": ("p.csv", csv_content.encode(), "text/csv")})
-
-    assert res.status_code == 200, res.text
-    data = res.json()
-    assert (data["created"], data["updated"]) == (3, 1)
-    assert data["errors"] == []
-    assert _stock_by_sku(client, "TIFR-1", "KADR-2", "TAWR-1") == {"TIFR-1": 10, "KADR-2": 3, "TAWR-1": 8}
+    assert (data["created"], data["updated"]) == (3, 0)
+    assert data["errors"] == [
+        {"row": 4, "message": "Kadai 2L: Item Code KADR-2 is already used on row 3.", "code": "repeated_item_code"}
+    ]
+    assert _stock_by_sku(client, "TIFR-1", "KADR-2", "TAWR-1") == {"TIFR-1": 10, "KADR-2": 4, "TAWR-1": 8}
 
 
-def test_csv_import_with_a_new_code_repeated_after_another_new_row_applies_the_later_row(client, production_session_flushing):
-    csv_content = (
+def test_csv_import_skips_a_new_code_repeated_after_another_new_row(client, production_session_flushing):
+    data = _import(
+        client,
         "Item Name,Item Code,Selling Price,Current Stock\n"
         "Pan,REPR-1,100,1\n"
         "Lid,REPR-2,50,2\n"
         "Pan,REPR-1,100,7\n"
-        "Pan again,repr-1,100,9\n"
+        "Pan again,repr-1,100,9\n",
     )
 
-    res = client.post("/api/products/import-csv", files={"file": ("p.csv", csv_content.encode(), "text/csv")})
+    assert (data["created"], data["updated"]) == (2, 0)
+    assert [(e["row"], e["message"], e["code"]) for e in data["errors"]] == [
+        (4, "Pan: Item Code REPR-1 is already used on row 2.", "repeated_item_code"),
+        (5, "Pan again: Item Code REPR-1 is already used on row 2.", "repeated_item_code"),
+    ]
+    assert _stock_by_sku(client, "REPR-1", "REPR-2") == {"REPR-1": 1, "REPR-2": 2}
 
-    assert res.status_code == 200, res.text
-    data = res.json()
-    assert (data["created"], data["updated"]) == (2, 2)
-    assert _stock_by_sku(client, "REPR-1", "REPR-2") == {"REPR-1": 9, "REPR-2": 2}
+
+def test_csv_import_of_one_code_on_six_rows_keeps_only_the_first(client, production_session_flushing):
+    data = _import(
+        client,
+        "Item Name,Item Code,HSN Code,Selling Price,Tax,Current Stock\n"
+        "PVC pipe 1 inch (3 m),PLB,3917,180,18,40\n"
+        "CPVC elbow 1/2 inch,PLB,3917,22,18,200\n"
+        "Ball valve 1 inch brass,PLB,8481,340,18,25\n"
+        "Teflon tape 12 mm,PLB,3919,15,18,150\n"
+        "Bib cock chrome,PLB,8481,420,18,30\n"
+        "Solvent cement 100 ml,PLB,3506,95,18,60\n",
+    )
+
+    assert (data["created"], data["updated"], len(data["errors"])) == (1, 0, 5)
+    assert data["errors"][0]["message"] == "CPVC elbow 1/2 inch: Item Code PLB is already used on row 2."
+    assert [e["row"] for e in data["errors"]] == [3, 4, 5, 6, 7]
+    assert all(e["message"].endswith("Item Code PLB is already used on row 2.") for e in data["errors"])
+    items = client.get("/api/products/").json()["items"]
+    assert [(p["name"], p["sku"]) for p in items] == [("PVC pipe 1 inch (3 m)", "PLB")]
+
+
+def test_csv_import_repeated_code_differing_only_in_case_and_spaces_is_skipped(client, production_session_flushing):
+    data = _import(
+        client,
+        "Item Name,Item Code,Selling Price\nFirst,n-3,10\nSecond,N-3,20\nThird, n-3 ,30\n",
+    )
+
+    assert (data["created"], data["updated"]) == (1, 0)
+    assert [e["message"] for e in data["errors"]] == [
+        "Second: Item Code N-3 is already used on row 2.",
+        "Third: Item Code N-3 is already used on row 2.",
+    ]
+
+
+def test_csv_import_repeat_of_a_code_already_in_the_catalogue_updates_once(client, production_session_flushing):
+    _import(client, "Item Name,Item Code,Selling Price,Current Stock\nOld,EXIST-1,10,5\n")
+
+    data = _import(
+        client,
+        "Item Name,Item Code,Selling Price,Current Stock\nNew one,EXIST-1,11,6\nNew two,exist-1,12,7\n",
+    )
+
+    assert (data["created"], data["updated"]) == (0, 1)
+    assert [(e["row"], e["message"]) for e in data["errors"]] == [
+        (3, "New two: Item Code EXIST-1 is already used on row 2.")
+    ]
+    items = client.get("/api/products/").json()["items"]
+    assert [(p["name"], p["price"]) for p in items if p["sku"] == "EXIST-1"] == [("New one", 11)]
+    assert _stock_by_sku(client, "EXIST-1") == {"EXIST-1": 6}
+
+
+def test_csv_import_a_code_counts_as_used_only_once_a_row_with_it_was_saved(client, production_session_flushing):
+    data = _import(
+        client,
+        "Item Name,Item Code,Selling Price,Current Stock\nBad price,SAVE-1,abc,1\nGood price,SAVE-1,25,3\nAgain,SAVE-1,30,4\n",
+    )
+
+    assert (data["created"], data["updated"]) == (1, 0)
+    assert [(e["row"], e.get("code")) for e in data["errors"]] == [(2, None), (4, "repeated_item_code")]
+    assert data["errors"][0]["message"] == "Invalid Selling Price for SAVE-1"
+    assert data["errors"][1]["message"] == "Again: Item Code SAVE-1 is already used on row 3."
+    assert _stock_by_sku(client, "SAVE-1") == {"SAVE-1": 3}
+
+
+def test_csv_import_with_unique_codes_has_no_repeated_code_errors(client, production_session_flushing):
+    data = _import(client, "Item Name,Item Code,Selling Price\nA,U-1,10\nB,U-2,20\nC,U-3,30\n")
+
+    assert (data["created"], data["updated"], data["errors"]) == (3, 0, [])

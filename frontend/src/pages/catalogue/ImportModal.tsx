@@ -16,6 +16,8 @@ import { exportCatalogueCsv } from './exports';
 type ImportError = {
   row: number;
   message: string;
+  /** Set by the backend for a row skipped because an earlier row used its Item Code. */
+  code?: string;
 };
 
 /** The shape POST /products/import-csv answers with. */
@@ -296,6 +298,11 @@ export function ImportSummary({ result, resultRef }: { result: ImportResult; res
   // Row 0 means the whole file was refused (wrong format, empty file), not one row.
   const fileError = changed === 0 && result.errors.length === 1 && result.errors[0].row === 0 ? result.errors[0] : null;
 
+  const repeated = result.errors.filter((err) => err.code === 'repeated_item_code');
+  // The message reads "<name>: Item Code <CODE> is already used on row <n>."
+  const repeatedCode = repeated[0]?.message.match(/Item Code (.+) is already used on row \d+\.$/)?.[1];
+  const repeatedOne = repeated.length === 1;
+
   if (fileError) {
     return (
       <div className="catalogue-import__result" ref={resultRef} tabIndex={-1}>
@@ -331,9 +338,22 @@ export function ImportSummary({ result, resultRef }: { result: ImportResult; res
 
       {hasErrors ? (
         <>
+          {repeated.length > 0 ? (
+            <p className="field-hint">
+              <strong>
+                {repeatedOne
+                  ? '1 row uses an Item Code that is already used higher up in this file.'
+                  : `${repeated.length} rows use an Item Code that is already used higher up in this file.`}
+              </strong>{' '}
+              Each item needs its own Item Code
+              {repeatedCode ? `, for example ${repeatedCode}-001, ${repeatedCode}-002` : ''}, so{' '}
+              {repeatedOne ? 'this row was' : 'these rows were'} skipped. Give {repeatedOne ? 'it its' : 'them their'} own
+              code{repeatedOne ? '' : 's'} and import the file again.
+            </p>
+          ) : null}
           <p className="field-hint">
             {changed > 0
-              ? `The ${changed} valid row${changed === 1 ? '' : 's'} were imported — only the rows below were skipped. Fix them and import the file again; re-importing rows that already went through simply updates them to the same values.`
+              ? `The ${changed} valid row${changed === 1 ? ' was' : 's were'} imported — only the rows below were skipped. Fix them and import the file again; re-importing rows that already went through simply updates them to the same values.`
               : 'No rows were imported. Fix the rows below and import the file again.'}
           </p>
           <ul className="catalogue-import__errors">
