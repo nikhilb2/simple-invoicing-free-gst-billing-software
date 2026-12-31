@@ -118,6 +118,8 @@ export default function CataloguePage() {
   );
   const [importOpen, setImportOpen] = useState(false);
   const [bulkUpdateOpen, setBulkUpdateOpen] = useState(false);
+  // Items in the whole catalogue, asked when Bulk update opens: the list's own total follows its filters.
+  const [bulkCount, setBulkCount] = useState<number | null>(null);
   const [deleteRow, setDeleteRow] = useState<CatalogueRow | null>(null);
   const [exporting, setExporting] = useState<'csv' | 'pdf' | null>(null);
 
@@ -232,6 +234,16 @@ export default function CataloguePage() {
   }, [total]);
 
   const currencyCode = company?.currency_code || 'INR';
+
+  async function openBulkUpdate() {
+    try {
+      const response = await api.get<PaginatedCatalogue>('/products/with-inventory', { params: { page_size: 1 } });
+      setBulkCount(response.data.total);
+    } catch {
+      setBulkCount(null);
+    }
+    setBulkUpdateOpen(true);
+  }
 
   function setParams(next: Record<string, string | null>) {
     const params = new URLSearchParams(searchParams);
@@ -527,7 +539,7 @@ export default function CataloguePage() {
                 Report
               </button>
               <button type="button" className="button button--ghost button--small"
-                onClick={() => setBulkUpdateOpen(true)}>
+                onClick={() => void openBulkUpdate()}>
                 Bulk update
               </button>
               <button
@@ -760,6 +772,11 @@ export default function CataloguePage() {
 
       {bulkUpdateOpen && (
         <BulkUpdateModal
+          productCount={bulkCount}
+          onOpenImport={() => {
+            setBulkUpdateOpen(false);
+            setImportOpen(true);
+          }}
           onClose={() => setBulkUpdateOpen(false)}
           onSaved={(count) => {
             setBulkUpdateOpen(false);

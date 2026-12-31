@@ -132,7 +132,7 @@ def test_product_id_from_another_company_is_unknown(client, db_session):
     foreign = create_product_in(client, other)
     assert first_error(
         client, f"Product ID,Selling Price,Selling Price GST\n{foreign},200,Exclusive\n"
-    ) == "Unknown product ID"
+    ) == f"No item with Product ID {foreign} in your catalogue."
 
 
 def create_product_in(client, company_id, sku="OTHER-1", name="Other product"):
@@ -255,3 +255,73 @@ def test_preview_excel_file_gets_plain_error(client):
     detail = response.json()["detail"]
     assert "Save As" in detail and "CSV UTF-8" in detail
     assert "codec" not in detail.lower()
+
+
+def refused(client, content):
+    response = client.post(f"{BASE}/preview", files={"file": ("changes.csv", content, "text/csv")})
+    assert response.status_code == 400, response.text
+    return response.json()["detail"]
+
+
+def test_import_sheet_is_refused_with_a_code_naming_only_the_columns_found(client):
+    create_product(client)
+    both = refused(client, "Item Name,Item Code,HSN Code,Selling Price,Tax,Current Stock\nPipe,P1,7307,10,18,5\n")
+    assert both["code"] == "bulk_update_import_sheet"
+    assert both["message"] == (
+        "This looks like an import sheet: it has Item Name and Item Code columns. "
+        "Bulk update only reads the file from Download update CSV. "
+        "To add or change items from your own sheet, use Import."
+    )
+    name_only = refused(client, "item_name,Selling Price\nPipe,10\n")
+    assert name_only["code"] == "bulk_update_import_sheet"
+    assert "it has an Item Name column. " in name_only["message"]
+    assert "Item Code" not in name_only["message"]
+    code_only = refused(client, " ITEM CODE ,Product ID\nP1,1\n")
+    assert "it has an Item Code column. " in code_only["message"]
+    assert "Item Name" not in code_only["message"]
+
+
+def test_other_unknown_columns_are_named_up_to_five_then_an_ellipsis(client):
+    create_product(client)
+    few = refused(client, "Product ID,Category,MRP\n1,a,b\n")
+    assert few["code"] == "bulk_update_unknown_columns"
+    assert few["message"] == (
+        "These columns aren't in the update CSV: Category, MRP. "
+        "Keep the column names from Download update CSV."
+    )
+    many = refused(client, "Product ID,C1,C2,C3,C4,C5,C6\n1,a,b,c,d,e,f\n")
+    assert "C1, C2, C3, C4, C5, …." in many["message"]
+    assert "C6" not in many["message"]
+    five = refused(client, "Product ID,C1,C2,C3,C4,C5\n1,a,b,c,d,e\n")
+    assert "C1, C2, C3, C4, C5." in five["message"] and "…" not in five["message"]
+
+
+def test_header_without_product_id_or_name_is_refused(client):
+    create_product(client)
+    detail = refused(client, "Selling Price,Selling Price GST\n10,Exclusive\n")
+    assert detail["code"] == "bulk_update_unknown_columns"
+    assert "Product ID or Product Name" in detail["message"]
+
+
+def test_unknown_product_id_rows_carry_a_code_and_other_rows_do_not(client):
+    first = create_product(client)
+    data = preview(client,
+        "Product ID,Selling Price,Selling Price GST\n"
+        "101,5,Exclusive\n102,5,Exclusive\n"
+        f"{first},-1,Exclusive\n")
+    assert [(e["row"], e["message"], e.get("code")) for e in data["errors"]] == [
+        (2, "No item with Product ID 101 in your catalogue.", "unknown_product_id"),
+        (3, "No item with Product ID 102 in your catalogue.", "unknown_product_id"),
+        (4, "Enter a non-negative number with at most 2 decimal places", None),
+    ]
+
+
+def test_export_csv_still_previews_and_saves(client):
+    product_id = create_product(client)
+    exported = client.get(f"{BASE}/export").content.decode("utf-8-sig")
+    edited = exported.replace(",70.00,Exclusive,100.00,Exclusive,", ",70.00,Exclusive,150,Exclusive,")
+    data = preview(client, edited)
+    assert data["errors"] == []
+    assert data["changes"][0]["fields"]["price"] == {"old": "100.00", "new": "150.00"}
+    assert client.post(f"{BASE}/confirm", json={"token": data["token"]}).json() == {"updated": 1}
+    assert product_id

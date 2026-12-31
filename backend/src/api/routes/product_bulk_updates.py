@@ -38,6 +38,51 @@ COLUMNS = (
 )
 
 
+class RowError(ValueError):
+    def __init__(self, message: str, code: str | None = None):
+        super().__init__(message)
+        self.code = code
+
+
+def header_refusal(fieldnames: list[str]) -> HTTPException | None:
+    """A 400 with a machine code when the header is not the update CSV's, else None."""
+    # Normalised the way the Import endpoint reads its headers.
+    normalised = {name: name.strip().lower().replace(" ", "_") for name in fieldnames}
+    found = [
+        label for label, aliases in (("Item Name", {"item_name", "name"}), ("Item Code", {"item_code", "sku"}))
+        if aliases & set(normalised.values())
+    ]
+    if found:
+        columns = f"{found[0]} and {found[1]} columns" if len(found) > 1 else f"an {found[0]} column"
+        return HTTPException(400, {
+            "code": "bulk_update_import_sheet",
+            "message": (
+                f"This looks like an import sheet: it has {columns}. "
+                "Bulk update only reads the file from Download update CSV. "
+                "To add or change items from your own sheet, use Import."
+            ),
+        })
+    unknown = [name.strip() or "(no name)" for name in fieldnames if name not in COLUMNS]
+    if unknown:
+        names = ", ".join(unknown[:5]) + (", …" if len(unknown) > 5 else "")
+        return HTTPException(400, {
+            "code": "bulk_update_unknown_columns",
+            "message": (
+                f"These columns aren't in the update CSV: {names}. "
+                "Keep the column names from Download update CSV."
+            ),
+        })
+    if not set(fieldnames) & {"Product ID", "Product Name"}:
+        return HTTPException(400, {
+            "code": "bulk_update_unknown_columns",
+            "message": (
+                "The update CSV needs a Product ID or Product Name column. "
+                "Keep the column names from Download update CSV."
+            ),
+        })
+    return None
+
+
 def catalogue(db: Session, company_id: int):
     return db.query(Product).filter(Product.company_id == company_id)
 
@@ -176,8 +221,9 @@ def preview_bulk_update(
         reader = csv.DictReader(io.StringIO(text, newline=""), delimiter=delimiter, strict=True)
         if not reader.fieldnames or len(reader.fieldnames) != len(set(reader.fieldnames)):
             raise ValueError("CSV needs a header with unique column names")
-        if set(reader.fieldnames) - set(COLUMNS) or not set(reader.fieldnames) & {"Product ID", "Product Name"}:
-            raise ValueError("Use the headers from the bulk update CSV export")
+        refusal = header_refusal(reader.fieldnames)
+        if refusal:
+            raise refusal
 
         for cells in reader:
             line = reader.line_num
@@ -190,7 +236,10 @@ def preview_bulk_update(
                 if row["Product ID"]:
                     product = by_id.get(row["Product ID"])
                     if product is None:
-                        raise ValueError("Unknown product ID")
+                        raise RowError(
+                            f"No item with Product ID {row['Product ID']} in your catalogue.",
+                            "unknown_product_id",
+                        )
                     if row["Product Name"] and unprefixed(row["Product Name"]) != product.name.strip().casefold():
                         raise ValueError("Product name does not match the product ID")
                 else:
@@ -209,7 +258,10 @@ def preview_bulk_update(
                         "snapshot": snapshot(product),
                     })
             except ValueError as exc:
-                errors.append({"row": line, "message": str(exc)})
+                error = {"row": line, "message": str(exc)}
+                if isinstance(exc, RowError) and exc.code:
+                    error["code"] = exc.code
+                errors.append(error)
                 if len(errors) >= 100:
                     break
         if len(changes) > MAX_EDITS:

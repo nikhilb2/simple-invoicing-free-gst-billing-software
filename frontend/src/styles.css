@@ -9537,6 +9537,13 @@ a.ledger-chip:focus-visible {
   margin-top: 2px;
 }
 
+/* "Use Import instead" and "Import items from CSV" in the Bulk update dialog:
+   a 44px target on a phone. */
+.button.bulk-update__import-button { align-self: flex-start; }
+@media (max-width: 767px) {
+  .button.bulk-update__import-button { min-height: 44px; }
+}
+
 /* ══ Catalogue ═══════════════════════════════════════════════════════════
    The unified Products & Stock page. Replaces the three list treatments that
    Products, Inventory and Products & Inventory each invented for themselves:
