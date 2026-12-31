@@ -1,4 +1,4 @@
-import { test, expect, expectSuccess, uniqueGstin, selectComboboxOption, clickNavLink, chooseVoucherType, showVoucherTypeDropdown } from './fixtures';
+import { test, expect, expectSuccess, uniqueGstin, selectComboboxOption, clickNavLink, chooseVoucherType, showVoucherTypeDropdown, activateCurrentFY } from './fixtures';
 
 test.describe('Payment Vouchers from Invoices Page', () => {
   /**
@@ -107,6 +107,9 @@ test.describe('Payment Vouchers from Invoices Page', () => {
   // active, not test.fail/fixme: the failure is intermittent.
   test('payment number reflects saved series suffix', async ({ authedPage: page }) => {
     const ledgerName = await createLedger(page, '-suffix');
+    // Settings edits the active year's series, but the voucher is dated today and
+    // numbered from today's year: they must be the same year.
+    await activateCurrentFY(page);
 
     await page.goto('/settings/company');
     await expect(page.locator('h2:has-text("Invoice series")')).toBeVisible({ timeout: Number((globalThis as any).process?.env?.E2E_EXPECT_TIMEOUT_MS || '5000') });

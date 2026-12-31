@@ -10,7 +10,7 @@ import {
   selectComboboxOption,
   clickNavLink,
   openNewCreditNote,
-  createProduct, chooseVoucherType, showPlaceOfSupplyField, ensureSalesData } from './fixtures';
+  createProduct, chooseVoucherType, showPlaceOfSupplyField, ensureSalesData, activateCurrentFY } from './fixtures';
 
 /**
  * GSTR-1 from the invoice form to the file the portal receives.
@@ -236,12 +236,20 @@ test.describe('GSTR-1 filing', () => {
   });
 
   test('the page opens on one whole month and refuses a range that is not a return period', async ({ authedPage: page }) => {
+    // A closed year left active by another spec opens on that year's March instead.
+    await activateCurrentFY(page);
     await page.goto('/gstr1');
 
-    const from = await page.locator('#gstr1-from').inputValue();
-    const to = await page.locator('#gstr1-to').inputValue();
-    expect(from.endsWith('-01')).toBe(true);
-    expect(to.slice(0, 7)).toBe(from.slice(0, 7));
+    // The period is set again once the financial years load, so read both dates
+    // together until they settle; one read each could straddle that change.
+    const readPeriod = async () => ({
+      from: await page.locator('#gstr1-from').inputValue(),
+      to: await page.locator('#gstr1-to').inputValue(),
+    });
+    await expect.poll(async () => {
+      const { from, to } = await readPeriod();
+      return from.endsWith('-01') && to.slice(0, 7) === from.slice(0, 7);
+    }, { timeout }).toBe(true);
 
     await page.fill('#gstr1-from', '2026-04-01');
     await page.fill('#gstr1-to', '2027-03-31');

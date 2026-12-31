@@ -494,6 +494,20 @@ export async function ensureAndActivateFY(page: Page, startYear: number, label: 
 }
 
 /**
+ * Helper: make the April–March year that holds today (browser's local date)
+ * the active one, as on a fresh account.
+ *
+ * Specs share one company, so a test must not count on the year another spec
+ * left active. On 31 Dec 2026 a closed year (2025-26) was active when the
+ * GSTR-1 and payment-number specs ran, and both failed on main.
+ */
+export async function activateCurrentFY(page: Page) {
+  const today = new Date();
+  const startYear = today.getMonth() >= 3 ? today.getFullYear() : today.getFullYear() - 1;
+  await ensureAndActivateFY(page, startYear, `${startYear}-${String((startYear + 1) % 100).padStart(2, '0')}`);
+}
+
+/**
  * Helper: tick "Search all FY" on the invoice feed.
  *
  * The checkbox lives in the Filters panel, which is collapsed until the
