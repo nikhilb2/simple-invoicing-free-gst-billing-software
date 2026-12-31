@@ -36,7 +36,7 @@ describe('ImportSummary', () => {
     code: 'repeated_item_code',
   });
 
-  test('repeated Item Code rows get one bold line with real counts, then the usual hint', () => {
+  test('repeated Item Code rows get one paragraph as in the mockup: bold line, explanation, rows imported', () => {
     const html = render({
       created: 1,
       updated: 0,
@@ -46,9 +46,9 @@ describe('ImportSummary', () => {
     expect(html).toContain(
       'Each item needs its own Item Code, for example PLB-001, PLB-002, so these rows were skipped. Give them their own codes and import the file again.',
     );
-    expect(html).toContain('The 1 valid row was imported');
+    expect(html).toContain('import the file again. The 1 valid row was imported.</p>');
     expect(html).not.toContain('row were imported');
-    expect(html.indexOf('<strong>')).toBeLessThan(html.indexOf('The 1 valid row was imported'));
+    expect(html).not.toContain('only the rows below were skipped');
     expect(html).toContain('A: Item Code PLB is already used on row 2.');
   });
 
@@ -68,6 +68,16 @@ describe('ImportSummary', () => {
     const html = render({ created: 1, updated: 0, errors: [{ row: 3, message: 'Invalid Selling Price for X' }] });
     expect(html).not.toContain('<strong>');
     expect(html).not.toContain('higher up in this file');
+  });
+
+  test('repeated rows with nothing imported say so in the same paragraph', () => {
+    const html = render({ created: 0, updated: 0, errors: [repeated(3, 'A')] });
+    expect(html).toContain('import the file again. No rows were imported.</p>');
+  });
+
+  test('other row errors keep the usual hint with the plural fixed', () => {
+    const html = render({ created: 1, updated: 0, errors: [{ row: 3, message: 'Invalid Selling Price for X' }] });
+    expect(html).toContain('The 1 valid row was imported — only the rows below were skipped.');
   });
 
   test('a repeated-code message without the code field is not treated as one', () => {

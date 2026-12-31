@@ -348,14 +348,18 @@ export function ImportSummary({ result, resultRef }: { result: ImportResult; res
               Each item needs its own Item Code
               {repeatedCode ? `, for example ${repeatedCode}-001, ${repeatedCode}-002` : ''}, so{' '}
               {repeatedOne ? 'this row was' : 'these rows were'} skipped. Give {repeatedOne ? 'it its' : 'them their'} own
-              code{repeatedOne ? '' : 's'} and import the file again.
+              code{repeatedOne ? '' : 's'} and import the file again.{' '}
+              {changed > 0
+                ? `The ${changed} valid row${changed === 1 ? ' was' : 's were'} imported.`
+                : 'No rows were imported.'}
             </p>
-          ) : null}
-          <p className="field-hint">
-            {changed > 0
-              ? `The ${changed} valid row${changed === 1 ? ' was' : 's were'} imported — only the rows below were skipped. Fix them and import the file again; re-importing rows that already went through simply updates them to the same values.`
-              : 'No rows were imported. Fix the rows below and import the file again.'}
-          </p>
+          ) : (
+            <p className="field-hint">
+              {changed > 0
+                ? `The ${changed} valid row${changed === 1 ? ' was' : 's were'} imported — only the rows below were skipped. Fix them and import the file again; re-importing rows that already went through simply updates them to the same values.`
+                : 'No rows were imported. Fix the rows below and import the file again.'}
+            </p>
+          )}
           <ul className="catalogue-import__errors">
             {result.errors.map((err) => (
               <li className="catalogue-import__error" key={`${err.row}-${err.message}`}>
