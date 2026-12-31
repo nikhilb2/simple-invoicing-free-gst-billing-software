@@ -13,7 +13,7 @@ const renderState = vi.hoisted(() => {
     clear: () => undefined,
   });
 
-  return { statement: null as LedgerStatement | null, nullStateCalls: 0 };
+  return { statement: null as LedgerStatement | null, paymentToCancel: null as LedgerStatementEntry | null, nullStateCalls: 0 };
 });
 
 vi.mock('../context/FYContext', () => ({
@@ -32,6 +32,8 @@ vi.mock('react', async (importOriginal) => {
         renderState.nullStateCalls += 1;
         if (renderState.nullStateCalls === 1) return [baseLedger, vi.fn()];
         if (renderState.nullStateCalls === 2) return [renderState.statement, vi.fn()];
+        // The ninth nullable state is the payment selected for cancellation.
+        if (renderState.nullStateCalls === 9) return [renderState.paymentToCancel, vi.fn()];
       }
       if (initial === true) return [false, vi.fn()];
       return actual.useState(initial as never);
@@ -85,8 +87,9 @@ function makeStatement(overrides: Partial<LedgerStatement>): LedgerStatement {
   };
 }
 
-function renderLedgerView(statement: LedgerStatement | null) {
+function renderLedgerView(statement: LedgerStatement | null, paymentToCancel: LedgerStatementEntry | null = null) {
   renderState.statement = statement;
+  renderState.paymentToCancel = paymentToCancel;
   renderState.nullStateCalls = 0;
   return renderToStaticMarkup(
     <QueryClientProvider client={new QueryClient()}>
@@ -222,5 +225,41 @@ describe('LedgerViewPage paid status on bills (issue 1943)', () => {
     expect(html).toContain('class="scope-preset scope-preset--on" aria-pressed="true">All</button>');
     expect(html).toContain('aria-pressed="false">Unpaid</button>');
     expect(html).toContain('aria-pressed="false">Paid</button>');
+  });
+});
+
+
+describe('LedgerViewPage payment cancellation confirmation', () => {
+  const firstReceipt: LedgerStatementEntry = {
+    ...sampleEntry, entry_type: 'payment', voucher_type: 'Receipt', reference_number: 'PAY-2026-001',
+    date: '2026-12-20', debit: 0, credit: 5000,
+  };
+  const secondReceipt: LedgerStatementEntry = {
+    ...firstReceipt, entry_id: 11, reference_number: 'PAY-2026-002', date: '2026-12-24', credit: 3200,
+    invoice_allocations: [{ invoice_id: 42, invoice_number: 'INV-42', allocated_amount: 3200 }],
+  };
+  const cancelMessage = (html: string) => html.match(/<p id="confirm-dialog-message"[^>]*>(.*?)<\/p>/)?.[1] ?? '';
+
+  it('identifies the selected receipt rather than the other receipt', () => {
+    const html = renderLedgerView(makeStatement({ entries: [firstReceipt, secondReceipt] }), secondReceipt);
+    const message = cancelMessage(html);
+    expect(message).toContain('₹3,200.00 from Anil Gupta Traders on');
+    expect(message).toContain('white-space:nowrap">24-12-2026</span>');
+    expect(message).toContain('Receipt PAY-2026-002');
+    expect(message).not.toContain('PAY-2026-001');
+    expect(message).toContain('The bills it paid will show as unpaid again.');
+    expect(message).toContain('This cannot be undone.');
+  });
+
+  it('labels a payment out and omits missing references and empty allocations', () => {
+    const payment: LedgerStatementEntry = {
+      ...firstReceipt, voucher_type: 'Payment', debit: 123456.78, credit: 0, reference_number: null,
+      invoice_allocations: [],
+    };
+    const message = cancelMessage(renderLedgerView(makeStatement({ entries: [payment] }), payment));
+    expect(message).toContain('₹1,23,456.78 to Anil Gupta Traders on');
+    expect(message).not.toContain('table-subtext');
+    expect(message).not.toContain('The bills it paid');
+    expect(message).toContain('This cannot be undone.');
   });
 });
