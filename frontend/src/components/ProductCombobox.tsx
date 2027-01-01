@@ -45,11 +45,17 @@ type ProductComboboxProps = {
   /** What the add row and the 0-match line call a product. The invoice line says "item". */
   noun?: string;
   required?: boolean;
+  /**
+   * Focus the box when `id` changes (not on mount): with the list open, or
+   * without, so the list does not cover what sits under the box. The text is
+   * selected either way, ready to type over.
+   */
+  focusRequest?: { id: number; open: boolean };
   /** Defaults to "Search by name or SKU…"; the invoice line says "Search or add an item" (#1219). */
   placeholder?: string;
 };
 
-export default function ProductCombobox({ id, products, value, onChange, onQueryChange, onLeaveUnpicked, onUnpick, listOffset = 0, onClear, onCreateNew, noun = 'product', required, placeholder = 'Search by name or SKU…' }: ProductComboboxProps) {
+export default function ProductCombobox({ id, products, value, onChange, onQueryChange, onLeaveUnpicked, onUnpick, listOffset = 0, onClear, onCreateNew, noun = 'product', required, placeholder = 'Search by name or SKU…', focusRequest }: ProductComboboxProps) {
   // The item last picked here. A pick from the server's search may be missing from `products` (#1374).
   const [picked, setPicked] = useState<Product | null>(null);
   const selectedProduct = knownPick(products, value, picked);
@@ -65,6 +71,7 @@ export default function ProductCombobox({ id, products, value, onChange, onQuery
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const skipOpenOnFocus = useRef(false);
   const latestRequest = useRef(0);
   // The item that was picked before its name was typed over (#1374), for Escape and for typing the same name back.
   // `product` is null for a saved line's item that isn't known here; Escape fetches it.
@@ -106,6 +113,19 @@ export default function ProductCombobox({ id, products, value, onChange, onQuery
     if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
     latestRequest.current += 1;
   }, []);
+
+  const requestedFocus = useRef(focusRequest?.id ?? 0);
+  useEffect(() => {
+    if (!focusRequest || focusRequest.id === requestedFocus.current) return;
+    requestedFocus.current = focusRequest.id;
+    skipOpenOnFocus.current = !focusRequest.open;
+    inputRef.current?.focus();
+    skipOpenOnFocus.current = false;
+    // Already focused: no focus event, so set the list and selection here.
+    if (focusRequest.open) { setOpen(true); setActiveIndex(-1); }
+    else setOpen(false);
+    inputRef.current?.select();
+  }, [focusRequest]);
 
   // When typing: use server results (already filtered). When not typing: show full prop list.
   const suggestions = open
@@ -279,12 +299,12 @@ export default function ProductCombobox({ id, products, value, onChange, onQuery
      that match it, not on every product (#1297, as #1252 for the customer box). */
   function handleFocus() {
     const filter = filtersOnFocus(query, selectedProduct ? productInputLabel(selectedProduct) : null);
-    setOpen(true);
+    if (!skipOpenOnFocus.current) setOpen(true);
     setSearching(filter);
     setTyped(false);
     setActiveIndex(-1);
     inputRef.current?.select();
-    if (filter) searchServer(query);
+    if (filter && !skipOpenOnFocus.current) searchServer(query);
   }
 
   const listboxId = `${id}-listbox`;

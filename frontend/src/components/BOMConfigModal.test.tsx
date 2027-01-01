@@ -43,6 +43,29 @@ describe('the parts editor wording', () => {
     }
   });
 
+  it('shows one styled message under the add row, and returns focus to the picker', () => {
+    // The error and success lines use the shared styled classes, inside the
+    // add form after the button row, not plain text above the form.
+    expect(source).toContain('<p className="form-error" role="alert">{message.text}</p>');
+    expect(source).toContain("className=\"field-hint\" role=\"status\"");
+    expect(source).toContain("color: 'var(--color-success-text)'");
+    expect(source).not.toContain('error-message');
+    expect(source).not.toContain('success-message');
+    expect(source.indexOf('form-error')).toBeGreaterThan(source.indexOf('Add part'));
+    // Every attempt clears the old message first.
+    expect(source.match(/setMessage\(clearBomMessage\(\)\)/g)?.length).toBeGreaterThanOrEqual(3);
+    // Focus goes back to the part picker with its list closed.
+    expect(source).toContain('focusRequest={pickerFocus}');
+    expect(source).toContain('open: false');
+    const combobox = readFileSync(
+      fileURLToPath(new URL('./ProductCombobox.tsx', import.meta.url)),
+      'utf8',
+    );
+    expect(combobox).toContain('focusRequest?: { id: number; open: boolean }');
+    expect(combobox).toContain('skipOpenOnFocus');
+    expect(combobox).toContain('inputRef.current?.select()');
+  });
+
   it('keeps the old words out of what the user sees', () => {
     for (const text of [
       'Bill of Materials',
