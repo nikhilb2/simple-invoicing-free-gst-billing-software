@@ -28,7 +28,7 @@ Simple Invoicing is free. [Sign up for free](https://app.gstbill.in/register?utm
 
 ## Does it cost anything?
 
-The hosted Simple Invoicing app is free, and so is connecting it to an assistant. Whether your ChatGPT plan allows custom connectors (MCP) is decided by OpenAI, not by Simple Invoicing. See OpenAI's help page, [Connecting custom MCP servers in ChatGPT](https://help.openai.com/en/articles/12584461-developer-mode-and-mcp-apps-in-chatgpt).
+The hosted Simple Invoicing app is free, and so is connecting it to an assistant. Whether your ChatGPT plan allows custom connectors (MCP) is decided by OpenAI, not by Simple Invoicing. See OpenAI's help page, [Connecting custom MCP servers in ChatGPT](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt).
 
 ## Video: connect ChatGPT
 
