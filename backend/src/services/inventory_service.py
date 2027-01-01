@@ -9,10 +9,11 @@ InventoryManager service — centralizes all inventory quantity operations:
 
 import logging
 from collections import defaultdict
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from decimal import Decimal
+from typing import NamedTuple
 
 from fastapi import HTTPException
 from sqlalchemy import case, func
@@ -133,12 +134,31 @@ def defer_shortfall(db: Session, product_id: int) -> bool:
     return True
 
 
+class StockShortage(NamedTuple):
+    """One product that a sale needs more of than is on hand."""
+
+    product_id: int
+    product_name: str
+    available: Decimal
+    required: Decimal
+
+    def body(self) -> dict:
+        return {
+            "product_id": self.product_id,
+            "product_name": self.product_name,
+            "available": _plain_quantity(self.available),
+            "required": _plain_quantity(self.required),
+        }
+
+
 class InsufficientStockError(HTTPException):
     """HTTP 400 for a sale that needs more stock than is on hand.
 
     ``detail`` stays a plain string, so every caller that reads it keeps working.
     The app's handler also puts the fields below in the response body, so the
-    invoice composer can offer to add the missing stock.
+    invoice composer can offer to add the missing stock. The top-level product
+    fields are the first short product's; ``shortages`` lists every short product
+    in bill order, the first one included.
     """
 
     def __init__(
@@ -150,11 +170,15 @@ class InsufficientStockError(HTTPException):
         required: Decimal,
         document: str = "this invoice",
         detail: str | None = None,
+        shortages: Sequence[StockShortage] | None = None,
     ) -> None:
         self.product_id = product_id
         self.product_name = product_name
         self.available = available
         self.required = required
+        self.shortages = list(shortages) if shortages else [
+            StockShortage(product_id, product_name, available, required)
+        ]
         super().__init__(
             status_code=400,
             detail=(
@@ -170,6 +194,35 @@ class InsufficientStockError(HTTPException):
             ),
         )
 
+    @classmethod
+    def for_shortages(
+        cls, shortages: Sequence[StockShortage], *, document: str = "this invoice"
+    ) -> "InsufficientStockError":
+        """One refusal for every short product, in the order given (at least one)."""
+        first = shortages[0]
+        detail = None
+        if len(shortages) > 1:
+            listed = ", ".join(
+                f"{s.product_name} ({_plain_quantity(s.available)} in stock, "
+                f"needs {_plain_quantity(s.required)})"
+                for s in shortages
+            )
+            detail = (
+                f"Not enough stock for {len(shortages)} items on {document}: {listed}. "
+                "Add stock for these products and try again. If you don't keep count "
+                "of their stock, edit the products and turn off stock counting "
+                "(Maintain inventory) instead."
+            )
+        return cls(
+            product_id=first.product_id,
+            product_name=first.product_name,
+            available=first.available,
+            required=first.required,
+            document=document,
+            detail=detail,
+            shortages=shortages,
+        )
+
     def body(self) -> dict:
         return {
             "detail": self.detail,
@@ -178,6 +231,7 @@ class InsufficientStockError(HTTPException):
             "product_name": self.product_name,
             "available": _plain_quantity(self.available),
             "required": _plain_quantity(self.required),
+            "shortages": [shortage.body() for shortage in self.shortages],
         }
 
 
@@ -303,19 +357,8 @@ class InventoryManager:
             context,
         )
 
-    def check_availability(
-        self,
-        product_id: int,
-        quantity: Decimal,
-        *,
-        company_id: int | None,
-        product_name: str,
-        document: str = "this invoice",
-    ) -> None:
-        """Raise HTTP 400 if there is insufficient stock for a sales item.
-
-        Only call this when *voucher_type* is ``"sales"``.
-        """
+    def _on_hand(self, product_id: int, company_id: int | None) -> Decimal:
+        """Stock on hand for *product_id*, read without locking or creating a row."""
         inventory_query = self.db.query(Inventory).filter(
             Inventory.product_id == product_id
         )
@@ -331,22 +374,51 @@ class InventoryManager:
                 )
             )
         inventory = inventory_query.first()
-        on_hand = Decimal(str(inventory.quantity or 0)) if inventory else Decimal("0")
+        return Decimal(str(inventory.quantity or 0)) if inventory else Decimal("0")
+
+    def find_shortage(
+        self,
+        product_id: int,
+        quantity: Decimal,
+        *,
+        company_id: int | None,
+        product_name: str,
+    ) -> StockShortage | None:
+        """The shortfall if there is insufficient stock for a sales item, else None.
+
+        Does not raise, so a caller can check every product before refusing.
+        A product whose check is deferred (:func:`defer_shortfall`) is never short.
+        """
+        on_hand = self._on_hand(product_id, company_id)
         if on_hand < quantity and not defer_shortfall(self.db, product_id):
             logger.warning(
                 "inventory: insufficient stock for product_id=%s "
                 "(available=%s required=%s)",
                 product_id,
-                inventory.quantity if inventory else 0,
+                on_hand,
                 quantity,
             )
-            raise InsufficientStockError(
-                product_id=product_id,
-                product_name=product_name,
-                available=on_hand,
-                required=quantity,
-                document=document,
-            )
+            return StockShortage(product_id, product_name, on_hand, quantity)
+        return None
+
+    def check_availability(
+        self,
+        product_id: int,
+        quantity: Decimal,
+        *,
+        company_id: int | None,
+        product_name: str,
+        document: str = "this invoice",
+    ) -> None:
+        """Raise HTTP 400 if there is insufficient stock for a sales item.
+
+        Only call this when *voucher_type* is ``"sales"``.
+        """
+        shortage = self.find_shortage(
+            product_id, quantity, company_id=company_id, product_name=product_name
+        )
+        if shortage is not None:
+            raise InsufficientStockError.for_shortages([shortage], document=document)
 
     # ------------------------------------------------------------------
     # Invoice-level operations
@@ -566,11 +638,34 @@ class InventoryManager:
                     item.quantity, payload.voucher_type
                 )
 
-        for product_id in set(existing_effect) | set(next_effect):
-            delta = next_effect[product_id] - existing_effect[product_id]
-            if delta == 0:
-                continue
+        # Bill order: the products on the new bill as they first appear, then any
+        # that only the old bill held.
+        ordered = list(dict.fromkeys(item.product_id for item in payload.items))
+        ordered += [pid for pid in existing_effect if pid not in next_effect]
+        moves = [
+            (product_id, next_effect[product_id] - existing_effect[product_id])
+            for product_id in ordered
+        ]
+        moves = [(product_id, delta) for product_id, delta in moves if delta != 0]
 
+        if payload.voucher_type == "sales":
+            # Look at every product before the first write, so one refusal names
+            # them all. A single shortfall falls through to update_quantity, which
+            # words it for this edit.
+            shortages = []
+            for product_id, delta in moves:
+                if delta >= 0:
+                    continue
+                on_hand = self._on_hand(product_id, company_id)
+                if on_hand + delta < 0 and not defer_shortfall(self.db, product_id):
+                    product = products.get(product_id) or self._get_product(
+                        product_id, company_id, context
+                    )
+                    shortages.append(StockShortage(product_id, product.name, on_hand, -delta))
+            if len(shortages) > 1:
+                raise InsufficientStockError.for_shortages(shortages)
+
+        for product_id, delta in moves:
             product = products.get(product_id) or self._get_product(product_id, company_id, context)
             self.update_quantity(
                 product_id,
