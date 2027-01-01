@@ -4,11 +4,13 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import api, { getApiErrorMessage } from '../../../api/client';
 import ProductCombobox from '../../../components/ProductCombobox';
 import SerialChips from './SerialChips';
+import StockAddSheet from './StockAddSheet';
 import { useEscapeClose } from '../../../hooks/useEscapeClose';
 import { useDialogFocus } from '../../../hooks/useDialogFocus';
 import { fetchProducts } from '../../../features/invoices/api';
 import { invoiceQueryKeys } from '../../../features/invoices/queryKeys';
 import { useInvoiceComposerStore } from '../../../store/useInvoiceComposerStore';
+import { stockAdjustmentHint } from '../../../features/invoices/stockAddRows';
 import type { StockFormState } from '../types';
 
 /* An adjustment on a serial-tracked product names the units it moves, so this
@@ -22,7 +24,7 @@ export default function StockUpdateModal() {
   const queryClient = useQueryClient();
   const showStockUpdateModal = useInvoiceComposerStore((state) => state.showStockUpdateModal);
   const stockUpdateStart = useInvoiceComposerStore((state) => state.stockUpdateStart);
-  const setStockShortage = useInvoiceComposerStore((state) => state.setStockShortage);
+  const setStockShortages = useInvoiceComposerStore((state) => state.setStockShortages);
   const closeStockUpdateModal = useInvoiceComposerStore((state) => state.closeStockUpdateModal);
   const setFeedbackError = useInvoiceComposerStore((state) => state.setFeedbackError);
   const setFeedbackSuccess = useInvoiceComposerStore((state) => state.setFeedbackSuccess);
@@ -40,7 +42,8 @@ export default function StockUpdateModal() {
   /* Opened from a "not enough stock" error: start on that product, asking for
      the units that were missing. */
   useEffect(() => {
-    if (showStockUpdateModal && stockUpdateStart) {
+    // Two or more items open the Add stock rows, which keep their own numbers.
+    if (showStockUpdateModal && stockUpdateStart && (stockUpdateStart.shortages?.length ?? 0) < 2) {
       setStockForm({
         ...createInitialStockForm(),
         productId: String(stockUpdateStart.productId),
@@ -101,7 +104,16 @@ export default function StockUpdateModal() {
       await api.post('/inventory/adjust', payload);
       setStockForm(createInitialStockForm());
       closeStockUpdateModal();
-      setStockShortage(null);
+      /* From the notice, only the items this form was for leave it; a multi-item
+         notice keeps the rest. */
+      const fromNotice = stockUpdateStart?.shortages;
+      setStockShortages(
+        fromNotice
+          ? useInvoiceComposerStore.getState().stockShortages.filter(
+              (shortage) => !fromNotice.some((done) => done.productId === shortage.productId),
+            )
+          : [],
+      );
       setFeedbackSuccess(
         stockUpdateStart
           ? 'Stock added. Your invoice is still filled in, so you can create it now.'
@@ -119,12 +131,31 @@ export default function StockUpdateModal() {
     return null;
   }
 
+  const addRows = stockUpdateStart?.shortages && stockUpdateStart.shortages.length >= 2 ? stockUpdateStart.shortages : null;
+  if (addRows) {
+    return (
+      <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="stock-modal-title">
+        <div ref={panelRef} tabIndex={-1} className="modal-panel" style={{ outline: 'none' }}>
+          <div className="panel__header">
+            <div>
+              <p className="eyebrow">Inventory</p>
+              <h2 id="stock-modal-title" className="nav-panel__title">Add stock</h2>
+            </div>
+            <ModalCloseButton onClick={closeStockUpdateModal} label="Close add stock" />
+          </div>
+          <StockAddSheet shortages={addRows} />
+        </div>
+      </div>
+    );
+  }
+
   const selectedProduct = stockForm.productId
     ? products.find((product) => product.id === Number(stockForm.productId))
     : null;
   const adjustment = Number(stockForm.adjustment);
   const trackedUnits = selectedProduct?.track_serials && Number.isFinite(adjustment) ? Math.abs(Math.trunc(adjustment)) : 0;
   const serialsComplete = trackedUnits === 0 || stockForm.serials.length === trackedUnits;
+  const hintLines = stockAdjustmentHint(stockUpdateStart);
 
   return (
     <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="stock-modal-title">
@@ -175,7 +206,7 @@ export default function StockUpdateModal() {
           </div>
           {stockError ? <div className="form-error" role="alert">{stockError}</div> : null}
           <div className="field-hint">
-            Use positive numbers to increase stock, negative numbers (like -5) to decrease stock.
+            {hintLines.length === 1 ? hintLines[0] : hintLines.map((line) => <div key={line}>{line}</div>)}
           </div>
           {trackedUnits > 0 ? (
             <div className="field serial-line">

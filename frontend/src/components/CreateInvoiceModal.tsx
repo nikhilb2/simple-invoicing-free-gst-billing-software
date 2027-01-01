@@ -24,7 +24,7 @@ import { invoiceDraftSnapshot, shouldRetakePristine } from '../utils/invoiceDraf
 import ProductCombobox from './ProductCombobox';
 import LedgerCombobox from './LedgerCombobox';
 import { withLedger } from '../utils/typedLedgerMatch';
-import { readStockShortage, type StockShortage } from '../features/invoices/stockShortage';
+import { readStockShortages, shortageListSentence, type StockShortage } from '../features/invoices/stockShortage';
 import SerialChips from '../pages/invoices/components/SerialChips';
 import TcsFields from '../pages/invoices/components/TcsFields';
 import { fetchLastSalesBill, fetchTcsSections } from '../features/invoices/api';
@@ -107,7 +107,8 @@ export default function CreateInvoiceModal({
   }, [items]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-  const [stockShortage, setStockShortage] = useState<StockShortage | null>(null);
+  const [stockShortages, setStockShortages] = useState<StockShortage[]>([]);
+  const stockShortage = stockShortages[0] ?? null;
   const [currencyCode, setCurrencyCode] = useState('INR');
   const [companyGst, setCompanyGst] = useState<string | null>(null);
   const [pristineSnapshot, setPristineSnapshot] = useState<string | null>(null);
@@ -301,7 +302,7 @@ export default function CreateInvoiceModal({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setStockShortage(null);
+    setStockShortages([]);
     /* A tracked line with no serials is worth nothing and the backend refuses it.
        The serial box has no `required` of its own; the line already says what is missing. */
     const missingSerials = items.find(
@@ -352,7 +353,7 @@ export default function CreateInvoiceModal({
       ) || undefined;
       onCreated(msg, warningMsg, res.data);
     } catch (err) {
-      setStockShortage(readStockShortage(err));
+      setStockShortages(readStockShortages(err));
       onError(getApiErrorMessage(err, 'Unable to create invoice'));
     } finally {
       setSubmitting(false);
@@ -710,7 +711,9 @@ export default function CreateInvoiceModal({
               {stockShortage ? (
                 <div className="form-error stock-shortage" role="alert" data-testid="stock-shortage">
                   <p style={{ margin: 0 }}>
-                    Only {stockShortage.available} of {stockShortage.productName} in stock, and this invoice needs {stockShortage.required}.
+                    {stockShortages.length > 1
+                      ? shortageListSentence(stockShortages)
+                      : <>Only {stockShortage.available} of {stockShortage.productName} in stock, and this invoice needs {stockShortage.required}.</>}
                   </p>
                   <p style={{ margin: '4px 0 0' }}>
                     <a href="/catalogue" target="_blank" rel="noopener" style={{ color: 'var(--accent)', textDecoration: 'underline' }}>

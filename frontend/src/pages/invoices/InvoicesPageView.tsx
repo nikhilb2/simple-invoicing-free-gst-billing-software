@@ -88,7 +88,7 @@ import {
   type ComposerVoucherType,
 } from '../../utils/quotationDraft';
 import { invoiceQueryKeys } from '../../features/invoices/queryKeys';
-import { missingQuantity, readStockShortage } from '../../features/invoices/stockShortage';
+import { readStockShortages, stockShortageToast } from '../../features/invoices/stockShortage';
 import { useFirstInvoiceTourStore } from '../../store/useFirstInvoiceTourStore';
 import ComposerNextStep from '../../components/ComposerNextStep';
 import { BillTypeRow, COMPOSER_SUBMIT_HINT_ID, ComposerInvoiceCount, ComposerSubmitHint, FirstCustomerHint, FirstItemButton, VoucherTypeSelect } from '../../components/ComposerFirstRun';
@@ -101,6 +101,7 @@ import { countsStockByDefault } from '../catalogue/productFormRules';
 import SerialChips from './components/SerialChips';
 import SerialPickerModal from './components/SerialPickerModal';
 import StockUpdateModal from './components/StockUpdateModal';
+import StockShortageNotice from './components/StockShortageNotice';
 import ReceiptModal from '../../components/ReceiptModal';
 import { counterpartyFor } from './counterparty';
 import { focusLineQty } from './focusLineQty';
@@ -238,8 +239,8 @@ export default function InvoicesPage() {
   const createdProduct = useInvoiceComposerStore((state) => state.createdProduct);
   const setCreatedProduct = useInvoiceComposerStore((state) => state.setCreatedProduct);
   const openStockUpdateModal = useInvoiceComposerStore((state) => state.openStockUpdateModal);
-  const stockShortage = useInvoiceComposerStore((state) => state.stockShortage);
-  const setStockShortage = useInvoiceComposerStore((state) => state.setStockShortage);
+  const stockShortages = useInvoiceComposerStore((state) => state.stockShortages);
+  const setStockShortages = useInvoiceComposerStore((state) => state.setStockShortages);
   const feedbackError = useInvoiceComposerStore((state) => state.feedbackError);
   const feedbackSuccess = useInvoiceComposerStore((state) => state.feedbackSuccess);
   const clearFeedbackError = useInvoiceComposerStore((state) => state.clearFeedbackError);
@@ -421,7 +422,7 @@ export default function InvoicesPage() {
   const stockShortageRef = useRef<HTMLDivElement>(null);
   const stockShortageButtonRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (!stockShortage) return;
+    if (stockShortages.length === 0) return;
     const timer = window.setTimeout(() => {
       stockShortageRef.current?.scrollIntoView({
         block: 'center',
@@ -433,7 +434,7 @@ export default function InvoicesPage() {
       } as FocusOptions);
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [stockShortage]);
+  }, [stockShortages]);
   const counterparty = counterpartyFor(voucherType);
   const [error, setError] = useState('');
   /* Adding stock from the "not enough stock" notice is the answer to that error,
@@ -1720,7 +1721,7 @@ export default function InvoicesPage() {
     setTcsNotice('');
     setSalesPersonPick(null);
     setKeptSalesPerson(null);
-    setStockShortage(null);
+    setStockShortages([]);
     setPaymentMode('cash');
     setPaymentReference('');
     setSelectedPaymentAccountId(String(defaultPaymentAccountId(companyAccounts) ?? ''));
@@ -2368,7 +2369,7 @@ export default function InvoicesPage() {
       setSubmitting(true);
       setError('');
       setSuccess('');
-      setStockShortage(null);
+      setStockShortages([]);
 
       const savedLines = linesToSave(items);
       const payload: InvoiceCreate = {
@@ -2534,11 +2535,11 @@ export default function InvoicesPage() {
         setConversionOutOfDate(true);
       }
       /* Keep the form as it is; the notice beside the button offers the fix. */
-      const shortage = readStockShortage(err);
-      setStockShortage(shortage);
+      const shortages = readStockShortages(err);
+      setStockShortages(shortages);
       setError(
-        shortage
-          ? `Not enough stock for ${shortage.productName}. Add stock below and your bill stays as it is.`
+        shortages.length > 0
+          ? stockShortageToast(shortages)
           : getApiErrorMessage(err, editingInvoiceId ? 'Unable to update invoice' : 'Unable to create invoice'),
       );
     } finally {
@@ -2567,12 +2568,12 @@ export default function InvoicesPage() {
       ledgerChosen: Boolean(selectedLedgerId),
       productChosen,
       isSales: voucherType === 'sales',
-      stockShortage: Boolean(stockShortage),
+      stockShortage: stockShortages.length > 0,
       ledgerFormOpen,
       productFormOpen,
       stockFormOpen,
     });
-  }, [composerLoaded, ledgers.length, products.length, selectedLedgerId, productChosen, voucherType, stockShortage, ledgerFormOpen, productFormOpen, stockFormOpen, reportToTour]);
+  }, [composerLoaded, ledgers.length, products.length, selectedLedgerId, productChosen, voucherType, stockShortages, ledgerFormOpen, productFormOpen, stockFormOpen, reportToTour]);
   useEffect(() => () => reportToTour(null), [reportToTour]);
 
   /* Customer takes focus once when a new invoice opens on a mouse screen (#1212).
@@ -3775,35 +3776,17 @@ export default function InvoicesPage() {
               </div>
             ) : null}
 
-            {stockShortage ? (
-              <div ref={stockShortageRef} className="form-error stock-shortage" role="alert" data-testid="stock-shortage">
-                <p style={{ margin: 0 }}>
-                  {editingInvoiceId
-                    ? <>Only {stockShortage.available} {stockShortage.productName} in stock. This change needs {stockShortage.required} more.</>
-                    : <>Only {stockShortage.available} {stockShortage.productName} in stock. This bill needs {stockShortage.required}.</>}
-                </p>
-                <p style={{ margin: 0 }}>
-                  Your bill stays as you filled it in. Add the stock, then tap {editingInvoiceId ? 'Update invoice' : 'Create invoice'} again.
-                </p>
-                <button
-                  ref={stockShortageButtonRef}
-                  type="button"
-                  className="button button--secondary"
-                  style={{ minHeight: '44px' }}
-                  data-tour="add-stock"
-                  onClick={() => {
-                    setError('');
-                    openStockUpdateModal({ productId: stockShortage.productId, quantity: missingQuantity(stockShortage) });
-                  }}
-                >
-                  <Boxes size={15} aria-hidden="true" />
-                  Add stock for {stockShortage.productName}
-                </button>
-                <p className="muted-text" style={{ margin: 0, fontSize: '0.82rem' }}>
-                  Don&apos;t count stock for this item? Turn off &quot;Maintain inventory&quot; in Products &amp; Stock.
-                </p>
-              </div>
-            ) : null}
+            <StockShortageNotice
+              shortages={stockShortages}
+              editing={Boolean(editingInvoiceId)}
+              isSerialTracked={(productId) => Boolean(products.find((product) => product.id === productId)?.track_serials)}
+              noticeRef={stockShortageRef}
+              buttonRef={stockShortageButtonRef}
+              onAddStock={(start) => {
+                setError('');
+                openStockUpdateModal(start);
+              }}
+            />
 
             {hasTotalsBlock ? (
               <ComposerTotals
