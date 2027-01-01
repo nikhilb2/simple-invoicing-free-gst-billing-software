@@ -38,6 +38,7 @@ from .design_parts import (
     build_hsn_summary,
     buyer_state_code,
     invoice_date_text,
+    is_services_only,
     item_sub_lines_html,
     line_tax,
     logo_img,
@@ -476,7 +477,7 @@ def build_classic_invoice_html(
 <div class="invoice-sheet invoice-sheet--classic {logo_class}">
 {invoice_cancellation_html(invoice)}
 <div class="box">
-  <div class="title">{centre_logo}{title}{composition_declaration_html("decl") if no_tax else ""}<span class="copy">{_e(rule48_copy_label(copy_number))}</span></div>
+  <div class="title">{centre_logo}{title}{composition_declaration_html("decl") if no_tax else ""}<span class="copy">{_e(rule48_copy_label(copy_number, services_only=is_services_only(items, product_map)))}</span></div>
   {head}
   {lines_table}
   {words}

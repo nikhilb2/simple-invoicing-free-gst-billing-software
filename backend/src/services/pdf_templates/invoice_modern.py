@@ -35,6 +35,7 @@ from .design_parts import (
     build_hsn_summary,
     buyer_state_code,
     invoice_date_text,
+    is_services_only,
     item_sub_lines_html,
     line_tax,
     logo_img,
@@ -214,7 +215,7 @@ def build_modern_invoice_html(
     inv_number = invoice.invoice_number or f"#{invoice.id}"
     no_tax = is_bill_of_supply(invoice)
     title = BILL_OF_SUPPLY_TITLE if no_tax else "Tax Invoice" if invoice.ledger_gst else "Sales Invoice"
-    copy_label = rule48_copy_label(copy_number)
+    copy_label = rule48_copy_label(copy_number, services_only=is_services_only(items, product_map))
     company_name = _e(invoice.company_name) or "Company not set"
 
     # --- band ------------------------------------------------------------

@@ -24,8 +24,10 @@ from src.services.invoice_design_sample import build_sample_invoice
 from src.services.pdf_templates import _build_invoice_html, _build_multi_copy_invoice_html
 from src.services.pdf_templates.design_parts import (
     RULE48_COPY_LABELS,
+    RULE48_SERVICES_COPY_LABELS,
     bill_tax,
     build_hsn_summary,
+    is_services_only,
     item_sub_lines_html,
     line_tax,
     rule48_copy_label,
@@ -211,6 +213,43 @@ def test_item_sub_lines_are_description_then_imei_numbers_each_unbreakable():
 def test_rule48_copy_labels():
     assert [rule48_copy_label(n) for n in (1, 2, 3, 4)] == [*RULE48_COPY_LABELS, "4th Copy"]
     assert RULE48_COPY_LABELS == ("Original for recipient", "Duplicate for transporter", "Triplicate for supplier")
+    # Services only (Rule 48(2)): two named copies, then numbered copies.
+    assert [rule48_copy_label(n, services_only=True) for n in (1, 2, 3, 4)] == [
+        *RULE48_SERVICES_COPY_LABELS, "3rd Copy", "4th Copy",
+    ]
+    assert RULE48_SERVICES_COPY_LABELS == ("Original for recipient", "Duplicate for supplier")
+    # Every line a service is services-only; a goods line, a line with no
+    # HSN/SAC anywhere, or no lines at all keeps the goods labels.
+    assert is_services_only([_item(1, hsn="998222"), _item(2, hsn="9973")], {})
+    assert not is_services_only([_item(1, hsn="0713"), _item(2, hsn="998222")], {})
+    assert not is_services_only([_item(1, hsn=None)], {1: Product(id=1, name="a")})
+    assert not is_services_only([], {})
+    # A line with no code of its own reads the product's printed SAC.
+    assert is_services_only([_item(1, hsn=None)], {1: Product(id=1, name="a", hsn_sac="998222")})
+
+
+@pytest.mark.parametrize("design", [MODERN, CLASSIC])
+def test_services_only_invoice_labels_copy_two_for_the_supplier(design):
+    invoice = make_invoice(2)
+    for item in invoice.items:
+        item.hsn_sac = "998222"
+    html = "".join(_build_multi_copy_invoice_html(invoice, _products(), [], 3, design=design))
+    assert "Original for recipient" in html
+    assert "Duplicate for supplier" in html
+    assert "3rd Copy" in html
+    assert "Duplicate for transporter" not in html
+    assert "Triplicate for supplier" not in html
+    # One goods line makes it a mixed invoice: today's labels stay.
+    invoice.items[0].hsn_sac = "0713"
+    mixed = "".join(_build_multi_copy_invoice_html(invoice, _products(), [], 3, design=design))
+    for label in RULE48_COPY_LABELS:
+        assert label in mixed
+    # A line with no HSN/SAC anywhere also keeps today's labels.
+    invoice.items[0].hsn_sac = None
+    invoice.items[0].product_id = 99
+    no_code = "".join(_build_multi_copy_invoice_html(invoice, _products(), [], 3, design=design))
+    for label in RULE48_COPY_LABELS:
+        assert label in no_code
 
 
 @pytest.mark.parametrize("design", [MODERN, CLASSIC])

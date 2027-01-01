@@ -34,15 +34,36 @@ from .builders import (
 )
 from .invoice_design import TEXT_COLOURS, TEXT_PARTS, PartStyle, TextStyles
 
-# Rule 48(4) CGST Rules: the copies of a tax invoice for goods. The challan
-# template uses the same pattern (CHALLAN_COPY_LABELS). A5 and thermal bills keep
-# today's "Original" / "Duplicate" / "Triplicate".
+# Rule 48 CGST Rules: the copies of a tax invoice for goods (three copies).
+# The challan template uses the same pattern (CHALLAN_COPY_LABELS). A5 and
+# thermal bills keep today's "Original" / "Duplicate" / "Triplicate".
 RULE48_COPY_LABELS = ("Original for recipient", "Duplicate for transporter", "Triplicate for supplier")
+# Rule 48(2): a services-only invoice has two copies, and there is no
+# transporter, so copy 2 goes to the supplier. Further copies are numbered.
+RULE48_SERVICES_COPY_LABELS = ("Original for recipient", "Duplicate for supplier")
 
 
-def rule48_copy_label(copy_number: int) -> str:
-    if 1 <= copy_number <= len(RULE48_COPY_LABELS):
-        return RULE48_COPY_LABELS[copy_number - 1]
+def is_services_only(items: list[InvoiceItem], product_map: dict[int, Product]) -> bool:
+    """True when every line is a service: its printed HSN/SAC starts with 99.
+
+    The printed code is the line's own, falling back to the product's, the
+    same code the e-way bill check reads. A line with no code anywhere counts
+    as goods, and an invoice with no lines is not services-only.
+    """
+    if not items:
+        return False
+    for item in items:
+        product = product_map.get(item.product_id)
+        code = (item.hsn_sac or "").strip() or ((product.hsn_sac or "").strip() if product else "")
+        if not code.startswith("99"):
+            return False
+    return True
+
+
+def rule48_copy_label(copy_number: int, *, services_only: bool = False) -> str:
+    labels = RULE48_SERVICES_COPY_LABELS if services_only else RULE48_COPY_LABELS
+    if 1 <= copy_number <= len(labels):
+        return labels[copy_number - 1]
     n = copy_number
     suffix = "th" if (n % 100) in (11, 12, 13) else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
     return f"{n}{suffix} Copy"
