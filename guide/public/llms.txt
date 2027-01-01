@@ -15,6 +15,7 @@ Simple Invoicing makes GST invoices, quotations and proforma invoices, credit an
 - [Products and stock](https://guide.gstbill.in/catalogue/products)
 - [Serial numbers and IMEIs](https://guide.gstbill.in/catalogue/serials)
 - [Customers and suppliers (ledgers)](https://guide.gstbill.in/ledgers/)
+- [Hindi: GST bill kaise banaye](https://guide.gstbill.in/hi/gst-bill-kaise-banaye)
 
 ## Compare and run it yourself
 
@@ -22,6 +23,8 @@ Simple Invoicing makes GST invoices, quotations and proforma invoices, credit an
 - [Move from Tally to Simple Invoicing](https://guide.gstbill.in/help/tally-alternative)
 - [Run your own copy (self-hosting)](https://guide.gstbill.in/integrations/self-hosting)
 - [Connect an AI assistant (MCP)](https://guide.gstbill.in/integrations/ai-assistants)
+- [Can ChatGPT make GST invoices? Yes, with the MCP server](https://guide.gstbill.in/integrations/ai-assistants)
+- Hosted MCP server: https://app.gstbill.in/mcp
 - [Troubleshooting](https://guide.gstbill.in/help/faq)
 
 ## Links

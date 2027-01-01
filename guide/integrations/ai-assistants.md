@@ -1,10 +1,13 @@
 ---
 title: "Connect ChatGPT or Claude to your books"
-description: "Connect Claude, ChatGPT or another MCP client to Simple Invoicing and ask about unpaid invoices, profit, stock and GST in plain English."
+description: "Yes, ChatGPT and Claude can make GST invoices once connected to Simple Invoicing's MCP server. Free setup steps, plus unpaid, stock and GSTR-1 questions."
 head:
   - - script
     - type: application/ld+json
     - '{"@context":"https://schema.org","@type":"VideoObject","name":"ChatGPT se apna billing poochho | Simple Invoicing + ChatGPT Setup (Free)","description":"A 1.5-minute Hinglish video with subtitles: connect Simple Invoicing to ChatGPT as a custom connector, then ask about unpaid invoices and stock, and create an invoice.","thumbnailUrl":["https://i.ytimg.com/vi/5uzLToAxPwo/hqdefault.jpg"],"uploadDate":"2026-11-16T14:35:07-08:00","duration":"PT1M35S","embedUrl":"https://www.youtube-nocookie.com/embed/5uzLToAxPwo","contentUrl":"https://youtu.be/5uzLToAxPwo"}'
+  - - script
+    - type: application/ld+json
+    - '{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Can ChatGPT make GST invoices?","acceptedAnswer":{"@type":"Answer","text":"Yes. Once ChatGPT (or Claude) is connected to Simple Invoicing through its MCP server, you can ask it something like \"Create an invoice for Apex Retail for 5 keyboards\". The invoice is saved in your books with the GST worked out. It can also answer questions about unpaid invoices, stock and your GSTR-1 summary. Simple Invoicing is free. Sign up for free, then follow the steps below. Check what the assistant plans to do before you approve any changes."}},{"@type":"Question","name":"Does it cost anything?","acceptedAnswer":{"@type":"Answer","text":"The hosted Simple Invoicing app is free, and so is connecting it to an assistant. Whether your ChatGPT plan allows custom connectors (MCP) is decided by OpenAI, not by Simple Invoicing. See OpenAI''s help page, Connecting custom MCP servers in ChatGPT."}}]}'
 ---
 
 # Connect an AI assistant
@@ -16,6 +19,16 @@ Simple Invoicing has a built-in [MCP](https://modelcontextprotocol.io/) server, 
 - "Show me the GSTR-1 summary for October."
 - "How much stock do I have left of this product?"
 - "Create an invoice for Apex Retail for 5 keyboards."
+
+## Can ChatGPT make GST invoices?
+
+Yes. Once ChatGPT (or Claude) is connected to Simple Invoicing through its MCP server, you can ask it something like "Create an invoice for Apex Retail for 5 keyboards". The invoice is saved in your books with the GST worked out. It can also answer questions about unpaid invoices, stock and your GSTR-1 summary.
+
+Simple Invoicing is free. [Sign up for free](https://app.gstbill.in/register?utm_source=guide.gstbill.in&utm_medium=seo&utm_campaign=ai-assistants), then follow the steps below. Check what the assistant plans to do before you approve any changes.
+
+## Does it cost anything?
+
+The hosted Simple Invoicing app is free, and so is connecting it to an assistant. Whether your ChatGPT plan allows custom connectors (MCP) is decided by OpenAI, not by Simple Invoicing. See OpenAI's help page, [Connecting custom MCP servers in ChatGPT](https://help.openai.com/en/articles/12584461-developer-mode-and-mcp-apps-in-chatgpt).
 
 ## Video: connect ChatGPT
 

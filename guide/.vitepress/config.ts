@@ -1,3 +1,7 @@
+import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defineConfig, type HeadConfig } from 'vitepress';
 
 const SITE = 'https://guide.gstbill.in';
@@ -25,6 +29,29 @@ const SOFTWARE_JSON_LD = JSON.stringify({
   offers: { '@type': 'Offer', price: '0', priceCurrency: 'INR', description: 'Free to self-host' },
 });
 
+const GUIDE_DIR = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+/**
+ * Sitemap `<lastmod>` for a page URL: the date of the last git commit that touched its .md file.
+ * Returns undefined (no `<lastmod>` at all, never a made-up date) when git, the history or the
+ * file is not available, for example in a Docker build that has no .git.
+ */
+function gitLastmod(url: string): string | undefined {
+  try {
+    const path = url.replace(/^\//, '').replace(/(^|\/)$/, '$1index');
+    const file = join(GUIDE_DIR, `${path}.md`);
+    if (!existsSync(file)) return undefined;
+    const out = execFileSync('git', ['log', '-1', '--format=%cI', '--', file], {
+      cwd: GUIDE_DIR,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+    return out && !Number.isNaN(Date.parse(out)) ? out : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export default defineConfig({
   title: SITE_NAME,
   // Short suffix so page titles stay under ~60 characters in search results.
@@ -33,7 +60,13 @@ export default defineConfig({
   lang: 'en-IN',
   cleanUrls: true,
   lastUpdated: false,
-  sitemap: { hostname: SITE },
+  // Left off on purpose: VitePress's own git lookup throws when the git binary is missing,
+  // which would break a Docker build. The sitemap dates come from gitLastmod() instead.
+  sitemap: {
+    hostname: SITE,
+    lastmodDateOnly: true,
+    transformItems: (items) => items.map((item) => ({ ...item, lastmod: gitLastmod(item.url) })),
+  },
   head: [
     ['link', { rel: 'icon', href: '/favicon.svg', type: 'image/svg+xml' }],
     ['meta', { property: 'og:site_name', content: SITE_NAME }],
