@@ -108,6 +108,23 @@ def test_too_little_stock_refuses_the_challan_and_saves_nothing(setup):
     assert series_counters(client) == counters
 
 
+def test_challan_with_two_short_products_is_refused_once_listing_both(setup):
+    client, ledger, a, b = setup
+    response = client.post("/api/delivery-challans/", json={
+        "ledger_id": ledger,
+        "items": [{"product_id": b, "quantity": 130}, {"product_id": a, "quantity": 150}],
+    })
+    body = _assert_refused_for_stock(response)
+    assert body["product_id"] == b
+    assert [(s["product_id"], s["available"], s["required"]) for s in body["shortages"]] == [
+        (b, "100", "130"),
+        (a, "100", "150"),
+    ]
+    assert body["detail"].startswith("Not enough stock for 2 items on this delivery challan: ")
+    assert stock(client, a) == OPENING
+    assert stock(client, b) == OPENING
+
+
 def test_two_lines_that_only_together_exceed_stock_are_refused(setup):
     client, ledger, a, _ = setup
     response = client.post("/api/delivery-challans/", json={

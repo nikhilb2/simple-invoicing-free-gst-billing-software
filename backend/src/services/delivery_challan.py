@@ -71,7 +71,7 @@ from src.services.gst_tax_service import (
     invoice_is_interstate,
     money as _money,
 )
-from src.services.inventory_service import InventoryManager
+from src.services.inventory_service import InsufficientStockError, InventoryManager
 from src.services.invoice_creation import create_invoice_record
 from src.services.invoice_processor import InvoiceProcessor
 from src.services.quotation import (
@@ -214,15 +214,19 @@ def _move_challan_stock(
         moves.append((product, delta))
 
     inventory = InventoryManager(db)
+    shortages = []
     for product, delta in moves:
         if delta < 0:
-            inventory.check_availability(
+            shortage = inventory.find_shortage(
                 product.id,
                 -delta,
                 company_id=company_id,
                 product_name=product.name,
-                document=document,
             )
+            if shortage is not None:
+                shortages.append(shortage)
+    if shortages:
+        raise InsufficientStockError.for_shortages(shortages, document=document)
     for product, delta in moves:
         inventory.update_quantity(
             product.id,
