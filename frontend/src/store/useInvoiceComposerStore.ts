@@ -4,13 +4,20 @@ import type { StockShortage } from '../features/invoices/stockShortage';
 import type { Product } from '../types/api';
 
 /** Where the Update stock dialog starts when it is opened from a stock error. */
-export type StockUpdateStart = { productId: number; quantity: number };
+export type StockUpdateStart = {
+  productId: number;
+  quantity: number;
+  /** Opened from the "not enough stock" notice, for these items. One item keeps the
+      one-product form and says what the pre-filled number means; two or more open
+      the Add stock sheet with a row per item. */
+  shortages?: StockShortage[];
+};
 
 type InvoiceComposerStore = {
   stockUpdateStart: StockUpdateStart | null;
-  /** The product the last save ran short of, until stock is added or the form is cleared. */
-  stockShortage: StockShortage | null;
-  setStockShortage: (stockShortage: StockShortage | null) => void;
+  /** The products the last save ran short of, until stock is added or the form is cleared. Empty when none. */
+  stockShortages: StockShortage[];
+  setStockShortages: (stockShortages: StockShortage[]) => void;
   selectedLedgerId: string;
   showLedgerCreateModal: boolean;
   /** Name to prefill in the add-customer sheet, from text typed into the Customer box. */
@@ -58,8 +65,8 @@ export const useInvoiceComposerStore = create<InvoiceComposerStore>((set, get) =
   setCreatedProduct: (createdProduct) => set({ createdProduct }),
   showStockUpdateModal: false,
   stockUpdateStart: null,
-  stockShortage: null,
-  setStockShortage: (stockShortage) => set({ stockShortage }),
+  stockShortages: [],
+  setStockShortages: (stockShortages) => set({ stockShortages }),
   feedbackError: '',
   feedbackSuccess: '',
   setSelectedLedgerId: (selectedLedgerId) => set({ selectedLedgerId }),
