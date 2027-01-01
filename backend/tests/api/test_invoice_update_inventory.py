@@ -201,3 +201,56 @@ def test_invoice_accepts_decimal_quantity_for_decimal_enabled_product(client):
         )
 
         assert response.status_code == 200, response.text
+
+
+def test_sales_invoice_aggregates_stock_check_across_duplicate_product_lines(client, db_session):
+    invoice_numbers = iter(["PUR-DUP-2006", "SAL-DUP-2006-A", "SAL-DUP-2006-B"])
+    with patch(
+        "src.services.invoice_processor.generate_next_number",
+        side_effect=lambda *args, **kwargs: next(invoice_numbers),
+    ):
+        purchase_ledger_id = _create_ledger(client, name="Dup Purchase Ledger", gst="27ABCDE1234F1Z0")
+        sales_ledger_id = _create_ledger(client, name="Dup Sales Ledger", gst="27ABCDE9999F1ZW")
+        product_id = _create_product(client, sku="UPD-INV-DUP-2006")
+
+        _create_invoice(
+            client,
+            ledger_id=purchase_ledger_id,
+            voucher_type="purchase",
+            product_id=product_id,
+            quantity=25,
+        )
+
+        single_line = client.post(
+            "/api/invoices/",
+            json={
+                "ledger_id": sales_ledger_id,
+                "voucher_type": "sales",
+                "tax_inclusive": False,
+                "apply_round_off": False,
+                "items": [{"product_id": product_id, "quantity": 38, "unit_price": 100}],
+            },
+        )
+        duplicate_lines = client.post(
+            "/api/invoices/",
+            json={
+                "ledger_id": sales_ledger_id,
+                "voucher_type": "sales",
+                "tax_inclusive": False,
+                "apply_round_off": False,
+                "items": [
+                    {"product_id": product_id, "quantity": 13, "unit_price": 100},
+                    {"product_id": product_id, "quantity": 25, "unit_price": 100},
+                ],
+            },
+        )
+
+        assert single_line.status_code == 400
+        assert duplicate_lines.status_code == 400
+        assert duplicate_lines.json() == single_line.json()
+        body = duplicate_lines.json()
+        assert body["code"] == "insufficient_stock"
+        assert body["product_id"] == product_id
+        assert body["available"] == "25"
+        assert body["required"] == "38"
+

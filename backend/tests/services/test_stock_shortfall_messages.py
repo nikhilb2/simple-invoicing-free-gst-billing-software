@@ -93,6 +93,9 @@ def test_raising_a_sales_invoice_above_stock_calls_it_an_invoice_and_gives_no_ca
         "product_name": product.name,
         "available": "1",
         "required": "2",
+        "shortages": [
+            {"product_id": product.id, "product_name": product.name, "available": "1", "required": "2"}
+        ],
     }
     # A sale over stock has to come down by at least the shortfall, so the
     # "reduce by N or less" ending of a purchase bill would be wrong here.
@@ -128,6 +131,9 @@ def test_adding_a_short_item_to_a_sales_invoice_raises_insufficient_stock(db_ses
         "product_name": added.name,
         "available": "2",
         "required": "6",
+        "shortages": [
+            {"product_id": added.id, "product_name": added.name, "available": "2", "required": "6"}
+        ],
     }
 
 

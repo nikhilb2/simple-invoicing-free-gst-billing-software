@@ -40,7 +40,7 @@ from src.services.gst_tax_service import (
 )
 from src.services.invoice_payments import payment_allocated_total
 from src.services.tcs import buyer_pan, resolve_tcs
-from src.services.inventory_service import InventoryManager
+from src.services.inventory_service import InsufficientStockError, InventoryManager
 from src.services.line_serials import split_over_lines
 from src.services.serial_service import SerialManager
 from src.core.config import settings
@@ -348,15 +348,28 @@ class InvoiceProcessor:
         )
 
         if apply_inventory_changes and voucher_type == "sales":
+            required_by_product: dict[int, tuple[str, Decimal]] = {}
             for item_schema, product, quantity_value in validated:
                 if not product.maintain_inventory:
                     continue
-                self.inventory.check_availability(
-                    item_schema.product_id,
-                    quantity_value,
+                if item_schema.product_id in required_by_product:
+                    name, total = required_by_product[item_schema.product_id]
+                    required_by_product[item_schema.product_id] = (name, total + quantity_value)
+                else:
+                    required_by_product[item_schema.product_id] = (product.name, quantity_value)
+            # Check every product before refusing, so one refusal names them all.
+            shortages = []
+            for product_id, (product_name, total_quantity) in required_by_product.items():
+                shortage = self.inventory.find_shortage(
+                    product_id,
+                    total_quantity,
                     company_id=company_id,
-                    product_name=product.name,
+                    product_name=product_name,
                 )
+                if shortage is not None:
+                    shortages.append(shortage)
+            if shortages:
+                raise InsufficientStockError.for_shortages(shortages)
         return validated
 
     # ------------------------------------------------------------------
