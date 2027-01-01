@@ -348,14 +348,21 @@ class InvoiceProcessor:
         )
 
         if apply_inventory_changes and voucher_type == "sales":
+            required_by_product: dict[int, tuple[str, Decimal]] = {}
             for item_schema, product, quantity_value in validated:
                 if not product.maintain_inventory:
                     continue
+                if item_schema.product_id in required_by_product:
+                    name, total = required_by_product[item_schema.product_id]
+                    required_by_product[item_schema.product_id] = (name, total + quantity_value)
+                else:
+                    required_by_product[item_schema.product_id] = (product.name, quantity_value)
+            for product_id, (product_name, total_quantity) in required_by_product.items():
                 self.inventory.check_availability(
-                    item_schema.product_id,
-                    quantity_value,
+                    product_id,
+                    total_quantity,
                     company_id=company_id,
-                    product_name=product.name,
+                    product_name=product_name,
                 )
         return validated
 

@@ -687,6 +687,7 @@ def seller_has_stock(
     unfulfillable order is rejected rather than accepted-and-failed.
     """
     inventory = InventoryManager(db)
+    required_by_product: dict[int, tuple[str, Decimal]] = {}
     for item in order.items:
         try:
             product = resolve_seller_product(db, connection, item)
@@ -694,12 +695,19 @@ def seller_has_stock(
             return False
         if not product.maintain_inventory:
             continue
+        qty = _dec(item.quantity)
+        if product.id in required_by_product:
+            name, total = required_by_product[product.id]
+            required_by_product[product.id] = (name, total + qty)
+        else:
+            required_by_product[product.id] = (product.name, qty)
+    for product_id, (product_name, total_quantity) in required_by_product.items():
         try:
             inventory.check_availability(
-                product.id,
-                _dec(item.quantity),
+                product_id,
+                total_quantity,
                 company_id=connection.company_id,
-                product_name=product.name,
+                product_name=product_name,
             )
         except Exception:
             return False

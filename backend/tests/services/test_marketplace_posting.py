@@ -892,3 +892,38 @@ def test_non_slab_rate_blocks_marketplace_sales_but_preserves_supplier_purchase(
         invoice = db_session.get(Invoice, order.posted_invoice_id)
         assert invoice.voucher_type == "purchase"
         assert invoice.items[0].gst_rate == Decimal("17.99")
+
+
+def test_seller_has_stock_sums_duplicate_product_lines(db_session):
+    company = make_company(db_session)
+    user = make_user(db_session)
+    make_fy(db_session, company.id)
+    product = make_product(db_session, company.id, sku="MP-DUP-2006", qty=25)
+    connection = make_connection(db_session, company.id, user.id)
+    make_listing(db_session, company.id, product.id, remote_listing_id="lst_dup")
+    order = make_order(
+        db_session,
+        company.id,
+        side="sell",
+        state="pending",
+        remote_order_id="ord_dup_2006",
+        listing_id="lst_dup",
+        quantity="13",
+    )
+    db_session.add(
+        MarketplaceOrderItem(
+            order_id=order.id,
+            line_no=2,
+            remote_listing_id="lst_dup",
+            title="Bearing 6204-2RS",
+            quantity=Decimal("25"),
+            unit="Pieces",
+            unit_price=Decimal("125.00"),
+            gst_rate=Decimal("18.00"),
+            hsn_sac="8482",
+        )
+    )
+    db_session.commit()
+
+    assert posting_service.seller_has_stock(db_session, connection, order) is False
+
