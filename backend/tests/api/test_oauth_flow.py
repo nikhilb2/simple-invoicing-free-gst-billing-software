@@ -1164,3 +1164,92 @@ def test_client_cannot_redeem_another_clients_code(client, db_session, admin_use
     )
     assert response.status_code == 400
     assert response.json()["error"] == "invalid_grant"
+
+
+# --------------------------------------------------------------------------
+# ending every session also ends connected apps
+# --------------------------------------------------------------------------
+
+
+def _refresh(client, client_id, refresh_token):
+    return client.post(
+        "/api/oauth/token",
+        data={"grant_type": "refresh_token", "refresh_token": refresh_token, "client_id": client_id},
+    )
+
+
+def test_password_change_ends_connected_apps(client, db_session, admin_user):
+    user, company = admin_user
+    client_id, _, token, _ = full_flow(client, user, company)
+    assert resolve_bearer(token["access_token"], db_session) is not None
+
+    changed = client.post(
+        "/api/auth/change-password",
+        json={"current_password": "secret", "new_password": "Brand-New@Pass27"},
+        headers=auth_headers(user),
+    )
+    assert changed.status_code == 200, changed.text
+
+    db_session.expire_all()
+    assert resolve_bearer(token["access_token"], db_session) is None
+    renewed = _refresh(client, client_id, token["refresh_token"])
+    assert renewed.status_code == 400
+    assert renewed.json()["error"] == "invalid_grant"
+
+
+def test_password_reset_ends_connected_apps(client, db_session, admin_user):
+    from src.api.routes.auth import _reset_token_for
+
+    user, company = admin_user
+    client_id, _, token, _ = full_flow(client, user, company)
+
+    reset = client.post(
+        "/api/auth/reset-password",
+        json={"token": _reset_token_for(user), "new_password": "Brand-New@Pass27"},
+    )
+    assert reset.status_code == 200, reset.text
+
+    db_session.expire_all()
+    assert resolve_bearer(token["access_token"], db_session) is None
+    assert _refresh(client, client_id, token["refresh_token"]).status_code == 400
+
+
+def test_password_change_voids_an_unredeemed_authorization_code(client, db_session, admin_user):
+    user, company = admin_user
+    registration = register_client(client).json()
+    client_id = registration["client_id"]
+    verifier, challenge = make_pkce()
+    authorize = start_authorize(client, client_id, challenge)
+    request_id = request_id_from_location(authorize.headers["location"])
+    code = code_from_redirect(consent(client, user, request_id, company.id).json()["redirect_to"])
+
+    changed = client.post(
+        "/api/auth/change-password",
+        json={"current_password": "secret", "new_password": "Brand-New@Pass27"},
+        headers=auth_headers(user),
+    )
+    assert changed.status_code == 200, changed.text
+
+    redeemed = client.post(
+        "/api/oauth/token",
+        data={
+            "grant_type": "authorization_code",
+            "code": code,
+            "redirect_uri": DEFAULT_REDIRECT,
+            "client_id": client_id,
+            "code_verifier": verifier,
+        },
+    )
+    assert redeemed.status_code == 400
+    assert redeemed.json()["error"] == "invalid_grant"
+
+
+def test_other_users_apps_survive_a_password_change(client, db_session, admin_user, staff_user):
+    from src.services.oauth.tokens import revoke_user_grants
+
+    user, company = admin_user
+    _, _, token, _ = full_flow(client, user, company)
+
+    assert revoke_user_grants(db_session, staff_user.id) == 0
+    db_session.commit()
+    assert resolve_bearer(token["access_token"], db_session) is not None

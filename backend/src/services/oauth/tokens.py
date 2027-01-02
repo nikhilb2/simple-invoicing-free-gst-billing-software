@@ -17,7 +17,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy.orm import Session
 
 from src.core.config import settings
-from src.models.oauth import OAuthClient, OAuthToken
+from src.models.oauth import OAuthAuthorizationCode, OAuthClient, OAuthToken
 from src.models.user import User
 
 ACCESS_TOKEN_PREFIX = "sio_at_"
@@ -172,6 +172,28 @@ def revoke_grant_chain(db: Session, *, auth_code_id: int | None, token: OAuthTok
     for row in query.all():
         row.revoked_at = stamp
         count += 1
+    return count
+
+
+def revoke_user_grants(db: Session, user_id: int) -> int:
+    """End every app connection the user has: live tokens and unredeemed codes.
+
+    Called wherever every browser session is ended (``sessions_valid_after``),
+    such as a password change or reset. Someone who suspects their password is
+    known must not leave behind an app the other person connected, since a
+    refresh token can otherwise renew itself with no end. Returns the number of
+    tokens revoked. The caller commits.
+    """
+    stamp = now_utc()
+    count = (
+        db.query(OAuthToken)
+        .filter(OAuthToken.user_id == user_id, OAuthToken.revoked_at.is_(None))
+        .update({"revoked_at": stamp}, synchronize_session=False)
+    )
+    db.query(OAuthAuthorizationCode).filter(
+        OAuthAuthorizationCode.user_id == user_id,
+        OAuthAuthorizationCode.used_at.is_(None),
+    ).update({"used_at": stamp}, synchronize_session=False)
     return count
 
 

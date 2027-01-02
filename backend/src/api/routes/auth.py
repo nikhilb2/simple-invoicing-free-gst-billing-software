@@ -19,6 +19,7 @@ from src.db.session import get_db
 from src.models.oauth_login_code import OAuthLoginCode
 from src.models.user import User, UserRole
 from src.models.user_identity import UserIdentity
+from src.services.oauth.tokens import revoke_user_grants
 from src.schemas.auth import (
     AuthConfigOut,
     ChangePasswordRequest,
@@ -405,6 +406,8 @@ def verify_email(payload: VerifyEmailRequest, request: Request, db: Session = De
     user.hashed_password = get_password_hash(payload.new_password)
     user.email_verified_at = _now()
     user.sessions_valid_after = _now()
+    # Connected apps end too, or a suspected intruder's app would keep its access.
+    revoke_user_grants(db, user.id)
     db.commit()
     track("email_verified", distinct_id_for(user), {"method": "link"})
 
@@ -486,6 +489,8 @@ def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db))
     # A reset is what someone does when they think their password is known to
     # somebody else, so every session signed in before it stops refreshing.
     user.sessions_valid_after = _now()
+    # Connected apps end too, or a suspected intruder's app would keep its access.
+    revoke_user_grants(db, user.id)
     db.commit()
     return {"detail": "Your password has been reset. You can sign in with it now."}
 
@@ -626,6 +631,8 @@ def change_password(
     # Someone changing their password may well suspect it is known, so a session held
     # elsewhere must not keep refreshing, the same as after a reset.
     user.sessions_valid_after = _now()
+    # Connected apps end too, or a suspected intruder's app would keep its access.
+    revoke_user_grants(db, user.id)
     db.add(user)
     db.commit()
 
@@ -811,6 +818,8 @@ def _resolve_oauth_user(db: Session, provider: str, userinfo: dict) -> tuple[Use
                 # keep a session they already started with it.
                 user.hashed_password = None
                 user.sessions_valid_after = _now()
+                # Connected apps end too, or a suspected intruder's app would keep its access.
+                revoke_user_grants(db, user.id)
                 user.full_name = _oauth_full_name(userinfo, email)
         db.add(UserIdentity(user_id=user.id, provider=provider, provider_subject=subject, email=email))
         db.commit()
