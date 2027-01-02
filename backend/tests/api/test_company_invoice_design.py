@@ -140,8 +140,44 @@ def test_the_preview_falls_back_to_the_saved_design(client, company):
     assert "SAMPLE-001" in text
 
 
-def test_the_downloaded_invoice_follows_the_saved_design(client, company):
-    invoice = create_invoice(client, create_ledger(client, "Buyer", gst="07AAACM1234A1ZA"), 1000, "2026-05-10")
+@pytest.mark.parametrize(
+    ("hsn_sac", "expected_labels", "unexpected_labels"),
+    [
+        (
+            "998311", ("Duplicate for supplier", "3rd Copy"),
+            ("Duplicate for transporter", "Triplicate for supplier"),
+        ),
+        (
+            "84713010", ("Duplicate for transporter", "Triplicate for supplier"),
+            ("Duplicate for supplier", "3rd Copy"),
+        ),
+    ],
+    ids=["services", "goods"],
+)
+def test_the_downloaded_invoice_follows_the_saved_design(
+    client, company, hsn_sac, expected_labels, unexpected_labels
+):
+    ledger_id = create_ledger(client, "Buyer", gst="07AAACM1234A1ZA")
+    product = client.post("/api/products/", json={
+        "sku": "DESIGN-TEST",
+        "name": "Test item",
+        "hsn_sac": hsn_sac,
+        "price": 1000,
+        "gst_rate": 18,
+        "maintain_inventory": True,
+        "initial_quantity": 1000,
+    })
+    assert product.status_code == 200, product.text
+    response = client.post("/api/invoices/", json={
+        "ledger_id": ledger_id,
+        "voucher_type": "sales",
+        "tax_inclusive": False,
+        "apply_round_off": False,
+        "invoice_date": "2026-05-10",
+        "items": [{"product_id": product.json()["id"], "quantity": 1, "unit_price": 1000}],
+    })
+    assert response.status_code == 200, response.text
+    invoice = response.json()
     url = f"/api/invoices/{invoice['id']}/pdf"
 
     standard = _pdf_text(client.get(url).content)
@@ -156,8 +192,10 @@ def test_the_downloaded_invoice_follows_the_saved_design(client, company):
     client.put("/api/company/invoice-design", json={**DESIGN, "invoice_design": "classic"})
     classic = client.get(url, params={"copies": 3})
     text = _pdf_text(classic.content)
-    for label in ("Original for recipient", "Duplicate for transporter", "Triplicate for supplier"):
+    for label in ("Original for recipient", *expected_labels):
         assert label in text
+    for label in unexpected_labels:
+        assert label not in text
     # Each copy is numbered on its own: "Page 1 of 1" three times, not "Page 2 of 3".
     assert text.count(f"{invoice['invoice_number']} · Page 1 of 1") == 3
     assert "of 3" not in text
